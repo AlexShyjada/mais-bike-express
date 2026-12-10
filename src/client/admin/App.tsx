@@ -1,0 +1,75 @@
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { createBrowserRouter, Navigate, Outlet, RouterProvider } from "react-router";
+import { ApiError, api } from "../lib/api";
+import { ToastProvider } from "../ui/Toast";
+import { ConfirmProvider } from "../ui/Confirm";
+import { ErrorState } from "../ui/Feedback";
+import { Spinner } from "../ui/Button";
+import { qk, setSession } from "./queries";
+import { LoginPage } from "./LoginPage";
+import { Shell } from "./Shell";
+import { OrdersPage } from "./orders/OrdersPage";
+import { ColumnsPage } from "./columns/ColumnsPage";
+import { StockPage } from "./stock/StockPage";
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      retry: (count, e) => !(e instanceof ApiError && e.status > 0 && e.status < 500) && count < 2,
+    },
+  },
+});
+
+function AuthGate() {
+  const qc = useQueryClient();
+  const me = useQuery({
+    queryKey: qk.me,
+    queryFn: () => api("/api/auth/me").then(() => true).catch((e) => {
+      if (e instanceof ApiError && e.status === 401) return false;
+      throw e;
+    }),
+    staleTime: Infinity,
+  });
+
+  useEffect(() => {
+    const onExpired = () => setSession(qc, false);
+    window.addEventListener("auth:required", onExpired);
+    return () => window.removeEventListener("auth:required", onExpired);
+  }, [qc]);
+
+  if (me.isPending) return <div style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}><Spinner label="Carregando" /></div>;
+  if (me.isError) return <ErrorState error={me.error} onRetry={() => me.refetch()} />;
+  if (!me.data) return <LoginPage onSuccess={() => setSession(qc, true)} />;
+  return <Outlet />;
+}
+
+const router = createBrowserRouter([
+  {
+    element: <AuthGate />,
+    children: [
+      {
+        element: <Shell />,
+        children: [
+          { index: true, element: <OrdersPage />, handle: { title: "Pedidos" } },
+          { path: "columns", element: <ColumnsPage />, handle: { title: "Etapas" } },
+          { path: "estoque", element: <StockPage />, handle: { title: "Estoque" } },
+          { path: "*", element: <Navigate to="/" replace /> },
+        ],
+      },
+    ],
+  },
+], { basename: "/painel" });
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        <ConfirmProvider>
+          <RouterProvider router={router} />
+        </ConfirmProvider>
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+}

@@ -1,0 +1,9 @@
+.page { min-height: 100dvh; display: grid; place-items: center; padding: var(--s-5); background: var(--surface); }
+.box { width: 100%; max-width: 400px; }
+.logo { margin-bottom: var(--s-6); }
+.sub { color: var(--text-secondary); margin: var(--s-2) 0 var(--s-5); }
+.submit { margin-top: var(--s-4); }
+@media (min-width: 744px) {
+  .page { background: var(--surface-subtle); }
+  .box { background: var(--surface); padding: var(--s-6); border-radius: var(--r-md); box-shadow: var(--shadow-md); }
+}

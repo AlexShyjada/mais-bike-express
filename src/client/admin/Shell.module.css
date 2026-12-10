@@ -1,0 +1,114 @@
+.app { min-height: 100dvh; display: flex; flex-direction: column; }
+
+/* ---------- Celular: top app bar M3 (small, 64dp) ---------- */
+.topbar {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: var(--s-1);
+  height: calc(64px + var(--safe-top)); padding: var(--safe-top) var(--s-1) 0 var(--s-4);
+  background: var(--surface); transition: background-color var(--dur);
+}
+.topbar[data-scrolled="true"] { background: var(--m3-surface-container); } /* M3: muda de cor ao rolar */
+.brand { display: flex; color: var(--brand); text-decoration: none; }
+.brandFull { display: none; }
+.brand[data-has-back="true"] { display: none; } /* celular: seta voltar no lugar da marca (M3 top app bar) */
+.back { margin-left: calc(-1 * var(--s-3)); }
+.pageTitle { flex: 1; min-width: 0; font-size: var(--fs-xl); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: var(--s-3); }
+.topnav { display: none; }
+.actions { margin-left: auto; display: flex; align-items: center; }
+.profile { display: none; }
+
+/* ---------- Celular: barra de navegação M3 (80dp, indicador em pílula 64×32) ---------- */
+.navbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: grid; grid-auto-columns: 1fr; grid-auto-flow: column;
+  height: calc(var(--navbar-h) + var(--safe-bottom)); padding-bottom: var(--safe-bottom);
+  background: var(--m3-surface-container);
+}
+.navItem {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  color: var(--text-secondary); text-decoration: none; font-size: var(--fs-xs); font-weight: 500; letter-spacing: 0.03em;
+}
+.indicator {
+  position: relative; isolation: isolate; display: grid; place-items: center;
+  width: 64px; height: 32px; border-radius: var(--r-pill); transition: background-color 200ms var(--m3-ease);
+}
+.indicator::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: currentColor; opacity: 0; z-index: -1; transition: opacity var(--dur); }
+.navItem:hover .indicator::after { opacity: 0.08; }
+.navItem:active .indicator::after { opacity: 0.1; }
+.navItem.active { color: var(--text); font-weight: 700; }
+.navItem.active .indicator { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
+
+.main { flex: 1; padding: var(--s-2) var(--s-4) calc(var(--navbar-h) + var(--safe-bottom) + 96px); }
+.mainFlush { padding-left: 0; padding-right: 0; }
+
+/* ---------- Menu (M3 menu: raio 4dp, itens 48dp) ---------- */
+.menuWrap { position: relative; }
+.menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 30;
+  min-width: 220px; padding: var(--s-2) 0; border-radius: var(--m3-r-xs);
+  background: var(--m3-surface-container); box-shadow: var(--m3-elev-2);
+}
+.menuItem {
+  display: flex; align-items: center; gap: var(--s-3); width: 100%;
+  min-height: 48px; padding: 0 var(--s-4); border: 0; background: none;
+  font-size: var(--fs-sm); text-align: left; cursor: pointer; color: var(--text);
+}
+.menuItem:hover, .menuItem:focus-visible { background: color-mix(in srgb, var(--text) 8%, transparent); outline: none; }
+.menuLabel { display: block; padding: var(--s-2) var(--s-4) var(--s-1); font-size: var(--fs-xs); font-weight: 700; color: var(--text-secondary); letter-spacing: 0.04em; text-transform: uppercase; }
+.menuCheck { margin-left: auto; color: var(--m3-primary); }
+.menuItem[aria-checked="true"] { font-weight: 700; }
+.menuSep { height: 1px; background: var(--m3-outline-variant); margin: var(--s-2) 0; border: 0; }
+
+.offline {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 40;
+  top: calc(var(--safe-top) + 72px);
+  padding: var(--s-2) var(--s-4); border-radius: var(--r-pill);
+  background: var(--m3-inverse-surface); color: var(--m3-inverse-on-surface); font-size: var(--fs-sm); font-weight: 600; box-shadow: var(--m3-elev-2);
+}
+
+/* No celular o título fica no top app bar: o h1 continua no DOM, só visualmente oculto */
+.pageHead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.pageHeadAction { display: none; }
+.pageHeadMobileText { color: var(--text-secondary); margin-bottom: var(--s-4); font-size: var(--fs-sm); }
+
+/* ---------- Tablet/desktop: cabeçalho Airbnb ---------- */
+@media (min-width: 744px) {
+  .topbar, .topbar[data-scrolled="true"] {
+    gap: var(--s-3); height: var(--header-h); padding: 0 var(--gutter);
+    background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .brandMark { display: none; }
+  .brandFull { display: inline-flex; }
+  .brand[data-has-back="true"] { display: flex; }
+  .back, .pageTitle { display: none; }
+  .topnav { display: flex; gap: var(--s-1); margin-left: var(--s-6); }
+  .topnav a {
+    position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--s-4);
+    border-radius: var(--r-pill); color: var(--text-secondary); font-weight: 500; text-decoration: none;
+  }
+  .topnav a:hover { background: var(--surface-hover); color: var(--text); }
+  .topnav a.active { color: var(--text); font-weight: 600; }
+  .topnav a.active::after { content: ""; position: absolute; left: var(--s-4); right: var(--s-4); bottom: -10px; height: 2px; background: var(--text); }
+  .accountIcon { display: none; }
+  .profile {
+    display: inline-flex; align-items: center; gap: var(--s-3);
+    height: 44px; padding: 5px 5px 5px 12px; border: 1px solid var(--border); border-radius: var(--r-pill);
+    background: var(--surface); cursor: pointer; transition: box-shadow var(--dur);
+  }
+  .profile:hover { box-shadow: var(--shadow-sm); }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--text); color: var(--surface); }
+  .menu { min-width: 240px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-md); border: 1px solid var(--border); }
+  .menuItem:hover, .menuItem:focus-visible { background: var(--surface-subtle); }
+  .menuSep { background: var(--border); }
+
+  .navbar { display: none; }
+  .main { padding: var(--s-5) var(--gutter) var(--s-7); }
+  .mainFlush { padding-left: 0; padding-right: 0; }
+  .offline { top: auto; bottom: var(--s-5); left: var(--s-5); transform: none; background: var(--text); color: var(--surface); }
+
+  .pageHead { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
+  .pageHeadAction { display: block; }
+  .pageHead { display: flex; align-items: flex-end; gap: var(--s-3); flex-wrap: wrap; margin-bottom: var(--s-5); }
+  .pageHead p { margin-top: var(--s-1); color: var(--text-secondary); }
+  .pageHeadMobileText { display: none; }
+}

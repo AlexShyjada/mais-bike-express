@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <!-- Tema escolhido (Sistema / Claro / Escuro) aplicado antes de pintar a tela: sem piscar -->
+  <script>try{var p=localStorage.getItem("maisbike:theme"),d=p==="dark"||(p!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";document.querySelector('meta[name=theme-color]').content=d?"#121212":"#ffffff"}catch(e){}</script>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <title>Mais Bike — Sistema</title>
+  <meta name="description" content="Sistema da oficina: pedidos, agenda e estoque.">
+  <meta name="robots" content="noindex">
+  <link rel="manifest" href="/painel/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Mais Bike">
+</head>
+<body>
+  <div id="root"></div>
+  <noscript>Ative o JavaScript para usar o sistema.</noscript>
+  <script type="module" src="/src/client/admin/main.tsx"></script>
+</body>
+</html>

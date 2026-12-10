@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mais-bike",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+
+  // Sem "account_id" de propósito: o deploy vai na conta Cloudflare do dono da Mais Bike.
+  // Quem publica faz "npx wrangler login" com a conta dele (ou define CLOUDFLARE_ACCOUNT_ID
+  // e CLOUDFLARE_API_TOKEN no ambiente de CI). Nada de credencial no repositório.
+
+  // Site público (/) e sistema (/painel) gerados pelo Vite.
+  // Só estas rotas passam primeiro pelo Worker; o resto é servido direto como arquivo estático.
+  "assets": {
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/files/*", "/painel/*"]
+  },
+
+  // Banco: npx wrangler d1 create mais-bike  -> cole o database_id aqui
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mais-bike",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Fotos (bikes, peças): npx wrangler r2 bucket create mais-bike-uploads
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "mais-bike-uploads" }],
+
+  // Limpeza diária de fotos enviadas que nunca viraram pedido
+  "triggers": { "crons": ["17 3 * * *"] }
+}
