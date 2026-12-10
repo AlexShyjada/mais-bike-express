@@ -40,7 +40,8 @@ export interface AddressValue {
   reference: string; // ponto de referência
 }
 
-/** Mostra a pergunta só quando outra pergunta (anterior) tem uma das respostas indicadas. */
+/** Mostra a pergunta só quando outra pergunta (anterior) tem uma das respostas indicadas.
+ *  Se a pergunta de referência estiver oculta, esta também fica (as condições encadeiam). */
 export interface ShowIf {
   question_id: string;
   equals: string[];

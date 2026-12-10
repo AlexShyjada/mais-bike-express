@@ -85,6 +85,8 @@ CREATE TABLE service_versions (
   max_days_ahead      INTEGER NOT NULL DEFAULT 30,    -- até quantos dias à frente pode marcar
   -- Perguntas: JSON [{id, type, label, help, required, config, show_if?}]
   --   show_if = {"question_id": "q-mesmo", "equals": ["Não"]} → só aparece (e só é obrigatória) nesse caso
+  --   Encadeia: se a pergunta de referência está oculta, esta também fica oculta
+  --   (ex.: retira na oficina? Não → mesmo endereço? Não → endereço de entrega).
   -- id da pergunta é estável entre versões (permite comparar respostas ao longo do tempo).
   questions           TEXT NOT NULL DEFAULT '[]',
   published_at        INTEGER,
@@ -303,7 +305,7 @@ INSERT INTO services (id, slug, position, current_version_id, created_at, update
 INSERT INTO service_versions (id, service_id, version, name, description, price_from_cents, scheduling_mode, calendar_id, duration_min, slot_step_min, buffer_min, min_notice_hours, max_days_ahead, questions, published_at, created_at) VALUES
   ('svv-coleta-1', 'svc-coleta', 1, 'Coleta de bike',
    'A gente busca a bike no seu endereço e devolve quando o serviço terminar.', NULL, 'slot', 'cal-coleta', 120, 30, 0, 12, 30,
-   '[{"id":"q-coleta-end","type":"address","label":"Endereço de coleta","help":"Rua, número e complemento; bairro; ponto de referência.","required":true,"config":{}},{"id":"q-mesmo-end","type":"single_choice","label":"O endereço de entrega é o mesmo?","help":"","required":true,"config":{"choices":["Sim","Não"]}},{"id":"q-entrega-end","type":"address","label":"Endereço de entrega","help":"","required":true,"config":{},"show_if":{"question_id":"q-mesmo-end","equals":["Não"]}},{"id":"q-obs","type":"long_text","label":"Observações importantes","help":"Portaria, horário de quem recebe, detalhes da bike…","required":false,"config":{}}]',
+   '[{"id":"q-coleta-end","type":"address","label":"Endereço de coleta","help":"Rua, número e complemento; bairro; ponto de referência.","required":true,"config":{}},{"id":"q-retira","type":"single_choice","label":"Você vai retirar a bike na oficina?","help":"Se sim, a gente só busca; a devolução é no balcão.","required":true,"config":{"choices":["Sim, retiro na oficina","Não, quero que entreguem"]}},{"id":"q-mesmo-end","type":"single_choice","label":"O endereço de entrega é o mesmo?","help":"","required":true,"config":{"choices":["Sim","Não"]},"show_if":{"question_id":"q-retira","equals":["Não, quero que entreguem"]}},{"id":"q-entrega-end","type":"address","label":"Endereço de entrega","help":"","required":true,"config":{},"show_if":{"question_id":"q-mesmo-end","equals":["Não"]}},{"id":"q-obs","type":"long_text","label":"Observações importantes","help":"Portaria, horário de quem recebe, detalhes da bike…","required":false,"config":{}}]',
    0, 0),
   ('svv-revisao-1', 'svc-revisao', 1, 'Revisão completa',
    'Limpeza, regulagem de freios e câmbio, lubrificação e checagem geral.', 18000, 'slot', 'cal-oficina', 120, 30, 0, 24, 30,
