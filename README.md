@@ -44,21 +44,20 @@ npm run dev                      # site: http://localhost:5173  · sistema: /pai
 npm run typecheck
 ```
 
-## Publicar na conta Cloudflare do dono da Mais Bike
+## Publicar na conta Cloudflare do dono da Mais Bike (Workers Builds)
 
-O repositório **não tem id de conta nem credencial**. Quem publica entra com a conta Cloudflare da Mais Bike:
+O repositório **não tem id de conta nem credencial**. O deploy é feito pelo **Workers Builds**, conectado no painel da conta do dono: cada merge na `main` vai para o ar sozinho.
 
-```bash
-npx wrangler login                          # com a conta do dono (ou um membro convidado por ele)
-npx wrangler d1 create mais-bike            # copie o database_id para wrangler.jsonc
-npx wrangler r2 bucket create mais-bike-uploads
-npm run db:migrate:remote
-npx wrangler secret put ADMIN_PASSWORD
-npx wrangler secret put SESSION_SECRET      # string aleatória longa
-npm run deploy
-```
+1. **Banco D1:** *Storage & Databases → D1 → Create*, nome `mais-bike`. Copie o **Database ID** para `database_id` em `wrangler.jsonc` (o ID não é segredo).
+2. **Bucket R2:** *R2 → Create bucket*, nome `mais-bike-uploads`.
+3. **Worker:** *Workers & Pages → Create → Import a repository*, escolha `mais-bike-express`, branch `main`, nome do projeto **`mais-bike`** (igual ao `name` do `wrangler.jsonc`).
+   - Build command: `npm run build`
+   - Deploy command: `npm run deploy:ci` (aplica as migrações do D1 e publica)
+4. **Permissão de D1 no token de build:** o token criado pelo Workers Builds não inclui D1. Em *My Profile → API Tokens*, edite o token do Workers Builds e adicione *Account → D1 → Edit*.
+5. **Segredos:** no Worker, *Settings → Variables and Secrets*, adicione como **Secret** `ADMIN_PASSWORD` e `SESSION_SECRET` (string aleatória longa).
+6. Opcional: ligue o domínio da oficina em *Settings → Domains & Routes*.
 
-Para publicar por CI, use `CLOUDFLARE_ACCOUNT_ID` e um `CLOUDFLARE_API_TOKEN` criado pelo dono, guardados como segredos do CI. Depois, ligue o domínio da oficina em *Workers → Settings → Domains & Routes*.
+Para publicar do próprio computador: `npx wrangler login` com a conta do dono e `npm run build && npm run deploy:ci`.
 
 ## Design system
 
