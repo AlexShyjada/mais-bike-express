@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, StockItem, StockItemInput } from "../../shared/types";
+import type { AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary, StockItem, StockItemInput } from "../../shared/types";
 import { ApiError, api } from "../lib/api";
 import { prepareImage } from "../lib/image";
 
@@ -147,5 +147,32 @@ export function useUpdateAppointment() {
       qc.invalidateQueries({ queryKey: qk.orders });
       qc.invalidateQueries({ queryKey: ["agenda"] });
     },
+  });
+}
+
+// ---------- Serviços
+
+export const useServices = () => useQuery({ queryKey: ["services"], queryFn: () => api<ServiceSummary[]>("/api/services") });
+export const useService = (id: string) => useQuery({ queryKey: ["services", id], queryFn: () => api<ServiceAdmin>(`/api/services/${id}`) });
+export const useCalendars = () =>
+  useQuery({ queryKey: ["calendars"], queryFn: () => api<{ id: string; name: string }[]>("/api/calendars"), staleTime: 5 * 60_000 });
+
+export function useServiceAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, body }: { id: string; action: "draft" | "discard" | "publish" | "archive" | "unarchive"; body?: ServiceDraftInput }) =>
+      action === "draft" ? api<ServiceAdmin>(`/api/services/${id}/draft`, { method: "PUT", body })
+      : action === "discard" ? api<ServiceAdmin>(`/api/services/${id}/draft`, { method: "DELETE" })
+      : api<ServiceAdmin>(`/api/services/${id}/${action}`, { method: "POST" }),
+    onSuccess: (data, v) => qc.setQueryData(["services", v.id], data),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["services"], exact: true }),
+  });
+}
+
+export function useCreateService() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api<{ id: string }>("/api/services", { method: "POST", body: { name } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["services"], exact: true }),
   });
 }

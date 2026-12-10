@@ -386,3 +386,48 @@ export interface OrderDetail {
   files: UploadFile[];
   staff: { id: string; name: string; calendar_id: string }[];
 }
+
+// ---------- Serviços (painel)
+
+export interface ServiceVersion {
+  id: string;
+  service_id: string;
+  version: number;
+  name: string;
+  description: string;
+  price_from_cents: number | null;
+  scheduling_mode: SchedulingMode;
+  appointment_kind: "service" | "pickup";
+  calendar_id: string | null;
+  duration_min: number | null;
+  slot_step_min: number;
+  buffer_min: number;
+  min_notice_hours: number;
+  max_days_ahead: number;
+  questions: Question[];
+  published_at: number | null;
+  created_at: number;
+}
+
+export interface ServiceSummary {
+  id: string;
+  slug: string;
+  position: number;
+  archived: boolean;
+  name: string;
+  published_version: number | null;
+  scheduling_mode: SchedulingMode | null;
+  has_draft: boolean;
+  order_count: number;
+}
+
+export interface ServiceAdmin {
+  id: string;
+  slug: string;
+  archived: boolean;
+  published: ServiceVersion | null;
+  draft: ServiceVersion | null;
+  order_count: number;
+}
+
+export type ServiceDraftInput = Omit<ServiceVersion, "id" | "service_id" | "version" | "published_at" | "created_at">;

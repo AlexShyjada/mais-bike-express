@@ -8,7 +8,7 @@ import { errorMessage } from "../../lib/api";
 import { centsToInput, fmtDateTime, fmtMoney, fmtSlot, fmtTime, parseMoney, waLink } from "../../lib/format";
 import { Button } from "../../ui/Button";
 import { ErrorState, Skeleton } from "../../ui/Feedback";
-import { Field, Input, Select, Textarea } from "../../ui/Field";
+import { Field, Input, Select, Textarea, fieldProps } from "../../ui/Field";
 import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
@@ -64,7 +64,7 @@ function Detail({ o }: { o: OrderDetail }) {
         <h3 id="d-etapa" className={s.blockTitle}>Etapa</h3>
         <Field label="Mover para">
           {(ids) => (
-            <Select {...ids} value={o.column_id} disabled={update.isPending}
+            <Select {...fieldProps(ids)} value={o.column_id} disabled={update.isPending}
               onChange={(e) => save({ id: o.id, column_id: e.target.value }, "Pedido movido.")}>
               {(columns.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
@@ -109,7 +109,7 @@ function Detail({ o }: { o: OrderDetail }) {
         <h3 id="d-interno" className={s.blockTitle}>Uso interno</h3>
         <Field label="Orçamento (R$)" help="Valor final combinado com o cliente.">
           {(ids) => (
-            <Input {...ids} inputMode="decimal" value={total} placeholder="0,00" onChange={(e) => setTotal(e.target.value)}
+            <Input {...fieldProps(ids)} inputMode="decimal" value={total} placeholder="0,00" onChange={(e) => setTotal(e.target.value)}
               onBlur={() => {
                 const cents = total.trim() ? parseMoney(total) : null;
                 if (cents === undefined || (total.trim() && cents === null)) return toast("Valor inválido.", { type: "error" });
@@ -118,7 +118,7 @@ function Detail({ o }: { o: OrderDetail }) {
           )}
         </Field>
         <Field label="Anotações da equipe" help="O cliente não vê.">
-          {(ids) => <Textarea {...ids} rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />}
+          {(ids) => <Textarea {...fieldProps(ids)} rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />}
         </Field>
         <Button variant="outline" disabled={notes === o.notes} loading={update.isPending && update.variables?.notes !== undefined}
           onClick={() => save({ id: o.id, notes }, "Anotações salvas.")}>Salvar anotações</Button>
@@ -139,7 +139,7 @@ function AppointmentRow({ a, staff }: { a: OrderDetail["appointments"][number]; 
       <div className={s.apptGrid}>
         <Field label="Situação">
           {(ids) => (
-            <Select {...ids} value={a.status} disabled={upd.isPending} onChange={(e) => run({ status: e.target.value as AppointmentStatus }, "Situação atualizada.")}>
+            <Select {...fieldProps(ids)} value={a.status} disabled={upd.isPending} onChange={(e) => run({ status: e.target.value as AppointmentStatus }, "Situação atualizada.")}>
               {STATUS_CHOICES.map((st) => <option key={st} value={st}>{APPOINTMENT_STATUS_LABELS[st]}</option>)}
               {a.status === "rescheduled" && <option value="rescheduled">{APPOINTMENT_STATUS_LABELS.rescheduled}</option>}
             </Select>
@@ -147,7 +147,7 @@ function AppointmentRow({ a, staff }: { a: OrderDetail["appointments"][number]; 
         </Field>
         <Field label="Responsável">
           {(ids) => (
-            <Select {...ids} value={a.user_id} disabled={upd.isPending || past} onChange={(e) => run({ user_id: e.target.value }, "Responsável trocado.")}>
+            <Select {...fieldProps(ids)} value={a.user_id} disabled={upd.isPending || past} onChange={(e) => run({ user_id: e.target.value }, "Responsável trocado.")}>
               {!staff.some((p) => p.id === a.user_id) && <option value={a.user_id}>{a.user_name}</option>}
               {staff.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>

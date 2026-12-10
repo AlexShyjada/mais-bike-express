@@ -13,6 +13,7 @@ import s from "./Shell.module.css";
 
 const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: "/", label: "Pedidos", icon: "board" },
+  { to: "/servicos", label: "Serviços", icon: "form" },
   { to: "/estoque", label: "Estoque", icon: "box" },
   { to: "/columns", label: "Etapas", icon: "columns" },
 ];
