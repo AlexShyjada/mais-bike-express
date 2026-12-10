@@ -44,20 +44,46 @@ npm run dev                      # site: http://localhost:5173  · sistema: /pai
 npm run typecheck
 ```
 
-## Publicar na conta Cloudflare do dono da Mais Bike (Workers Builds)
+## Publicar na conta Cloudflare do dono da Mais Bike (GitHub Actions)
 
-O repositório **não tem id de conta nem credencial**. O deploy é feito pelo **Workers Builds**, conectado no painel da conta do dono: cada merge na `main` vai para o ar sozinho.
+O repositório **não tem id de conta nem credencial**. O deploy roda no GitHub Actions (`.github/workflows/deploy.yml` → `scripts/deploy.mjs`) e só precisa de um **API token** da conta do dono. A cada merge na `main` ele:
 
-1. **Banco D1:** *Storage & Databases → D1 → Create*, nome `mais-bike`. Copie o **Database ID** para `database_id` em `wrangler.jsonc` (o ID não é segredo).
-2. **Bucket R2:** *R2 → Create bucket*, nome `mais-bike-uploads`.
-3. **Worker:** *Workers & Pages → Create → Import a repository*, escolha `mais-bike-express`, branch `main`, nome do projeto **`mais-bike`** (igual ao `name` do `wrangler.jsonc`).
-   - Build command: `npm run build`
-   - Deploy command: `npm run deploy:ci` (aplica as migrações do D1 e publica)
-4. **Permissão de D1 no token de build:** o token criado pelo Workers Builds não inclui D1. Em *My Profile → API Tokens*, edite o token do Workers Builds e adicione *Account → D1 → Edit*.
-5. **Segredos:** no Worker, *Settings → Variables and Secrets*, adicione como **Secret** `ADMIN_PASSWORD` e `SESSION_SECRET` (string aleatória longa).
-6. Opcional: ligue o domínio da oficina em *Settings → Domains & Routes*.
+- descobre a conta pelo token;
+- cria o D1 `mais-bike` e o bucket R2 `mais-bike-uploads` se faltarem;
+- aplica as migrações, faz o build e publica o Worker `mais-bike`;
+- gera o `SESSION_SECRET` uma vez e grava o `ADMIN_PASSWORD`.
 
-Para publicar do próprio computador: `npx wrangler login` com a conta do dono e `npm run build && npm run deploy:ci`.
+Pode rodar quantas vezes quiser: o que já existe é reaproveitado.
+
+### 1. Criar o token (Cloudflare)
+*My Profile → API Tokens → Create Token → Create Custom Token*:
+
+| Tipo | Permissão | Nível |
+|---|---|---|
+| Account | Workers Scripts | Edit |
+| Account | D1 | Edit |
+| Account | Workers R2 Storage | Edit |
+| Account | Account Settings | Read |
+| Zone | Workers Routes | Edit (só com domínio próprio) |
+| Zone | DNS | Edit (só com domínio próprio) |
+
+- **Account Resources:** só a conta da Mais Bike.
+- **Zone Resources:** só o domínio da oficina.
+
+### 2. Guardar no GitHub
+No repositório, abra *Settings → Secrets and variables → Actions → New repository secret*:
+- `CLOUDFLARE_API_TOKEN`: o token. Nunca cole em chat, issue ou código.
+- `ADMIN_PASSWORD`: a senha do painel `/painel`.
+- `CLOUDFLARE_ACCOUNT_ID` (opcional): só se o token enxergar mais de uma conta.
+
+### 3. Publicar
+- Faça merge na `main`, ou abra *Actions → Deploy → Run workflow*.
+- O log termina com o endereço no ar.
+- O domínio próprio fica em `CUSTOM_DOMAIN`, no workflow, e precisa estar na mesma conta Cloudflare.
+
+Se a conta nunca usou Workers, abra uma vez *Workers & Pages* no painel para criar o subdomínio `*.workers.dev`.
+
+Do próprio computador: `CLOUDFLARE_API_TOKEN=... ADMIN_PASSWORD=... npm run deploy:ci`.
 
 ## Design system
 
