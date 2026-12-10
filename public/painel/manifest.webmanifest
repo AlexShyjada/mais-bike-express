@@ -1,5 +1,5 @@
 {
-  "name": "Mais Bike — Sistema",
+  "name": "Mais Bikexpress — Sistema",
   "short_name": "Mais Bike",
   "description": "Pedidos, agenda e estoque da oficina",
   "id": "/painel/",
@@ -7,8 +7,8 @@
   "scope": "/painel/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#ffffff",
-  "theme_color": "#0a6e41",
+  "background_color": "#0B0B0B",
+  "theme_color": "#0B0B0B",
   "lang": "pt-BR",
   "categories": ["business", "productivity"],
   "icons": [

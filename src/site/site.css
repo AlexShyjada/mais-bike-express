@@ -7,8 +7,8 @@
 
 .top { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--border); padding-top: var(--safe-top); }
 .top-in { display: flex; align-items: center; justify-content: space-between; min-height: var(--header-h); gap: var(--s-4); }
-.brand { display: inline-flex; align-items: center; gap: var(--s-2); font-weight: 700; font-size: 1.25rem; letter-spacing: -0.03em; color: var(--brand-strong); text-decoration: none; }
-:root[data-theme="dark"] .brand { color: var(--m3-primary); }
+.brand { display: inline-flex; align-items: center; color: var(--text); text-decoration: none; min-height: 44px; }
+.brand-logo { display: block; height: 36px; width: auto; }
 .top nav { display: flex; align-items: center; gap: var(--s-4); }
 .top nav a:not(.btn) { display: none; text-decoration: none; color: var(--text-secondary); font-weight: 500; }
 .top nav a:not(.btn):hover { color: var(--text); }
