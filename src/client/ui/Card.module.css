@@ -1,0 +1,3 @@
+/* Celular: card M3 "outlined" (raio 12dp). Desktop: card Airbnb com borda. */
+.card { background: var(--surface); border: 1px solid var(--m3-outline-variant); border-radius: var(--m3-r-md); padding: var(--s-4); }
+@media (min-width: 744px) { .card { border-color: var(--border); border-radius: var(--r-md); padding: var(--s-5); } }

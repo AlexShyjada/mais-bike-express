@@ -1,0 +1,10 @@
+.skeleton {
+  border-radius: var(--r-md);
+  background: linear-gradient(90deg, var(--surface-subtle), var(--surface-hover), var(--surface-subtle));
+  background-size: 200% 100%; animation: shimmer 1.2s infinite;
+}
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+.empty { text-align: center; padding: var(--s-7) var(--s-4); max-width: 420px; margin: 0 auto; }
+.empty svg { color: var(--text-secondary); margin: 0 auto var(--s-4); display: block; }
+.empty p { color: var(--text-secondary); margin: var(--s-2) 0 var(--s-5); }

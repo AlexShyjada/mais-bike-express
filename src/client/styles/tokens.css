@@ -1,0 +1,140 @@
+/* =========================================================================
+   Mais Bike — Design tokens (herdados do Papeloteca)
+   Mobile first. Breakpoints: 744px · 950px · 1128px · 1440px
+   IDENTIDADE PROVISÓRIA: o verde abaixo é um marcador até a identidade da
+   Mais Bike ficar pronta. Para aplicá-la, troque o bloco "Marca", os papéis M3
+   derivados dela (claro e escuro) e --font.
+
+   Estratégia: identidade (cores, tipografia) é a mesma em todo lugar.
+   PADRÕES de interface: celular (< 744px) = Material Design 3;
+   tablet/desktop (≥ 744px) = linguagem do Airbnb. Como o CSS é mobile first,
+   a base dos componentes é M3 e o @media (min-width: 744px) aplica o Airbnb.
+   ========================================================================= */
+:root {
+  /* Marca */
+  --brand: #0f8a52;
+  --brand-strong: #0a6e41;
+  --brand-gradient: linear-gradient(to right, #12945a 0%, #0f8a52 50%, #0a6e41 100%);
+  --brand-soft: #e8f6ee;
+
+  /* Papéis de cor do Material Design 3, derivados da marca (usados no celular).
+     O primário M3 usa --brand-strong para manter contraste AA com texto branco. */
+  --m3-primary: var(--brand-strong);
+  --m3-on-primary: #ffffff;
+  --m3-primary-container: #a6f2c3;
+  --m3-on-primary-container: #002110;
+  --m3-secondary-container: #d0e8d6;
+  --m3-on-secondary-container: #0b1f14;
+  --m3-surface-container-low: #f1f5f1;
+  --m3-surface-container: #ebefeb;
+  --m3-surface-container-high: #e6e9e5;
+  --m3-inverse-surface: #2d312e;
+  --m3-inverse-on-surface: #eff2ee;
+  --m3-inverse-primary: #8ad6a8;
+  --m3-outline: #727972;
+  --m3-outline-variant: #c0c9c1;
+  --m3-scrim: rgba(0, 0, 0, 0.32);
+  /* Formas M3 */
+  --m3-r-xs: 4px; --m3-r-sm: 8px; --m3-r-md: 12px; --m3-r-lg: 16px; --m3-r-xl: 28px;
+  /* Elevação M3 */
+  --m3-elev-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px 1px rgba(0, 0, 0, 0.15);
+  --m3-elev-2: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 6px 2px rgba(0, 0, 0, 0.15);
+  --m3-elev-3: 0 1px 3px rgba(0, 0, 0, 0.3), 0 4px 8px 3px rgba(0, 0, 0, 0.15);
+  --m3-ease: cubic-bezier(0.2, 0, 0, 1); /* emphasized */
+  --navbar-h: 80px;
+
+  /* Neutros */
+  --text: #222222;
+  --text-secondary: #6a6a6a;
+  --text-disabled: #b0b0b0;
+  --border: #dddddd;
+  --border-strong: #b0b0b0;
+  --surface: #ffffff;
+  --surface-subtle: #f7f7f7;
+  --surface-hover: #f2f2f2;
+  --overlay: rgba(0, 0, 0, 0.5);
+
+  /* Feedback */
+  --success: #008a05;
+  --success-soft: #e8f5e9;
+  --error: #c13515;
+  --error-soft: #fff4f2;
+
+  /* Cores das etapas */
+  --col-gray: #717171;   --col-blue: #2f6fdb;   --col-teal: #00848a;  --col-green: #008a05;
+  --col-yellow: #b07600; --col-orange: #d25a00; --col-red: #c13515;   --col-purple: #7b3fd6;
+
+  /* Tipografia: fonte do sistema até a identidade definir a fonte da marca */
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.375rem;
+  --fs-2xl: 1.625rem;
+  --fs-3xl: 2rem;
+
+  /* Espaçamento (base 8) */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+  --gutter: 24px;
+
+  /* Raios */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-pill: 999px;
+
+  /* Elevação */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.12);
+  --shadow-lg: 0 8px 28px rgba(0, 0, 0, 0.28);
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur: 200ms;
+
+  --header-h: 64px;
+  --tabbar-h: 64px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  color-scheme: light;
+}
+
+/* Escuro: html[data-theme=dark], definido em index.html/form.html (lib/theme.ts troca na hora) */
+:root[data-theme="dark"] {
+    --brand-soft: #0f2a1c;
+    --text: #f7f7f7;
+    --text-secondary: #b0b0b0;
+    --text-disabled: #6a6a6a;
+    --border: #3a3a3a;
+    --border-strong: #6a6a6a;
+    --surface: #121212;
+    --surface-subtle: #1e1e1e;
+    --surface-hover: #262626;
+    --overlay: rgba(0, 0, 0, 0.7);
+    --success: #5cc85f;
+    --success-soft: #0f2a12;
+    --error: #ff6b4a;
+    --error-soft: #331510;
+    --col-gray: #a0a0a0;   --col-blue: #7aa7ff;   --col-teal: #4cc4c9;  --col-green: #5cc85f;
+    --col-yellow: #f0c24b; --col-orange: #ff9a52; --col-red: #ff6b4a;   --col-purple: #b48cff;
+    --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.5);
+    --m3-primary: #8ad6a8;
+    --m3-on-primary: #003920;
+    --m3-primary-container: #005231;
+    --m3-on-primary-container: #a6f2c3;
+    --m3-secondary-container: #364b3d;
+    --m3-on-secondary-container: #d0e8d6;
+    --m3-surface-container-low: #181d1a;
+    --m3-surface-container: #1c211d;
+    --m3-surface-container-high: #262b27;
+    --m3-inverse-surface: #e0e4df;
+    --m3-inverse-on-surface: #2d312e;
+    --m3-inverse-primary: #0a6e41;
+    --m3-outline: #8b938b;
+    --m3-outline-variant: #404943;
+    color-scheme: dark;
+}
+
+@media (min-width: 744px) { :root { --gutter: 40px; } }
+@media (min-width: 1128px) { :root { --gutter: 80px; } }

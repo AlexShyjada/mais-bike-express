@@ -1,0 +1,104 @@
+/**
+ * Mais Bike — API (Hono) rodando em Cloudflare Workers, com D1 e R2.
+ * O site público (/) e o sistema (/painel) são assets estáticos; só /api/*, /painel* e /files/* passam por aqui.
+ */
+import { Hono } from "hono";
+import type { AppEnv, Env } from "./env";
+import { HttpError, now, parseBody } from "./http";
+import { endSession, passwordMatches, requireAdmin, startSession } from "./auth";
+import { loginSchema } from "./schemas";
+import { columns } from "./routes/columns";
+import { stock } from "./routes/stock";
+
+const ORPHAN_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+
+const app = new Hono<AppEnv>();
+
+app.onError((err, c) => {
+  if (err instanceof HttpError) return c.json({ error: err.message, details: err.details }, err.status as 400);
+  console.error(err);
+  return c.json({ error: "Erro interno. Tente novamente." }, 500);
+});
+app.notFound((c) => c.json({ error: "Rota não encontrada." }, 404));
+
+// CSRF: requisições que alteram dados precisam vir da mesma origem
+app.use("*", async (c, next) => {
+  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    const origin = c.req.header("origin");
+    if (origin && origin !== new URL(c.req.url).origin) throw new HttpError(403, "Origem não permitida.");
+  }
+  await next();
+  c.header("x-content-type-options", "nosniff");
+});
+
+// Sistema (SPA React): qualquer rota em /painel/* devolve painel.html; o React Router cuida do resto.
+app.get("/painel/*", async (c) => {
+  const url = new URL(c.req.url);
+  // Arquivos estáticos do painel (ex.: /painel/sw.js) passam direto
+  if (/\.[a-z0-9]+$/i.test(url.pathname)) return c.env.ASSETS.fetch(c.req.raw);
+  return c.env.ASSETS.fetch(new Request(new URL("/painel", c.req.url), { headers: c.req.raw.headers }));
+});
+
+// ---------- Autenticação
+app.post("/api/auth/login", async (c) => {
+  const { password } = await parseBody(c, loginSchema);
+  if (!(await passwordMatches(password, c.env))) {
+    await new Promise((r) => setTimeout(r, 600)); // desacelera força bruta
+    throw new HttpError(401, "Senha incorreta.");
+  }
+  await startSession(c);
+  return c.json({ ok: true });
+});
+app.post("/api/auth/logout", (c) => {
+  endSession(c);
+  return c.json({ ok: true });
+});
+app.get("/api/auth/me", requireAdmin, (c) => c.json({ ok: true }));
+
+// ---------- Admin
+const admin = new Hono<AppEnv>();
+admin.use("*", requireAdmin);
+admin.use("*", async (c, next) => {
+  await next();
+  if (!c.res.headers.has("cache-control")) c.header("cache-control", "no-store"); // fotos do estoque definem o próprio cache
+});
+admin.route("/columns", columns);
+admin.route("/stock", stock);
+app.route("/api", admin);
+
+// Imagens (somente admin)
+app.get("/files/:id", requireAdmin, async (c) => {
+  const row = await c.env.DB.prepare("SELECT * FROM uploads WHERE id = ?").bind(c.req.param("id"))
+    .first<{ r2_key: string; content_type: string; size: number; filename: string }>();
+  if (!row) throw new HttpError(404, "Arquivo não encontrado.");
+  const obj = await c.env.BUCKET.get(row.r2_key);
+  if (!obj) throw new HttpError(404, "Arquivo não encontrado.");
+  const filename = (row.filename || "imagem").replace(/[^\w.\- ]/g, "_");
+  return new Response(obj.body, {
+    headers: {
+      "content-type": row.content_type,
+      "content-length": String(row.size),
+      "cache-control": "private, max-age=86400",
+      "content-disposition": `inline; filename="${filename}"`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+      etag: obj.httpEtag,
+    },
+  });
+});
+
+async function cleanupOrphanUploads(env: Env) {
+  const { results } = await env.DB.prepare(
+    "SELECT id, r2_key FROM uploads WHERE order_id IS NULL AND created_at < ? LIMIT 500"
+  ).bind(now() - ORPHAN_UPLOAD_TTL_MS).all<{ id: string; r2_key: string }>();
+  if (!results.length) return;
+  await env.BUCKET.delete(results.map((r) => r.r2_key));
+  await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM uploads WHERE id = ?").bind(r.id)));
+}
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(cleanupOrphanUploads(env));
+  },
+} satisfies ExportedHandler<Env>;

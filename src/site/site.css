@@ -1,0 +1,56 @@
+/* Site público da Mais Bike: HTML estático (SEO, carrega rápido no 4G), mesmos tokens do sistema. */
+@import "../client/styles/base.css";
+
+.wrap { max-width: 1128px; margin: 0 auto; padding: 0 var(--gutter); }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--surface); padding: var(--s-2) var(--s-4); border-radius: var(--r-sm); z-index: 10; }
+.skip:focus { left: 8px; }
+
+.top { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--border); padding-top: var(--safe-top); }
+.top-in { display: flex; align-items: center; justify-content: space-between; min-height: var(--header-h); gap: var(--s-4); }
+.brand { display: inline-flex; align-items: center; gap: var(--s-2); font-weight: 700; font-size: 1.25rem; letter-spacing: -0.03em; color: var(--brand-strong); text-decoration: none; }
+:root[data-theme="dark"] .brand { color: var(--m3-primary); }
+.top nav { display: flex; align-items: center; gap: var(--s-4); }
+.top nav a:not(.btn) { display: none; text-decoration: none; color: var(--text-secondary); font-weight: 500; }
+.top nav a:not(.btn):hover { color: var(--text); }
+@media (min-width: 744px) { .top nav a:not(.btn) { display: inline; } }
+
+/* Botões: mínimo de 48px de alvo de toque (M3) / 44pt (HIG) */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 var(--s-5);
+  border-radius: var(--r-pill); background: var(--m3-primary); color: var(--m3-on-primary);
+  font-weight: 600; text-decoration: none; transition: filter var(--dur) var(--ease);
+}
+.btn:hover { filter: brightness(1.08); }
+.btn-sm { min-height: 40px; padding: 0 var(--s-4); font-size: var(--fs-sm); }
+.btn-ghost { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+.hero { padding: var(--s-8) 0 var(--s-7); background: linear-gradient(180deg, var(--brand-soft), var(--surface)); }
+.eyebrow { color: var(--brand-strong); font-weight: 600; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: var(--s-3); }
+:root[data-theme="dark"] .eyebrow { color: var(--m3-primary); }
+.hero h1 { font-size: clamp(2rem, 6vw, 3.25rem); max-width: 18ch; }
+.lead { margin-top: var(--s-4); font-size: var(--fs-lg); color: var(--text-secondary); max-width: 56ch; }
+.cta { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: var(--s-6); }
+
+.section { padding: var(--s-7) 0; }
+.section-alt { background: var(--surface-subtle); }
+.section h2 { margin-bottom: var(--s-5); }
+
+.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-4); }
+@media (min-width: 744px) { .cards { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); } }
+.card { border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--s-5); background: var(--surface); display: grid; gap: var(--s-2); }
+.card p { color: var(--text-secondary); }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--text) !important; font-weight: 600; margin-top: var(--s-2); }
+.tag { display: inline-block; padding: 2px var(--s-2); border-radius: var(--r-sm); background: var(--m3-primary-container); color: var(--m3-on-primary-container); font-size: var(--fs-xs); font-weight: 600; }
+.tag-neutral { background: var(--surface-hover); color: var(--text-secondary); }
+.note { margin-top: var(--s-4); color: var(--text-secondary); font-size: var(--fs-sm); }
+
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-4); counter-reset: s; }
+@media (min-width: 744px) { .steps { grid-template-columns: repeat(4, 1fr); } }
+.steps li { counter-increment: s; display: grid; gap: var(--s-1); }
+.steps li::before {
+  content: counter(s); width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--m3-primary); color: var(--m3-on-primary); font-weight: 700; margin-bottom: var(--s-2);
+}
+.steps span { color: var(--text-secondary); }
+
+.foot { padding: var(--s-6) 0 calc(var(--s-6) + var(--safe-bottom)); color: var(--text-secondary); font-size: var(--fs-sm); border-top: 1px solid var(--border); }

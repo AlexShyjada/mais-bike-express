@@ -1,0 +1,79 @@
+/* <dialog> com três apresentações no celular (Material 3):
+   - fullscreen: diálogo em tela cheia (detalhes, formulários longos)
+   - sheet: bottom sheet modal com alça (seleções curtas)
+   - dialog: diálogo básico centralizado (confirmações)
+   No desktop todas viram o modal centralizado do Airbnb. */
+.dialog {
+  border: 0; padding: 0; margin: 0; max-width: none; max-height: none;
+  background: var(--surface); color: var(--text);
+}
+.dialog::backdrop { background: var(--m3-scrim); }
+.dialog[open] { display: flex; flex-direction: column; }
+
+.fullscreen { width: 100%; height: 100dvh; }
+.fullscreen[open] { animation: slideUp 350ms var(--m3-ease); }
+
+.sheet {
+  width: 100%; max-width: 640px; max-height: 92dvh; margin: auto auto 0;
+  border-radius: var(--m3-r-xl) var(--m3-r-xl) 0 0; background: var(--m3-surface-container-low);
+}
+.sheet[open] { animation: slideUp 350ms var(--m3-ease); }
+
+.basic {
+  width: calc(100% - 48px); max-width: 560px; margin: auto;
+  border-radius: var(--m3-r-xl); background: var(--m3-surface-container-high);
+}
+.basic[open] { animation: fadeScale 250ms var(--m3-ease); }
+
+@keyframes slideUp { from { transform: translateY(100%); } }
+@keyframes fadeScale { from { opacity: 0; transform: scale(0.9); } }
+
+/* Alça do bottom sheet (32×4dp) — também é a área para arrastar e fechar */
+.handleArea { display: grid; place-items: center; height: 36px; flex: none; cursor: grab; touch-action: none; }
+.handle { width: 32px; height: 4px; border-radius: 2px; background: var(--m3-outline); opacity: 0.4; }
+
+/* Top app bar do diálogo em tela cheia: [X] Título .......... [Ação] */
+.head {
+  display: flex; align-items: center; gap: var(--s-1); flex: none;
+  min-height: calc(64px + var(--safe-top)); padding: var(--safe-top) var(--s-1) 0;
+}
+.fullscreen .head { border-bottom: 1px solid var(--m3-outline-variant); }
+.title { flex: 1; min-width: 0; font-size: var(--fs-xl); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet .head, .basic .head { min-height: 0; padding: 0 var(--s-5); }
+.sheet .title { font-size: var(--fs-lg); font-weight: 600; white-space: normal; }
+.basic .head { padding: var(--s-5) var(--s-5) 0; }
+.basic .title { font-size: 1.5rem; font-weight: 400; white-space: normal; }
+.sheet .close, .basic .close { display: none; }
+.headAction { margin-right: var(--s-2); }
+
+.body { flex: 1; overflow-y: auto; padding: var(--s-5); overscroll-behavior: contain; }
+.basic .body { padding: var(--s-4) var(--s-5); color: var(--text-secondary); }
+
+.foot {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); flex: none;
+  padding: var(--s-3) var(--s-4) calc(var(--s-3) + var(--safe-bottom)); border-top: 1px solid var(--m3-outline-variant);
+}
+.sheet .foot { border-top: 0; justify-content: flex-end; }
+.basic .foot { border-top: 0; justify-content: flex-end; gap: var(--s-2); padding: var(--s-2) var(--s-5) var(--s-5); }
+
+/* ---------- Desktop: modal centralizado Airbnb ---------- */
+@media (min-width: 744px) {
+  .dialog::backdrop { background: var(--overlay); }
+  .dialog, .sheet, .basic {
+    width: min(680px, calc(100vw - 80px)); height: auto; max-height: calc(100dvh - 80px); margin: auto;
+    border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-lg);
+  }
+  .sheet, .basic { width: min(480px, calc(100vw - 80px)); }
+  .dialog[open] { animation: fadeUp 300ms var(--ease); }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(24px); } }
+  .handleArea { display: none; }
+  .head, .sheet .head, .basic .head {
+    position: relative; justify-content: center; min-height: 64px; padding: 0 64px;
+    border-bottom: 1px solid var(--border);
+  }
+  .title, .sheet .title, .basic .title { flex: none; font-size: var(--fs-md); font-weight: 700; text-align: center; white-space: nowrap; }
+  .close, .sheet .close, .basic .close { display: inline-grid; position: absolute; left: var(--s-3); top: 10px; }
+  .headAction { display: none; }
+  .body, .basic .body { padding: var(--s-5); color: inherit; }
+  .foot, .sheet .foot, .basic .foot { justify-content: space-between; padding: var(--s-3) var(--s-5); border-top: 1px solid var(--border); }
+}

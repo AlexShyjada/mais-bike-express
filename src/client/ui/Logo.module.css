@@ -1,0 +1,6 @@
+.logo {
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  color: var(--brand); text-decoration: none;
+  font-weight: 700; font-size: 1.25rem; letter-spacing: -0.03em;
+}
+.mark { width: 32px; height: 32px; flex: none; }

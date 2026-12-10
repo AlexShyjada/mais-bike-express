@@ -1,0 +1,113 @@
+.field { display: block; min-width: 0; }
+fieldset.field { border: 0; padding: 0; margin: 0; }
+.label { display: block; font-weight: 600; margin-bottom: var(--s-2); padding: 0; }
+.optional { font-weight: 400; color: var(--text-secondary); font-size: var(--fs-sm); }
+.req { color: var(--m3-primary); margin-left: 2px; }
+.help { color: var(--text-secondary); font-size: var(--fs-sm); margin: calc(-1 * var(--s-1)) 0 var(--s-3); }
+.error { display: flex; gap: var(--s-2); align-items: flex-start; color: var(--error); font-size: var(--fs-xs); margin-top: var(--s-1); padding: 0 var(--s-4); }
+
+/* ---------- Celular: campo "outlined" do Material 3 (56dp, raio 4dp, foco 2dp na cor primária) ---------- */
+.control {
+  width: 100%; min-height: 56px; padding: var(--s-4);
+  border: 1px solid var(--m3-outline); border-radius: var(--m3-r-xs);
+  background: transparent; font-size: var(--fs-md);
+  transition: box-shadow var(--dur), border-color var(--dur);
+  -webkit-appearance: none; appearance: none;
+}
+.control:hover { border-color: var(--text); }
+.control:focus { outline: none; border-color: var(--m3-primary); box-shadow: inset 0 0 0 1px var(--m3-primary); }
+.control[aria-invalid="true"] { border-color: var(--error); box-shadow: inset 0 0 0 1px var(--error); }
+.textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
+.compact { min-height: 48px; padding: var(--s-2) var(--s-4); }
+.select {
+  padding-right: 48px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23555'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; background-size: 24px;
+}
+:global(:root[data-theme="dark"]) .select {
+   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ccc'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+}
+
+/* Rótulo M3: dentro do campo; ao focar/preencher, sobe para o contorno (notch) */
+.float { position: relative; }
+.floatLabel {
+  position: absolute; left: 12px; top: 16px; padding: 0 4px;
+  color: var(--text-secondary); background: var(--surface); pointer-events: none;
+  transform-origin: left top; transition: transform 150ms var(--m3-ease), color 150ms;
+}
+.float .control:focus + .floatLabel,
+.float .control:not(:placeholder-shown) + .floatLabel { transform: translateY(-24px) scale(0.75); }
+.float .control:focus + .floatLabel { color: var(--m3-primary); }
+.float .control[aria-invalid="true"] + .floatLabel { color: var(--error); }
+
+/* Escolhas: lista M3 (linha 56dp, controle à esquerda, camada de estado) */
+.choices { display: grid; gap: 0; }
+.choice {
+  position: relative; isolation: isolate;
+  display: flex; align-items: center; gap: var(--s-4);
+  min-height: 56px; padding: var(--s-2) var(--s-4); border-radius: var(--m3-r-md); cursor: pointer;
+}
+.choice::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--text); opacity: 0; z-index: -1; transition: opacity var(--dur); }
+.choice:hover::after { opacity: 0.06; }
+.choice:has(input:checked) { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--m3-primary); outline-offset: 0; }
+.choice input { width: 20px; height: 20px; margin: 0; accent-color: var(--m3-primary); flex: none; }
+
+/* Switch M3: trilho 52×32 contornado; alça 16dp → 24dp quando ligado */
+.switch { position: relative; display: inline-flex; align-items: center; gap: var(--s-3); min-height: 48px; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.track {
+  position: relative; flex: none; width: 52px; height: 32px; border-radius: var(--r-pill);
+  border: 2px solid var(--m3-outline); background: var(--m3-surface-container-high);
+  transition: background-color var(--dur), border-color var(--dur);
+}
+.track::after {
+  content: ""; position: absolute; top: 50%; left: 6px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--m3-outline); transform: translateY(-50%);
+  transition: all 250ms var(--m3-ease);
+}
+.switch input:checked + .track { background: var(--m3-primary); border-color: var(--m3-primary); }
+.switch input:checked + .track::after { left: 22px; width: 24px; height: 24px; background: var(--m3-on-primary); }
+.switch:active .track::after { width: 28px; height: 28px; }
+.switch input:focus-visible + .track { outline: 2px solid var(--m3-primary); outline-offset: 2px; }
+
+/* ---------- Tablet/desktop: campos no estilo Airbnb ---------- */
+@media (min-width: 744px) {
+  .error { padding: 0; }
+  .req { color: var(--brand); }
+  .control { padding: var(--s-4) var(--s-3); border-color: var(--border-strong); border-radius: var(--r-sm); background: var(--surface); }
+  .control:focus { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+  .control[aria-invalid="true"] { background: var(--error-soft); box-shadow: 0 0 0 1px var(--error); }
+  .compact { min-height: 44px; padding: var(--s-2) var(--s-3); }
+  .select {
+    padding-right: 44px; background-repeat: no-repeat; background-position: right 16px center; background-size: 14px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23222' stroke-width='4'%3E%3Cpath d='M28 12 16.7 23.3a1 1 0 0 1-1.4 0L4 12'/%3E%3C/svg%3E");
+  }
+  .select.compact { padding-right: 40px; background-position: right 14px center; }
+  .select[aria-invalid="true"] { background-repeat: no-repeat; }
+  :global(:root[data-theme="dark"]) .select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23ddd' stroke-width='4'%3E%3Cpath d='M28 12 16.7 23.3a1 1 0 0 1-1.4 0L4 12'/%3E%3C/svg%3E");
+  }
+
+  /* Rótulo flutuante dentro do campo (Airbnb) */
+  .float .control { padding: 26px var(--s-3) 8px; }
+  .floatLabel { left: 13px; top: 18px; padding: 0; background: none; }
+  .float .control:focus + .floatLabel,
+  .float .control:not(:placeholder-shown) + .floatLabel { transform: translateY(-10px) scale(0.75); color: var(--text-secondary); }
+
+  .choices { gap: var(--s-2); }
+  .choice { gap: var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); transition: border-color var(--dur); }
+  .choice::after { display: none; }
+  .choice:hover { border-color: var(--text); }
+  .choice:has(input:checked) { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); background: var(--surface-subtle); color: inherit; }
+  .choice:has(input:focus-visible) { outline-color: var(--text); outline-offset: 2px; }
+  .choice input { width: 22px; height: 22px; accent-color: var(--text); }
+
+  .switch { min-height: 44px; }
+  .track { width: 48px; height: 32px; border: 0; background: var(--border-strong); }
+  .track::after { top: 2px; left: 2px; width: 28px; height: 28px; transform: none; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+  .switch input:checked + .track { background: var(--text); }
+  .switch input:checked + .track::after { left: 18px; width: 28px; height: 28px; background: #fff; }
+  .switch:active .track::after { width: 28px; height: 28px; }
+  .switch input:focus-visible + .track { outline-color: var(--text); }
+}

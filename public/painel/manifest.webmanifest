@@ -1,0 +1,24 @@
+{
+  "name": "Mais Bike — Sistema",
+  "short_name": "Mais Bike",
+  "description": "Pedidos, agenda e estoque da oficina",
+  "id": "/painel/",
+  "start_url": "/painel/",
+  "scope": "/painel/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#0a6e41",
+  "lang": "pt-BR",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Pedidos", "url": "/painel/" },
+    { "name": "Estoque", "url": "/painel/estoque" }
+  ]
+}

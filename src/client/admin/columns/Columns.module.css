@@ -1,0 +1,23 @@
+.wrap { max-width: 760px; margin: 0 auto; }
+
+/* Celular: lista M3 (itens de duas linhas, 72dp, divisórias) */
+.list { list-style: none; margin: 0 calc(-1 * var(--s-4)); padding: 0; }
+.item { display: flex; align-items: center; gap: var(--s-3); min-height: 72px; padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); }
+.item + .item { border-top: 1px solid var(--m3-outline-variant); }
+.grow { flex: 1; min-width: 0; }
+.name { font-weight: 600; }
+.actions { display: flex; }
+
+/* Desktop: lista com contorno (Airbnb) */
+@media (min-width: 744px) {
+  .list { margin: 0; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+  .item { min-height: 64px; padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); }
+  .item + .item { border-color: var(--border); }
+}
+
+.swatches { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.swatch { position: relative; }
+.swatch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.swatch span { display: block; width: 40px; height: 40px; border-radius: 50%; background: var(--c); border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--m3-outline-variant); }
+.swatch input:checked + span { box-shadow: 0 0 0 2px var(--text); }
+.swatch input:focus-visible + span { outline: 2px solid var(--m3-primary); outline-offset: 3px; }

@@ -1,0 +1,95 @@
+/* ---------- Celular: botões Material 3 (pílula 40dp, alvo de toque 48dp, camada de estado) ---------- */
+.btn {
+  position: relative; isolation: isolate;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
+  height: 40px; padding: 0 var(--s-5);
+  border: 1px solid transparent; border-radius: var(--r-pill);
+  font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.01em; line-height: 1;
+  cursor: pointer; text-decoration: none; white-space: nowrap; user-select: none;
+  transition: background-color var(--dur) var(--ease), box-shadow var(--dur);
+}
+.btn::before { content: ""; position: absolute; inset: -4px 0; } /* alvo de toque 48dp */
+.btn::after { /* camada de estado M3: 8% hover, 10% foco/pressionado */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1;
+  background: currentColor; opacity: 0; transition: opacity var(--dur); pointer-events: none;
+}
+.btn:hover:not(:disabled)::after { opacity: 0.08; }
+.btn:focus-visible::after, .btn:active:not(:disabled)::after { opacity: 0.1; }
+.btn:disabled { cursor: not-allowed; opacity: 0.38; }
+
+.primary { background: var(--m3-primary); color: var(--m3-on-primary); }               /* Filled */
+.primary:hover:not(:disabled) { box-shadow: var(--m3-elev-1); }
+.dark { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); } /* Filled tonal */
+.outline { background: transparent; border-color: var(--m3-outline); color: var(--m3-primary); } /* Outlined */
+.ghost, .link { background: transparent; color: var(--m3-primary); padding: 0 var(--s-3); }  /* Text */
+.danger { color: var(--error); }
+.sm { padding: 0 var(--s-4); }
+.block { width: 100%; }
+
+/* ---------- Tablet/desktop: botões no estilo Airbnb ---------- */
+@media (min-width: 744px) {
+  .btn {
+    height: auto; min-height: 48px; border-radius: var(--r-sm);
+    font-size: var(--fs-md); letter-spacing: 0;
+    transition: transform 100ms var(--ease), background-color var(--dur) var(--ease);
+  }
+  .btn::after { display: none; }
+  .btn:active:not(:disabled) { transform: scale(0.96); }
+  .btn:disabled { opacity: 1; }
+  .primary { background: var(--brand-gradient); color: #fff; }
+  .primary:hover:not(:disabled) { background: var(--brand-strong); box-shadow: none; }
+  .primary:disabled { background: var(--border); color: var(--surface); }
+  .dark { background: var(--text); color: var(--surface); }
+  .dark:hover:not(:disabled) { background: #000; }
+  .outline { background: var(--surface); border-color: var(--text); color: var(--text); }
+  .outline:hover:not(:disabled) { background: var(--surface-subtle); }
+  .ghost { color: var(--text); }
+  .ghost:hover:not(:disabled) { background: var(--surface-hover); }
+  .link { color: var(--text); min-height: 44px; padding: 0 var(--s-2); text-decoration: underline; text-underline-offset: 2px; }
+  .link:hover { background: var(--surface-hover); }
+  .danger { color: var(--error); }
+  .sm { min-height: 36px; font-size: var(--fs-sm); }
+}
+
+/* Botão de ícone: 48dp no celular (M3), 44px no desktop */
+.iconBtn {
+  position: relative; isolation: isolate;
+  display: inline-grid; place-items: center; flex: none;
+  width: 48px; height: 48px; border-radius: 50%;
+  border: 0; background: transparent; color: inherit; cursor: pointer;
+}
+.iconBtn::after {
+  content: ""; position: absolute; inset: 4px; border-radius: 50%; z-index: -1;
+  background: currentColor; opacity: 0; transition: opacity var(--dur);
+}
+.iconBtn:hover:not(:disabled)::after { opacity: 0.08; }
+.iconBtn:active:not(:disabled)::after, .iconBtn:focus-visible::after { opacity: 0.1; }
+.iconBtn:disabled { opacity: 0.38; cursor: not-allowed; }
+@media (min-width: 744px) {
+  .iconBtn { width: 44px; height: 44px; transition: transform 100ms; }
+  .iconBtn::after { inset: 0; background: var(--text); }
+  .iconBtn:hover:not(:disabled)::after { opacity: 0.06; }
+  .iconBtn:active:not(:disabled) { transform: scale(0.92); }
+}
+
+/* FAB estendido M3 (só no celular; no desktop a ação fica no cabeçalho da página) */
+.fab {
+  position: fixed; z-index: 15;
+  right: 16px; bottom: calc(var(--navbar-h) + var(--safe-bottom) + 16px);
+  display: inline-flex; align-items: center; gap: var(--s-3);
+  height: 56px; padding: 0 20px 0 16px; border: 0; border-radius: var(--m3-r-lg);
+  background: var(--m3-primary-container); color: var(--m3-on-primary-container);
+  font-size: var(--fs-sm); font-weight: 600; text-decoration: none; cursor: pointer;
+  box-shadow: var(--m3-elev-3); isolation: isolate;
+}
+.fab::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: currentColor; opacity: 0; z-index: -1; transition: opacity var(--dur); }
+.fab:hover::after { opacity: 0.08; }
+.fab:active::after, .fab:focus-visible::after { opacity: 0.1; }
+@media (min-width: 744px) { .fab { display: none; } }
+
+.spinner {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
