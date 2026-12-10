@@ -12,6 +12,7 @@ import { stock } from "./routes/stock";
 import { publicApi } from "./routes/public";
 import { appointments, orders } from "./routes/orders";
 import { calendars, services } from "./routes/services";
+import { agenda, exceptions, team, timeOff } from "./routes/team";
 
 const ORPHAN_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -74,6 +75,10 @@ admin.route("/orders", orders);
 admin.route("/appointments", appointments);
 admin.route("/services", services);
 admin.route("/calendars", calendars);
+admin.route("/agenda", agenda);
+admin.route("/team", team);
+admin.route("/time-off", timeOff);
+admin.route("/exceptions", exceptions);
 app.route("/api", admin);
 
 // Imagens (somente admin)

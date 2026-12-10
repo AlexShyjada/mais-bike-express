@@ -14,6 +14,8 @@ import { ColumnsPage } from "./columns/ColumnsPage";
 import { StockPage } from "./stock/StockPage";
 import { ServicesPage } from "./services/ServicesPage";
 import { ServiceEditor } from "./services/ServiceEditor";
+import { AgendaPage } from "./agenda/AgendaPage";
+import { TeamPage } from "./agenda/TeamPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -56,6 +58,8 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <OrdersPage />, handle: { title: "Pedidos" } },
           { path: "columns", element: <ColumnsPage />, handle: { title: "Etapas" } },
+          { path: "agenda", element: <AgendaPage />, handle: { title: "Agenda" } },
+          { path: "agenda/equipe", element: <TeamPage />, handle: { title: "Equipe e escalas", back: "/agenda" } },
           { path: "servicos", element: <ServicesPage />, handle: { title: "Serviços" } },
           { path: "servicos/:id", element: <ServiceEditor />, handle: { title: "Serviço", back: "/servicos" } },
           { path: "estoque", element: <StockPage />, handle: { title: "Estoque" } },

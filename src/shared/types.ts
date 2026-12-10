@@ -431,3 +431,45 @@ export interface ServiceAdmin {
 }
 
 export type ServiceDraftInput = Omit<ServiceVersion, "id" | "service_id" | "version" | "published_at" | "created_at">;
+
+// ---------- Agenda e equipe (painel)
+export type StaffRole = "owner" | "staff" | "mechanic" | "courier";
+export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
+  owner: "Dono(a)", staff: "Atendimento", mechanic: "Mecânico(a)", courier: "Coletor(a)",
+};
+export const WEEKDAY_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] as const;
+export const WEEKDAY_LONG = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"] as const;
+
+export interface MinRange { start: number; end: number }
+export interface ShiftRow { weekday: number; starts_min: number; ends_min: number }
+export interface TimeOff { id: string; user_id: string; starts_at: number; ends_at: number; reason: string }
+export interface ScheduleException {
+  id: string; calendar_id: string | null; date: string; opens_min: number | null; closes_min: number | null; reason: string;
+}
+export interface StaffMember {
+  id: string; name: string; role: StaffRole; active: boolean;
+  /** Escala semanal por agenda (calendar_id → turnos). */
+  schedules: Record<string, ShiftRow[]>;
+  /** Folgas que ainda não terminaram. */
+  time_off: TimeOff[];
+}
+export interface TeamData { staff: StaffMember[]; exceptions: ScheduleException[]; calendars: { id: string; name: string }[] }
+
+export interface AgendaAppointment {
+  id: string; order_id: string; order_number: number; customer_name: string; service_name: string; district: string | null;
+  kind: keyof typeof APPOINTMENT_KIND_LABELS; status: AppointmentStatus; calendar_id: string;
+  starts_at: number; ends_at: number; user_id: string;
+}
+export interface AgendaDay {
+  date: string; weekday: number;
+  /** Expediente da agenda no dia (já com feriado/horário especial aplicado). */
+  hours: MinRange[];
+  exception: string | null;
+  staff: { user_id: string; shifts: MinRange[]; off: (MinRange & { reason: string })[] }[];
+}
+export interface AgendaView {
+  calendar_id: string;
+  days: AgendaDay[];
+  staff: { id: string; name: string; role: StaffRole }[];
+  appointments: AgendaAppointment[];
+}

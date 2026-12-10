@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary, StockItem, StockItemInput } from "../../shared/types";
+import type { AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary, StockItem, StockItemInput } from "../../shared/types";
 import { ApiError, api } from "../lib/api";
 import { prepareImage } from "../lib/image";
 
@@ -174,5 +174,48 @@ export function useCreateService() {
   return useMutation({
     mutationFn: (name: string) => api<{ id: string }>("/api/services", { method: "POST", body: { name } }),
     onSettled: () => qc.invalidateQueries({ queryKey: ["services"], exact: true }),
+  });
+}
+
+// ---------- Agenda e equipe
+
+export const useAgenda = (calendar: string, from: string, days: number) =>
+  useQuery({
+    queryKey: ["agenda", calendar, from, days],
+    queryFn: () => api<AgendaView>(`/api/agenda?calendar=${encodeURIComponent(calendar)}&from=${from}&days=${days}`),
+    enabled: !!calendar,
+    refetchInterval: 60_000,
+    placeholderData: (prev) => (prev?.calendar_id === calendar ? prev : undefined),
+  });
+
+export const useTeam = () => useQuery({ queryKey: ["team"], queryFn: () => api<TeamData>("/api/team") });
+
+type TeamAction =
+  | { kind: "create"; name: string; role: StaffRole }
+  | { kind: "update"; id: string; name?: string; role?: StaffRole; active?: boolean }
+  | { kind: "schedule"; id: string; calendar_id: string; rows: ShiftRow[] }
+  | { kind: "timeoff"; id: string; starts_at: number; ends_at: number; reason: string }
+  | { kind: "timeoff-delete"; id: string }
+  | { kind: "exception"; body: Omit<ScheduleException, "id"> }
+  | { kind: "exception-delete"; id: string };
+
+export function useTeamAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: TeamAction) => {
+      switch (a.kind) {
+        case "create": return api<{ id: string }>("/api/team", { method: "POST", body: { name: a.name, role: a.role } });
+        case "update": { const { kind: _k, id, ...body } = a; return api<{ upcoming?: number }>(`/api/team/${id}`, { method: "PATCH", body }); }
+        case "schedule": return api(`/api/team/${a.id}/schedule`, { method: "PUT", body: { calendar_id: a.calendar_id, rows: a.rows } });
+        case "timeoff": return api<{ conflicts: number }>(`/api/team/${a.id}/time-off`, { method: "POST", body: { starts_at: a.starts_at, ends_at: a.ends_at, reason: a.reason } });
+        case "timeoff-delete": return api(`/api/time-off/${a.id}`, { method: "DELETE" });
+        case "exception": return api(`/api/exceptions`, { method: "POST", body: a.body });
+        case "exception-delete": return api(`/api/exceptions/${a.id}`, { method: "DELETE" });
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["team"] });
+      qc.invalidateQueries({ queryKey: ["agenda"] });
+    },
   });
 }
