@@ -2,7 +2,7 @@
 
 Um projeto, dois apps, 100% na Cloudflare (base reaproveitada do Papeloteca):
 
-- **Site público** (`/`): HTML estático, leve e indexável. Mostra os serviços e, na próxima etapa, o formulário de pedido em passos.
+- **Site público** (`/`): HTML estático, leve e indexável. Mostra os serviços (o primeiro é a **Coleta de bike**, a partir do formulário real da Mais Bike SSA) e, na próxima etapa, o formulário de pedido em passos.
 - **Sistema** (`/painel`): app React instalável (PWA) para a equipe acompanhar pedidos, agenda, estoque e etapas.
 
 > Estado atual: base da plataforma, identidade **provisória** (verde) e o **modelo de dados** completo. O quadro de pedidos, o formulário em etapas, o catálogo de serviços e a agenda vêm nos próximos PRs.
@@ -28,10 +28,11 @@ Tudo em [`migrations/0001_init.sql`](migrations/0001_init.sql), comentado. Ideia
 
 1. **Serviços versionados.** `services` é a identidade estável; `service_versions` guarda nome, preço, perguntas (JSON) e regras de agendamento. Publicar cria uma versão nova e imutável (um rascunho por vez).
 2. **Pedidos não quebram.** Cada `order_items` aponta para a versão usada e guarda uma cópia das perguntas com as respostas. Serviços e perguntas que saem são arquivados, não apagados.
-3. **Agendamento por serviço.** `requires_scheduling`, `duration_min`, antecedência mínima e janela máxima ficam na versão. A agenda usa `business_hours` (turnos e capacidade por dia da semana), `schedule_exceptions` (feriados, horário especial) e `appointments` (um compromisso ativo por item; remarcar preserva o histórico).
-4. **Equipe com papéis** (`users`: dono, atendente, mecânico) e **clientes** únicos por WhatsApp, com os dados copiados em cada pedido.
+3. **Agendamento por serviço.** Cada versão diz o modo (`scheduling_mode`): `none` (deixa a bike na oficina), `slot` (hora exata, ocupa `duration_min` da bancada) ou `window` (dia + período, como a coleta). Há uma agenda por tipo de trabalho (`calendars`: Oficina e Coleta e entrega), cada uma com turnos e capacidade em `business_hours`, feriados em `schedule_exceptions` e compromissos em `appointments` (`service`, `pickup` ou `delivery`; um ativo por item; remarcar preserva o histórico).
+4. **Perguntas condicionais e endereço.** `show_if` mostra uma pergunta só quando outra tem certa resposta (ex.: "Endereço de entrega" só se "O endereço de entrega é o mesmo?" = Não). O tipo `address` guarda rua/nº/complemento, bairro e ponto de referência separados, para agrupar coletas por bairro.
+5. **Equipe com papéis** (`users`: dono, atendente, mecânico) e **clientes** únicos por WhatsApp, com os dados copiados em cada pedido.
 
-Horários em milissegundos UTC (fuso da oficina: America/Sao_Paulo); dinheiro em centavos.
+Horários em milissegundos UTC (fuso da oficina: America/Bahia); dinheiro em centavos.
 
 ## Rodar localmente
 

@@ -6,9 +6,13 @@
 --     uma VERSÃO imutável (service_versions). O item do pedido aponta para a
 --     versão usada E guarda uma cópia das perguntas + respostas (answers).
 --  2. Nada que um pedido usou é apagado: serviços e perguntas são ARQUIVADOS.
---  3. Agendamento é uma propriedade da versão do serviço (requires_scheduling),
---     e cada item agendável ganha um compromisso (appointments) com início e fim.
---  Datas/horas: INTEGER em milissegundos (UTC). Fuso da oficina: America/Sao_Paulo.
+--  3. Agendamento é uma propriedade da versão do serviço (scheduling_mode) e usa
+--     uma AGENDA (calendars): a da oficina (bancada) e a de coleta (logística) têm
+--     horários e capacidades próprios. Cada item agendável ganha um compromisso
+--     (appointments) com início e fim.
+--  4. Perguntas podem ser condicionais (show_if) e há o tipo "address" (endereço
+--     estruturado: rua/nº/complemento, bairro, ponto de referência).
+--  Datas/horas: INTEGER em milissegundos (UTC). Fuso da oficina: America/Bahia (Salvador).
 --  Dinheiro: INTEGER em centavos.
 -- =========================================================================
 
@@ -35,6 +39,13 @@ CREATE TABLE customers (
   updated_at INTEGER NOT NULL
 );
 
+-- ---------- Agendas: cada uma tem expediente e capacidade próprios
+CREATE TABLE calendars (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,                           -- "Oficina", "Coleta e entrega"
+  created_at INTEGER NOT NULL
+);
+
 -- ---------- Catálogo de serviços
 -- O "serviço" é a identidade estável (aparece em filtros e relatórios).
 -- O conteúdo (nome exibido, preço, perguntas, agendamento) mora nas versões.
@@ -58,18 +69,24 @@ CREATE TABLE service_versions (
   description         TEXT NOT NULL DEFAULT '',
   price_from_cents    INTEGER,                        -- "a partir de"; NULL = sob orçamento
   -- Agendamento
-  requires_scheduling INTEGER NOT NULL DEFAULT 0,     -- 1 = cliente escolhe dia e hora ao pedir
-  duration_min        INTEGER,                        -- tempo que ocupa da agenda (obrigatório se agendável)
+  --   none   = sem agenda (deixa a bike na oficina)
+  --   slot   = cliente escolhe dia e HORA exata; ocupa duration_min da agenda (ex.: revisão na bancada)
+  --   window = cliente escolhe dia e PERÍODO (um turno da agenda, ex.: Manhã/Tarde) (ex.: coleta)
+  scheduling_mode     TEXT NOT NULL DEFAULT 'none' CHECK (scheduling_mode IN ('none', 'slot', 'window')),
+  calendar_id         TEXT REFERENCES calendars(id),  -- qual agenda o serviço ocupa
+  duration_min        INTEGER,                        -- só no modo slot
   min_notice_hours    INTEGER NOT NULL DEFAULT 0,     -- antecedência mínima para marcar
   max_days_ahead      INTEGER NOT NULL DEFAULT 30,    -- até quantos dias à frente pode marcar
   -- Perguntas: JSON [{id, type, label, help, required, config, show_if?}]
+  --   show_if = {"question_id": "q-mesmo", "equals": ["Não"]} → só aparece (e só é obrigatória) nesse caso
   -- id da pergunta é estável entre versões (permite comparar respostas ao longo do tempo).
   questions           TEXT NOT NULL DEFAULT '[]',
   published_at        INTEGER,
   published_by        TEXT REFERENCES users(id),
   created_at          INTEGER NOT NULL,
   UNIQUE (service_id, version),
-  CHECK (requires_scheduling = 0 OR duration_min > 0)
+  CHECK (scheduling_mode = 'none' OR calendar_id IS NOT NULL),
+  CHECK (scheduling_mode <> 'slot' OR duration_min > 0)
 );
 CREATE UNIQUE INDEX idx_service_one_draft ON service_versions(service_id) WHERE published_at IS NULL;
 
@@ -123,36 +140,46 @@ CREATE INDEX idx_order_items_order ON order_items(order_id, position);
 CREATE INDEX idx_order_items_service ON order_items(service_id, created_at);
 
 -- ---------- Agenda
--- Horário de funcionamento por dia da semana (0 = domingo). Vários turnos por dia são permitidos.
--- capacity = quantos serviços agendados a oficina executa ao mesmo tempo (mecânicos/bancadas).
+-- Turnos de cada agenda por dia da semana (0 = domingo). Vários turnos por dia são permitidos.
+-- capacity: no modo slot = serviços ao mesmo tempo (bancadas/mecânicos);
+--           no modo window = quantos pedidos cabem no turno inteiro (ex.: coletas por período).
 CREATE TABLE business_hours (
-  weekday    INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
-  opens_min  INTEGER NOT NULL,                        -- minutos desde 00:00 (480 = 08:00)
-  closes_min INTEGER NOT NULL,
-  capacity   INTEGER NOT NULL DEFAULT 1 CHECK (capacity > 0),
-  PRIMARY KEY (weekday, opens_min),
+  calendar_id TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+  weekday     INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+  opens_min   INTEGER NOT NULL,                       -- minutos desde 00:00 (480 = 08:00)
+  closes_min  INTEGER NOT NULL,
+  label       TEXT NOT NULL DEFAULT '',               -- nome do período mostrado no modo window ("Manhã")
+  capacity    INTEGER NOT NULL DEFAULT 1 CHECK (capacity > 0),
+  PRIMARY KEY (calendar_id, weekday, opens_min),
   CHECK (closes_min > opens_min)
 );
 
 -- Exceções por data: feriado (fechado), horário especial ou capacidade reduzida.
 CREATE TABLE schedule_exceptions (
-  date       TEXT NOT NULL,                           -- 'AAAA-MM-DD' no fuso da oficina
-  opens_min  INTEGER,                                 -- NULL = fechado o dia todo
-  closes_min INTEGER,
-  capacity   INTEGER,
-  reason     TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (date, opens_min)
+  id          TEXT PRIMARY KEY,
+  calendar_id TEXT REFERENCES calendars(id) ON DELETE CASCADE, -- NULL = vale para todas as agendas (feriado)
+  date        TEXT NOT NULL,                          -- 'AAAA-MM-DD' no fuso da oficina
+  opens_min   INTEGER,                                -- NULL = fechado o dia todo
+  closes_min  INTEGER,
+  label       TEXT NOT NULL DEFAULT '',
+  capacity    INTEGER,
+  reason      TEXT NOT NULL DEFAULT ''
 );
+CREATE INDEX idx_exceptions_date ON schedule_exceptions(date, calendar_id);
 
--- Compromissos. Remarcar = cancelar o atual (status 'rescheduled') e criar outro: o histórico fica.
+-- Compromissos. Remarcar = marcar o atual como 'rescheduled' e criar outro: o histórico fica.
+-- Coleta gera dois ao longo do tempo no mesmo item: pickup (ao pedir) e, depois de concluído, delivery.
 CREATE TABLE appointments (
   id               TEXT PRIMARY KEY,
   order_item_id    TEXT NOT NULL REFERENCES order_items(id) ON DELETE CASCADE,
-  starts_at        INTEGER NOT NULL,
-  ends_at          INTEGER NOT NULL,
+  calendar_id      TEXT NOT NULL REFERENCES calendars(id),
+  kind             TEXT NOT NULL DEFAULT 'service' CHECK (kind IN ('service', 'pickup', 'delivery')),
+                   -- pickup = buscar a bike; delivery = devolver (marcada pela equipe quando a bike fica pronta)
+  starts_at        INTEGER NOT NULL,                  -- no modo window: início do turno escolhido
+  ends_at          INTEGER NOT NULL,                  -- no modo window: fim do turno
   status           TEXT NOT NULL DEFAULT 'requested'
                    CHECK (status IN ('requested', 'confirmed', 'in_progress', 'done', 'no_show', 'canceled', 'rescheduled')),
-  assigned_user_id TEXT REFERENCES users(id),         -- mecânico responsável (opcional)
+  assigned_user_id TEXT REFERENCES users(id),         -- mecânico ou entregador responsável (opcional)
   notes            TEXT NOT NULL DEFAULT '',
   created_at       INTEGER NOT NULL,
   updated_at       INTEGER NOT NULL,
@@ -162,7 +189,7 @@ CREATE TABLE appointments (
 CREATE UNIQUE INDEX idx_appt_active_item ON appointments(order_item_id)
   WHERE status IN ('requested', 'confirmed', 'in_progress');
 -- Consulta de ocupação da agenda (sobreposição de horários)
-CREATE INDEX idx_appt_time ON appointments(starts_at, ends_at)
+CREATE INDEX idx_appt_time ON appointments(calendar_id, starts_at, ends_at)
   WHERE status IN ('requested', 'confirmed', 'in_progress');
 CREATE INDEX idx_appt_user ON appointments(assigned_user_id, starts_at);
 
@@ -211,21 +238,42 @@ INSERT INTO columns (id, name, color, position, role, created_at) VALUES
   ('col-entregue',  'Entregue',                'gray',   6, 'done',         0),
   ('col-cancelado', 'Cancelados',              'red',    7, 'canceled',     0);
 
--- Seg–sex 08:00–18:00 e sáb 08:00–12:00, 2 serviços ao mesmo tempo
-INSERT INTO business_hours (weekday, opens_min, closes_min, capacity) VALUES
-  (1, 480, 1080, 2), (2, 480, 1080, 2), (3, 480, 1080, 2), (4, 480, 1080, 2), (5, 480, 1080, 2), (6, 480, 720, 2);
+INSERT INTO calendars (id, name, created_at) VALUES
+  ('cal-oficina', 'Oficina',          0),
+  ('cal-coleta',  'Coleta e entrega', 0);
 
--- Dois serviços de exemplo: um agendável e um "deixe a bike na oficina"
+-- Oficina: seg–sex 08:00–18:00 e sáb 08:00–12:00, 2 serviços ao mesmo tempo
+INSERT INTO business_hours (calendar_id, weekday, opens_min, closes_min, label, capacity) VALUES
+  ('cal-oficina', 1, 480, 1080, '', 2), ('cal-oficina', 2, 480, 1080, '', 2), ('cal-oficina', 3, 480, 1080, '', 2),
+  ('cal-oficina', 4, 480, 1080, '', 2), ('cal-oficina', 5, 480, 1080, '', 2), ('cal-oficina', 6, 480, 720, '', 2);
+
+-- Coleta: seg–sex manhã e tarde, sáb só manhã; até 4 coletas por período (valores de exemplo)
+INSERT INTO business_hours (calendar_id, weekday, opens_min, closes_min, label, capacity) VALUES
+  ('cal-coleta', 1, 480, 720, 'Manhã (8h–12h)', 4), ('cal-coleta', 1, 780, 1080, 'Tarde (13h–18h)', 4),
+  ('cal-coleta', 2, 480, 720, 'Manhã (8h–12h)', 4), ('cal-coleta', 2, 780, 1080, 'Tarde (13h–18h)', 4),
+  ('cal-coleta', 3, 480, 720, 'Manhã (8h–12h)', 4), ('cal-coleta', 3, 780, 1080, 'Tarde (13h–18h)', 4),
+  ('cal-coleta', 4, 480, 720, 'Manhã (8h–12h)', 4), ('cal-coleta', 4, 780, 1080, 'Tarde (13h–18h)', 4),
+  ('cal-coleta', 5, 480, 720, 'Manhã (8h–12h)', 4), ('cal-coleta', 5, 780, 1080, 'Tarde (13h–18h)', 4),
+  ('cal-coleta', 6, 480, 720, 'Manhã (8h–12h)', 4);
+
+-- Serviço real: "Coleta de bike" (formulário da Mais Bike SSA). Nome e telefone vêm do passo
+-- "Seus dados"; data e horário preferencial vêm do passo "Escolha o horário" (modo window).
+-- Os outros dois serviços são exemplos para testar os modos slot e none.
 INSERT INTO services (id, slug, position, current_version_id, created_at, updated_at) VALUES
-  ('svc-revisao', 'revisao-completa', 0, 'svv-revisao-1', 0, 0),
-  ('svc-pneu',    'troca-de-pneu',    1, 'svv-pneu-1',    0, 0);
+  ('svc-coleta',  'coleta-de-bike',   0, 'svv-coleta-1',  0, 0),
+  ('svc-revisao', 'revisao-completa', 1, 'svv-revisao-1', 0, 0),
+  ('svc-pneu',    'troca-de-pneu',    2, 'svv-pneu-1',    0, 0);
 
-INSERT INTO service_versions (id, service_id, version, name, description, price_from_cents, requires_scheduling, duration_min, min_notice_hours, max_days_ahead, questions, published_at, created_at) VALUES
+INSERT INTO service_versions (id, service_id, version, name, description, price_from_cents, scheduling_mode, calendar_id, duration_min, min_notice_hours, max_days_ahead, questions, published_at, created_at) VALUES
+  ('svv-coleta-1', 'svc-coleta', 1, 'Coleta de bike',
+   'A gente busca a bike no seu endereço e devolve quando o serviço terminar.', NULL, 'window', 'cal-coleta', NULL, 12, 30,
+   '[{"id":"q-coleta-end","type":"address","label":"Endereço de coleta","help":"Rua, número e complemento; bairro; ponto de referência.","required":true,"config":{}},{"id":"q-mesmo-end","type":"single_choice","label":"O endereço de entrega é o mesmo?","help":"","required":true,"config":{"choices":["Sim","Não"]}},{"id":"q-entrega-end","type":"address","label":"Endereço de entrega","help":"","required":true,"config":{},"show_if":{"question_id":"q-mesmo-end","equals":["Não"]}},{"id":"q-obs","type":"long_text","label":"Observações importantes","help":"Portaria, horário de quem recebe, detalhes da bike…","required":false,"config":{}}]',
+   0, 0),
   ('svv-revisao-1', 'svc-revisao', 1, 'Revisão completa',
-   'Limpeza, regulagem de freios e câmbio, lubrificação e checagem geral.', 18000, 1, 120, 24, 30,
-   '[{"id":"q-tipo","type":"single_choice","label":"Tipo de bike","help":"","required":true,"config":{"choices":["Speed","MTB","Urbana","Elétrica","Infantil"]}},{"id":"q-ultima","type":"dropdown","label":"Última revisão","help":"","required":false,"config":{"choices":["Menos de 6 meses","6 a 12 meses","Mais de 1 ano","Nunca fiz"]}},{"id":"q-problema","type":"long_text","label":"Algum problema específico?","help":"Barulho, freio fraco, marcha pulando…","required":false,"config":{}},{"id":"q-fotos","type":"images","label":"Fotos da bike","help":"Opcional. Ajuda a gente a se preparar.","required":false,"config":{"max_files":4}}]',
+   'Limpeza, regulagem de freios e câmbio, lubrificação e checagem geral.', 18000, 'slot', 'cal-oficina', 120, 24, 30,
+   '[{"id":"q-tipo","type":"single_choice","label":"Tipo de bike","help":"","required":true,"config":{"choices":["Speed","MTB","Urbana","Elétrica","Infantil"]}},{"id":"q-problema","type":"long_text","label":"Algum problema específico?","help":"Barulho, freio fraco, marcha pulando…","required":false,"config":{}},{"id":"q-fotos","type":"images","label":"Fotos da bike","help":"Opcional.","required":false,"config":{"max_files":4}}]',
    0, 0),
   ('svv-pneu-1', 'svc-pneu', 1, 'Troca de pneu ou câmara',
-   'Deixe a bike na oficina; avisamos quando estiver pronta.', 4000, 0, NULL, 0, 30,
-   '[{"id":"q-aro","type":"dropdown","label":"Aro","help":"Está escrito na lateral do pneu.","required":true,"config":{"choices":["16","20","24","26","27,5","29","700c","Não sei"]}},{"id":"q-qual","type":"single_choice","label":"O que trocar","help":"","required":true,"config":{"choices":["Pneu","Câmara","Pneu e câmara"]}},{"id":"q-roda","type":"multiple_choice","label":"Qual roda","help":"","required":true,"config":{"choices":["Dianteira","Traseira"]}}]',
+   'Deixe a bike na oficina; avisamos quando estiver pronta.', 4000, 'none', NULL, NULL, 0, 30,
+   '[{"id":"q-aro","type":"dropdown","label":"Aro","help":"Está escrito na lateral do pneu.","required":true,"config":{"choices":["16","20","24","26","27,5","29","700c","Não sei"]}},{"id":"q-qual","type":"single_choice","label":"O que trocar","help":"","required":true,"config":{"choices":["Pneu","Câmara","Pneu e câmara"]}}]',
    0, 0);

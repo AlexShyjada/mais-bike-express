@@ -12,6 +12,7 @@ export const QUESTION_TYPES = [
   "phone",
   "url",
   "images",
+  "address",
 ] as const;
 export type QuestionType = (typeof QUESTION_TYPES)[number];
 
@@ -29,7 +30,21 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   phone: "Telefone",
   url: "Link",
   images: "Upload de imagens",
+  address: "Endereço",
 };
+
+/** Resposta de uma pergunta do tipo "address" (endereço estruturado: ajuda a agrupar coletas por bairro). */
+export interface AddressValue {
+  street: string; // rua, número e complemento
+  district: string; // bairro
+  reference: string; // ponto de referência
+}
+
+/** Mostra a pergunta só quando outra pergunta (anterior) tem uma das respostas indicadas. */
+export interface ShowIf {
+  question_id: string;
+  equals: string[];
+}
 
 export const COLUMN_COLORS = ["gray", "blue", "teal", "green", "yellow", "orange", "red", "purple"] as const;
 export type ColumnColor = (typeof COLUMN_COLORS)[number];
@@ -60,6 +75,7 @@ export interface Question {
   help: string;
   required: boolean;
   config: QuestionConfig;
+  show_if?: ShowIf;
 }
 
 export interface Form {
@@ -104,12 +120,14 @@ export interface Column {
   role: ColumnRole | null;
 }
 
-export type AnswerValue = string | number | string[] | null;
+export type AnswerValue = string | number | string[] | AddressValue | null;
 
 export interface Answer {
   question_id: string;
   label: string;
   type: QuestionType;
+  /** Opções que a pergunta tinha no envio (cópia, para o pedido se ler sozinho). */
+  choices?: string[];
   value: AnswerValue;
 }
 

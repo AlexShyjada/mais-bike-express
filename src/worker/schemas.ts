@@ -18,6 +18,7 @@ export const questionSchema = z
         max_files: z.coerce.number().int().optional(),
       })
       .default({}),
+    show_if: z.object({ question_id: z.string().regex(/^[\w-]{1,64}$/), equals: z.array(text(200)).min(1).max(50) }).optional(),
   })
   .transform((q, ctx) => {
     const config: { choices?: string[]; max_files?: number } = {};
@@ -30,7 +31,7 @@ export const questionSchema = z
       config.choices = choices;
     }
     if (q.type === "images") config.max_files = Math.min(Math.max(q.config.max_files ?? 5, 1), 20);
-    return { id: q.id ?? crypto.randomUUID(), type: q.type, label: q.label, help: q.help, required: q.required, config };
+    return { id: q.id ?? crypto.randomUUID(), type: q.type, label: q.label, help: q.help, required: q.required, config, ...(q.show_if && { show_if: q.show_if }) };
   });
 
 export const columnSchema = z.object({
