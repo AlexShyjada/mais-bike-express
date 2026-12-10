@@ -8,8 +8,8 @@ export default defineConfig({
     client: {
       build: {
         rollupOptions: {
-          // Dois apps: o site público (HTML estático, bom para SEO) e o sistema (SPA React em /painel)
-          input: { site: "index.html", painel: "painel.html" },
+          // Site público (HTML estático, bom para SEO), formulário de pedido (/pedido) e sistema (SPA React em /painel)
+          input: { site: "index.html", pedido: "pedido.html", painel: "painel.html" },
         },
       },
     },

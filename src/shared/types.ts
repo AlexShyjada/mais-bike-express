@@ -246,3 +246,86 @@ export function stockMetrics(i: Pick<StockItem, "kind" | "quantity" | "used" | "
     value: (i.price_cents * (uses - paid)) / uses,
   };
 }
+
+// ---------- Serviços e pedidos (site público)
+
+export type SchedulingMode = "none" | "slot";
+
+/** Serviço como o site mostra: a versão publicada em uso. */
+export interface PublicService {
+  id: string;
+  slug: string;
+  version_id: string;
+  name: string;
+  description: string;
+  price_from_cents: number | null;
+  scheduling_mode: SchedulingMode;
+  duration_min: number | null;
+  /** pickup = a equipe vai buscar a bike no horário; service = o cliente vem no horário. */
+  appointment_kind: "service" | "pickup";
+  questions: Question[];
+}
+
+export interface PublicSlot {
+  start_min: number; // minutos desde 00:00 no fuso da oficina
+  label: string; // "08:30"
+}
+
+export interface PublicDay {
+  date: string; // AAAA-MM-DD
+  weekday: number;
+  slots: PublicSlot[];
+}
+
+export interface PublicOrderInput {
+  customer: { name: string; phone: string; email?: string };
+  service_version_id: string;
+  answers: Record<string, AnswerValue>;
+  slot?: { date: string; start_min: number } | null;
+  website?: string; // honeypot
+}
+
+export interface PublicOrderResult {
+  number: number;
+  service_name: string;
+  slot: { date: string; start_min: number; label: string } | null;
+}
+
+export interface PublicLimits {
+  max_upload_bytes: number;
+  image_types: readonly string[];
+}
+
+/** Pergunta visível de acordo com as respostas (show_if encadeado). Mesma regra no site e na API. */
+export function visibleQuestions(questions: Question[], answers: Record<string, AnswerValue>): Question[] {
+  const visible = new Set<string>();
+  const out: Question[] = [];
+  for (const q of questions) {
+    const cond = q.show_if;
+    if (cond) {
+      if (!visible.has(cond.question_id)) continue;
+      const v = answers[cond.question_id];
+      const vals = Array.isArray(v) ? v : typeof v === "string" ? [v] : [];
+      if (!vals.some((x) => cond.equals.includes(x))) continue;
+    }
+    visible.add(q.id);
+    out.push(q);
+  }
+  return out;
+}
+
+export const minToLabel = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/** Telefone BR → só dígitos com DDI 55. Retorna null se não parecer um celular/fixo válido. */
+export function normalizePhone(raw: string): string | null {
+  let d = raw.replace(/\D/g, "");
+  if (d.startsWith("55") && (d.length === 12 || d.length === 13)) d = d.slice(2);
+  if (d.length !== 10 && d.length !== 11) return null;
+  if (d.length === 11 && d[2] !== "9") return null;
+  return "55" + d;
+}
+
+export function formatPhone(e164: string) {
+  const d = e164.replace(/^55/, "");
+  return d.length === 11 ? `(${d.slice(0, 2)}) ${d[2]} ${d.slice(3, 7)}-${d.slice(7)}` : `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+}

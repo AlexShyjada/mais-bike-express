@@ -1,0 +1,169 @@
+/** Campos das perguntas de cada serviço (todos os tipos), no estilo da ficha. */
+import { useState } from "react";
+import { formatPhone, normalizePhone, type AddressValue, type AnswerValue, type PublicLimits, type Question } from "../../shared/types";
+import { prepareImage, uploadImage } from "../lib/image";
+
+export const isEmpty = (v: AnswerValue | undefined) =>
+  v == null || v === "" || (Array.isArray(v) && !v.length) ||
+  (typeof v === "object" && !Array.isArray(v) && !v.street && !v.district && !v.reference);
+
+export function answerText(q: Question, v: AnswerValue | undefined): string {
+  if (isEmpty(v)) return "—";
+  if (q.type === "address") {
+    const a = v as AddressValue;
+    return [a.street, a.district, a.reference].filter(Boolean).join(" · ");
+  }
+  if (q.type === "images") return `${(v as string[]).length} foto(s)`;
+  if (q.type === "phone") return formatPhone(normalizePhone(String(v)) ?? String(v));
+  if (q.type === "date") return String(v).split("-").reverse().join("/");
+  if (Array.isArray(v)) return v.join(", ");
+  return String(v);
+}
+
+interface Props {
+  q: Question;
+  value: AnswerValue;
+  error?: string;
+  limits: PublicLimits | null;
+  onChange: (v: AnswerValue) => void;
+  onUploading: (delta: number) => void;
+}
+
+export function QuestionField({ q, value, error, limits, onChange, onUploading }: Props) {
+  const id = `q-${q.id}`;
+  const describedBy = [q.help && `${id}-help`, error && `${id}-err`].filter(Boolean).join(" ") || undefined;
+  const common = { "aria-invalid": !!error, "aria-describedby": describedBy };
+  const label = <>{q.label}{!q.required && <span className="opt"> (opcional)</span>}</>;
+  const group = q.type === "single_choice" || q.type === "multiple_choice" || q.type === "address" || q.type === "images";
+
+  let control: React.ReactNode;
+  switch (q.type) {
+    case "long_text":
+      control = <textarea id={id} className="input" rows={4} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} {...common} />;
+      break;
+    case "single_choice":
+    case "multiple_choice": {
+      const multi = q.type === "multiple_choice";
+      const sel = multi ? ((value as string[]) ?? []) : value;
+      control = (
+        <div className="choices" role={multi ? "group" : "radiogroup"} aria-labelledby={`${id}-label`} aria-describedby={describedBy}>
+          {(q.config.choices ?? []).map((c) => {
+            const on = multi ? (sel as string[]).includes(c) : sel === c;
+            return (
+              <button type="button" key={c} role={multi ? "checkbox" : "radio"} aria-checked={on} className="choice row"
+                onClick={() => onChange(multi ? (on ? (sel as string[]).filter((x) => x !== c) : [...(sel as string[]), c]) : c)}>
+                <span className={multi ? "box" : "dot"} aria-hidden="true" />
+                <span>{c}</span>
+              </button>
+            );
+          })}
+        </div>
+      );
+      break;
+    }
+    case "dropdown":
+      control = (
+        <select id={id} className="input" value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value || null)} {...common}>
+          <option value="">Escolha…</option>
+          {(q.config.choices ?? []).map((c) => <option key={c}>{c}</option>)}
+        </select>
+      );
+      break;
+    case "address": {
+      const a = (value as AddressValue | null) ?? { street: "", district: "", reference: "" };
+      const set = (patch: Partial<AddressValue>) => onChange({ ...a, ...patch });
+      control = (
+        <div className="address" aria-describedby={describedBy}>
+          <label className="sub" htmlFor={`${id}-street`}>Rua, número e complemento</label>
+          <input id={`${id}-street`} className="input" autoComplete="street-address" value={a.street} onChange={(e) => set({ street: e.target.value })} aria-invalid={!!error && !a.street} />
+          <label className="sub" htmlFor={`${id}-district`}>Bairro</label>
+          <input id={`${id}-district`} className="input" value={a.district} onChange={(e) => set({ district: e.target.value })} aria-invalid={!!error && !a.district} />
+          <label className="sub" htmlFor={`${id}-ref`}>Ponto de referência <span className="opt">(opcional)</span></label>
+          <input id={`${id}-ref`} className="input" value={a.reference} onChange={(e) => set({ reference: e.target.value })} />
+        </div>
+      );
+      break;
+    }
+    case "images":
+      control = <Photos id={id} max={q.config.max_files ?? 5} value={(value as string[]) ?? []} limits={limits} onChange={onChange} onUploading={onUploading} />;
+      break;
+    default: {
+      const t = { date: "date", number: "number", email: "email", phone: "tel", url: "url" } as Record<string, string>;
+      const mode = { number: "decimal", email: "email", phone: "tel", url: "url" } as Record<string, React.HTMLAttributes<HTMLInputElement>["inputMode"]>;
+      control = (
+        <input id={id} className="input" type={t[q.type] ?? "text"} inputMode={mode[q.type]} value={value == null ? "" : String(value)}
+          onChange={(e) => onChange(q.type === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value)} {...common} />
+      );
+    }
+  }
+
+  return (
+    <div className="field" data-field={q.id} role={group ? "group" : undefined} aria-labelledby={group ? `${id}-label` : undefined}>
+      {group ? <div className="label" id={`${id}-label`}>{label}</div> : <label className="label" id={`${id}-label`} htmlFor={id}>{label}</label>}
+      {q.help && <p className="hint" id={`${id}-help`}>{q.help}</p>}
+      {control}
+      {error && <p className="error" id={`${id}-err`}>{error}</p>}
+    </div>
+  );
+}
+
+type Pending = { key: string; name: string; progress: number; error?: string };
+
+function Photos({ id, max, value, limits, onChange, onUploading }: {
+  id: string; max: number; value: string[]; limits: PublicLimits | null; onChange: (v: string[]) => void; onUploading: (d: number) => void;
+}) {
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const left = max - value.length - pending.filter((p) => !p.error).length;
+
+  const add = async (files: FileList | null) => {
+    if (!files) return;
+    const list = [...files].slice(0, Math.max(left, 0));
+    let ids = value;
+    for (const raw of list) {
+      const key = crypto.randomUUID();
+      const update = (patch: Partial<Pending>) => setPending((p) => p.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+      setPending((p) => [...p, { key, name: raw.name, progress: 0 }]);
+      if (limits && !limits.image_types.includes(raw.type)) { update({ error: "Formato não aceito. Use JPG, PNG ou WEBP." }); continue; }
+      onUploading(1);
+      try {
+        const file = await prepareImage(raw);
+        if (limits && file.size > limits.max_upload_bytes) throw new Error("A foto passa de 10 MB.");
+        const { id: upId } = await uploadImage("/api/public/uploads", file, (progress) => update({ progress }));
+        setPreviews((p) => ({ ...p, [upId]: URL.createObjectURL(file) }));
+        ids = [...ids, upId];
+        onChange(ids);
+        setPending((p) => p.filter((x) => x.key !== key));
+      } catch (e) {
+        update({ error: e instanceof Error ? e.message : "Não foi possível enviar." });
+      } finally {
+        onUploading(-1);
+      }
+    }
+  };
+
+  return (
+    <div className="photos">
+      <ul className="thumbs">
+        {value.map((up) => (
+          <li key={up} className="thumb">
+            {previews[up] ? <img src={previews[up]} alt="" /> : <span className="thumb-ok">Foto enviada</span>}
+            <button type="button" className="thumb-x" aria-label="Remover foto" onClick={() => onChange(value.filter((x) => x !== up))}>×</button>
+          </li>
+        ))}
+        {pending.map((p) => (
+          <li key={p.key} className="thumb pending">
+            {p.error ? <span className="error">{p.error}</span> : <span role="status">Enviando {Math.round(p.progress * 100)}%</span>}
+            {p.error && <button type="button" className="thumb-x" aria-label="Descartar" onClick={() => setPending((x) => x.filter((y) => y.key !== p.key))}>×</button>}
+          </li>
+        ))}
+      </ul>
+      {left > 0 && (
+        <label className="upload" htmlFor={id}>
+          <input id={id} type="file" accept="image/*" multiple onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
+          + Adicionar foto <span className="opt">(até {max})</span>
+        </label>
+      )}
+    </div>
+  );
+}

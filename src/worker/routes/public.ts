@@ -1,0 +1,284 @@
+/**
+ * API pública (sem login): o formulário de pedido em /pedido usa estas rotas.
+ *   GET  /api/public/services                 serviços publicados (versão em uso de cada um)
+ *   GET  /api/public/services/:id/days        horários livres dos próximos dias (só serviços com agenda)
+ *   POST /api/public/uploads                  foto da bike (fica órfã até o pedido ser enviado)
+ *   POST /api/public/orders                   envia o pedido (e marca o horário, se houver)
+ */
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import {
+  IMAGE_TYPES, MAX_UPLOAD_BYTES, minToLabel, normalizePhone, visibleQuestions,
+  type Answer, type AnswerValue, type PublicDay, type PublicOrderResult, type PublicService, type Question,
+} from "../../shared/types";
+import { addDays, assertSlot, availability, bookStatements, dayStart, isDate, isSlotTaken, localParts, type SlotService } from "../agenda";
+import type { AppEnv } from "../env";
+import { HttpError, isEmail, isUrl, now, parseBody, sha256, uuid } from "../http";
+import { MAGIC, isImageType } from "../images";
+
+export const publicApi = new Hono<AppEnv>();
+
+const ORDERS_PER_HOUR = 5;
+const UPLOADS_PER_HOUR = 40;
+const HOUR = 3_600_000;
+
+type VersionRow = {
+  service_id: string; slug: string; version_id: string; name: string; description: string; price_from_cents: number | null;
+  scheduling_mode: "none" | "slot"; calendar_id: string | null; duration_min: number | null; slot_step_min: number;
+  buffer_min: number; min_notice_hours: number; max_days_ahead: number; questions: string; appointment_kind: "service" | "pickup";
+};
+
+const VERSION_SELECT = `SELECT s.id AS service_id, s.slug, v.id AS version_id, v.name, v.description, v.price_from_cents,
+  v.scheduling_mode, v.calendar_id, v.duration_min, v.slot_step_min, v.buffer_min, v.min_notice_hours, v.max_days_ahead, v.questions, v.appointment_kind
+  FROM services s JOIN service_versions v ON v.id = s.current_version_id
+  WHERE s.archived_at IS NULL AND v.published_at IS NOT NULL`;
+
+const toPublic = (r: VersionRow): PublicService => ({
+  id: r.service_id, slug: r.slug, version_id: r.version_id, name: r.name, description: r.description,
+  price_from_cents: r.price_from_cents, scheduling_mode: r.scheduling_mode, duration_min: r.duration_min, appointment_kind: r.appointment_kind,
+  questions: JSON.parse(r.questions) as Question[],
+});
+
+const slotService = (r: VersionRow): SlotService => ({
+  calendar_id: r.calendar_id!, duration_min: r.duration_min!, slot_step_min: r.slot_step_min,
+  buffer_min: r.buffer_min, min_notice_hours: r.min_notice_hours, max_days_ahead: r.max_days_ahead,
+});
+
+async function ipHash(c: Context<AppEnv>) {
+  const ip = c.req.header("cf-connecting-ip") ?? "local";
+  return sha256(ip + "|" + (c.env.SESSION_SECRET || c.env.ADMIN_PASSWORD || ""));
+}
+
+publicApi.use("*", async (c, next) => {
+  await next();
+  if (!c.res.headers.has("cache-control")) c.header("cache-control", "no-store");
+});
+
+publicApi.get("/services", async (c) => {
+  const { results } = await c.env.DB.prepare(VERSION_SELECT + " ORDER BY s.position, v.name").all<VersionRow>();
+  return c.json({ services: results.map(toPublic), limits: { max_upload_bytes: MAX_UPLOAD_BYTES, image_types: IMAGE_TYPES } });
+});
+
+publicApi.get("/services/:id/days", async (c) => {
+  const row = await c.env.DB.prepare(VERSION_SELECT + " AND s.id = ?").bind(c.req.param("id")).first<VersionRow>();
+  if (!row) throw new HttpError(404, "Serviço não encontrado.");
+  if (row.scheduling_mode !== "slot") return c.json({ days: [] });
+  const today = localParts(now()).date;
+  const from = c.req.query("from");
+  const start = from && isDate(from) && from > today ? from : today;
+  const count = Math.min(Math.max(Number(c.req.query("days")) || 14, 1), 31);
+  const days = await availability(c.env.DB, slotService(row), start, count);
+  const out: PublicDay[] = days.map((d) => ({ date: d.date, weekday: d.weekday, slots: d.slots.map((s) => ({ start_min: s.start, label: minToLabel(s.start) })) }));
+  return c.json({ days: out, last_date: addDays(today, row.max_days_ahead) });
+});
+
+publicApi.post("/uploads", async (c) => {
+  const hash = await ipHash(c);
+  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM uploads WHERE ip_hash = ? AND created_at > ?").bind(hash, now() - HOUR).first<number>("n");
+  if ((recent ?? 0) >= UPLOADS_PER_HOUR) throw new HttpError(429, "Muitas fotos enviadas agora. Tente de novo mais tarde.");
+  // Corpo = a própria imagem (o site envia com XHR para mostrar o progresso)
+  const type = (c.req.header("content-type") ?? "").split(";")[0].trim();
+  const size = Number(c.req.header("content-length") ?? 0);
+  if (size > MAX_UPLOAD_BYTES) throw new HttpError(413, "A imagem passa de 10 MB.");
+  if (!isImageType(type)) throw new HttpError(415, "Use JPG, PNG, WEBP ou GIF.");
+  const buf = new Uint8Array(await c.req.arrayBuffer());
+  if (!buf.length) throw new HttpError(400, "Imagem vazia.");
+  if (buf.length > MAX_UPLOAD_BYTES) throw new HttpError(413, "A imagem passa de 10 MB.");
+  if (!MAGIC[type](buf)) throw new HttpError(415, "O arquivo não parece ser uma imagem válida.");
+  let filename = "";
+  try { filename = decodeURIComponent(c.req.header("x-filename") ?? ""); } catch { /* nome inválido */ }
+  const id = uuid();
+  const key = `uploads/${id}`;
+  await c.env.BUCKET.put(key, buf, { httpMetadata: { contentType: type } });
+  await c.env.DB.prepare("INSERT INTO uploads (id, r2_key, content_type, size, filename, ip_hash, created_at) VALUES (?,?,?,?,?,?,?)")
+    .bind(id, key, type, buf.length, filename.slice(0, 120), hash, now()).run();
+  return c.json({ id }, 201);
+});
+
+const addressSchema = z.object({
+  street: z.string().trim().min(1, "informe rua, número e complemento.").max(200),
+  district: z.string().trim().min(1, "informe o bairro.").max(100),
+  reference: z.string().trim().max(200).default(""),
+});
+
+const orderSchema = z.object({
+  customer: z.object({
+    name: z.string().trim().min(2, "Informe seu nome.").max(120),
+    phone: z.string().trim().max(40),
+    email: z.string().trim().max(160).optional().default(""),
+  }),
+  service_version_id: z.string().min(1).max(64),
+  answers: z.record(z.string(), z.unknown()).default({}),
+  slot: z.object({ date: z.string(), start_min: z.number().int().min(0).max(24 * 60) }).nullable().optional(),
+  website: z.string().optional(),
+});
+
+/** Valida e normaliza uma resposta. Lança 422 com o campo, para o site destacar a pergunta. */
+function cleanAnswer(q: Question, raw: unknown): AnswerValue {
+  const fail = (msg: string): never => {
+    throw new HttpError(422, `${q.label}: ${msg}`, { fields: { [q.id]: msg } });
+  };
+  const empty = raw == null || raw === "" || (Array.isArray(raw) && !raw.length);
+  if (empty) {
+    if (q.required) fail("resposta obrigatória.");
+    return null;
+  }
+  const str = (max: number) => {
+    if (typeof raw !== "string" && typeof raw !== "number") fail("resposta inválida.");
+    const s = String(raw).trim();
+    if (s.length > max) fail(`use no máximo ${max} caracteres.`);
+    if (!s && q.required) fail("resposta obrigatória.");
+    return s || null;
+  };
+  const choices = q.config.choices ?? [];
+  switch (q.type) {
+    case "short_text": return str(300);
+    case "long_text": return str(3000);
+    case "single_choice":
+    case "dropdown": {
+      const s = str(200);
+      if (s && !choices.includes(s)) fail("escolha uma das opções.");
+      return s;
+    }
+    case "multiple_choice": {
+      if (!Array.isArray(raw) || raw.some((x) => typeof x !== "string" || !choices.includes(x))) fail("escolha entre as opções.");
+      return [...new Set(raw as string[])];
+    }
+    case "date": {
+      const s = str(10);
+      if (s && !isDate(s)) fail("data inválida.");
+      return s;
+    }
+    case "number": {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) fail("informe um número.");
+      return n;
+    }
+    case "email": {
+      const s = str(160);
+      if (s && !isEmail(s)) fail("e-mail inválido.");
+      return s;
+    }
+    case "phone": {
+      const s = str(40);
+      if (s && !normalizePhone(s)) fail("telefone inválido. Use DDD + número.");
+      return s && normalizePhone(s);
+    }
+    case "url": {
+      const s = str(500);
+      if (s && !isUrl(s)) fail("link inválido (comece com https://).");
+      return s;
+    }
+    case "images": {
+      if (!Array.isArray(raw) || raw.some((x) => typeof x !== "string")) fail("fotos inválidas.");
+      const ids = [...new Set(raw as string[])];
+      if (ids.length > (q.config.max_files ?? 5)) fail(`envie no máximo ${q.config.max_files ?? 5} fotos.`);
+      return ids;
+    }
+    case "address": {
+      const r = addressSchema.safeParse(raw);
+      if (!r.success) fail(r.error.issues[0]?.message ?? "endereço inválido.");
+      return r.data!;
+    }
+  }
+}
+
+publicApi.post("/orders", async (c) => {
+  const body = await parseBody(c, orderSchema);
+  if (body.website) return c.json({ number: 0, service_name: "", slot: null } satisfies PublicOrderResult, 201); // robô
+  const db = c.env.DB;
+  const t = now();
+  const hash = await ipHash(c);
+
+  const recent = await db.prepare("SELECT COUNT(*) AS n FROM orders WHERE ip_hash = ? AND created_at > ?").bind(hash, t - HOUR).first<number>("n");
+  if ((recent ?? 0) >= ORDERS_PER_HOUR) throw new HttpError(429, "Muitos pedidos enviados agora. Fale com a gente pelo WhatsApp.");
+
+  const phone = normalizePhone(body.customer.phone);
+  if (!phone) throw new HttpError(422, "WhatsApp inválido. Use DDD + número.", { fields: { phone: "inválido" } });
+  const email = body.customer.email || null;
+  if (email && !isEmail(email)) throw new HttpError(422, "E-mail inválido.", { fields: { email: "inválido" } });
+
+  // Só a versão EM USO aceita pedidos novos (quem estava com a página aberta numa versão antiga recarrega)
+  const row = await db.prepare(VERSION_SELECT + " AND v.id = ?").bind(body.service_version_id).first<VersionRow>();
+  if (!row) throw new HttpError(409, "Este serviço mudou enquanto você preenchia. Recarregue a página.", { fields: { service: "desatualizado" } });
+  const questions = JSON.parse(row.questions) as Question[];
+
+  // Respostas: só as perguntas visíveis contam; as ocultas são descartadas
+  const raw = body.answers as Record<string, AnswerValue>;
+  const answers: Answer[] = [];
+  const values: Record<string, AnswerValue> = {};
+  for (const q of visibleQuestions(questions, raw)) {
+    const value = cleanAnswer(q, raw[q.id]);
+    values[q.id] = value;
+    answers.push({ question_id: q.id, label: q.label, type: q.type, ...(q.config.choices && { choices: q.config.choices }), value });
+  }
+  const uploadIds = questions.filter((q) => q.type === "images").flatMap((q) => (values[q.id] as string[] | null) ?? []);
+  if (uploadIds.length) {
+    const ok = await db.prepare(
+      `SELECT COUNT(*) AS n FROM uploads WHERE order_id IS NULL AND id IN (${uploadIds.map(() => "?").join(",")})`
+    ).bind(...uploadIds).first<number>("n");
+    if (ok !== uploadIds.length) throw new HttpError(422, "Alguma foto expirou. Envie de novo.", { fields: { images: "expirada" } });
+  }
+
+  // Horário
+  let slot: { date: string; start_min: number; userIds: string[] } | null = null;
+  if (row.scheduling_mode === "slot") {
+    if (!body.slot || !isDate(body.slot.date)) throw new HttpError(422, "Escolha um horário.", { fields: { slot: "obrigatório" } });
+    const days = await availability(db, slotService(row), body.slot.date, 1, t);
+    slot = { ...body.slot, userIds: assertSlot(days, body.slot.date, body.slot.start_min).userIds };
+  }
+
+  // Cliente (um por WhatsApp; atualiza nome e e-mail)
+  const existing = await db.prepare("SELECT id FROM customers WHERE phone = ?").bind(phone).first<string>("id");
+  const customerId = existing ?? uuid();
+  const firstCol = await db.prepare("SELECT id FROM columns ORDER BY position LIMIT 1").first<string>("id");
+  if (!firstCol) throw new HttpError(500, "Nenhuma etapa configurada no quadro.");
+
+  const orderId = uuid();
+  const itemId = uuid();
+  const name = body.customer.name;
+  const firstName = name.split(/\s+/)[0];
+  const base = [
+    existing
+      ? db.prepare("UPDATE customers SET name = ?, email = COALESCE(?, email), updated_at = ? WHERE id = ?").bind(name, email, t, customerId)
+      : db.prepare("INSERT INTO customers (id, name, phone, email, created_at, updated_at) VALUES (?,?,?,?,?,?)").bind(customerId, name, phone, email, t, t),
+    db.prepare(
+      `INSERT INTO orders (id, number, customer_id, customer_name, customer_phone, customer_email, column_id, position, title, ip_hash, created_at, updated_at)
+       SELECT ?, COALESCE(MAX(number), 1000) + 1, ?, ?, ?, ?, ?, (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?), ?, ?, ?, ? FROM orders`
+    ).bind(orderId, customerId, name, phone, email, firstCol, firstCol, `${row.name} · ${firstName}`, hash, t, t),
+    db.prepare(
+      `INSERT INTO order_items (id, order_id, service_id, service_version_id, service_name, position, answers, price_cents, created_at)
+       VALUES (?,?,?,?,?,0,?,?,?)`
+    ).bind(itemId, orderId, row.service_id, row.version_id, row.name, JSON.stringify(answers), row.price_from_cents, t),
+    ...(uploadIds.length
+      ? [db.prepare(`UPDATE uploads SET order_id = ? WHERE order_id IS NULL AND id IN (${uploadIds.map(() => "?").join(",")})`).bind(orderId, ...uploadIds)]
+      : []),
+  ];
+
+  if (!slot) {
+    await db.batch(base);
+  } else {
+    // Tenta cada profissional livre (o menos ocupado primeiro). A checagem de conflito roda dentro da transação.
+    const startsAt = dayStart(slot.date) + slot.start_min * 60_000;
+    const bufferEndsAt = startsAt + (row.duration_min! + row.buffer_min) * 60_000;
+    const kind = row.appointment_kind;
+    let booked = false;
+    for (const userId of slot.userIds) {
+      try {
+        await db.batch([...base, ...bookStatements(db, { id: uuid(), orderItemId: itemId, calendarId: row.calendar_id!, kind, startsAt, bufferEndsAt, userId, now: t })]);
+        booked = true;
+        break;
+      } catch (e) {
+        if (!isSlotTaken(e)) throw e;
+      }
+    }
+    if (!booked) throw new HttpError(409, "Esse horário acabou de ser ocupado. Escolha outro.", { fields: { slot: "ocupado" } });
+  }
+
+  const number = await db.prepare("SELECT number FROM orders WHERE id = ?").bind(orderId).first<number>("number");
+  return c.json({
+    number: number!,
+    service_name: row.name,
+    slot: slot && { date: slot.date, start_min: slot.start_min, label: minToLabel(slot.start_min) },
+  } satisfies PublicOrderResult, 201);
+});

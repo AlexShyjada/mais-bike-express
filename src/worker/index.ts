@@ -9,6 +9,7 @@ import { endSession, passwordMatches, requireAdmin, startSession } from "./auth"
 import { loginSchema } from "./schemas";
 import { columns } from "./routes/columns";
 import { stock } from "./routes/stock";
+import { publicApi } from "./routes/public";
 
 const ORPHAN_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -54,6 +55,9 @@ app.post("/api/auth/logout", (c) => {
   return c.json({ ok: true });
 });
 app.get("/api/auth/me", requireAdmin, (c) => c.json({ ok: true }));
+
+// ---------- Público (formulário de pedido)
+app.route("/api/public", publicApi);
 
 // ---------- Admin
 const admin = new Hono<AppEnv>();
