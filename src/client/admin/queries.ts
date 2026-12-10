@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Column, ColumnColor, StockItem, StockItemInput } from "../../shared/types";
+import type { AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, StockItem, StockItemInput } from "../../shared/types";
 import { ApiError, api } from "../lib/api";
 import { prepareImage } from "../lib/image";
 
@@ -115,5 +115,37 @@ export function useDeleteStockItem() {
   return useMutation({
     mutationFn: (id: string) => api(`/api/stock/${id}`, { method: "DELETE" }),
     onSuccess: (_d, id) => qc.setQueryData<StockItem[]>(qk.stock, (l) => l?.filter((x) => x.id !== id)),
+  });
+}
+
+// ---------- Pedidos
+
+export const useOrders = () =>
+  useQuery({ queryKey: qk.orders, queryFn: () => api<OrderSummary[]>("/api/orders"), refetchInterval: 60_000 });
+
+export const useOrder = (id: string | null) =>
+  useQuery({ queryKey: [...qk.orders, id], queryFn: () => api<OrderDetail>(`/api/orders/${id}`), enabled: !!id });
+
+export function useUpdateOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; column_id?: string; notes?: string; total_cents?: number | null }) =>
+      api(`/api/orders/${id}`, { method: "PATCH", body }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: qk.columns });
+    },
+  });
+}
+
+export function useUpdateAppointment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; status?: AppointmentStatus; user_id?: string }) =>
+      api(`/api/appointments/${id}`, { method: "PATCH", body }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: ["agenda"] });
+    },
   });
 }

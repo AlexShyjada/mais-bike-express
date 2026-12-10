@@ -10,6 +10,7 @@ import { loginSchema } from "./schemas";
 import { columns } from "./routes/columns";
 import { stock } from "./routes/stock";
 import { publicApi } from "./routes/public";
+import { appointments, orders } from "./routes/orders";
 
 const ORPHAN_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -68,6 +69,8 @@ admin.use("*", async (c, next) => {
 });
 admin.route("/columns", columns);
 admin.route("/stock", stock);
+admin.route("/orders", orders);
+admin.route("/appointments", appointments);
 app.route("/api", admin);
 
 // Imagens (somente admin)

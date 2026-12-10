@@ -44,3 +44,13 @@ export function parseMoney(s: string): number | null {
 
 const int = new Intl.NumberFormat("pt-BR");
 export const fmtInt = (n: number) => int.format(n);
+
+// Horários da agenda sempre no fuso da oficina (Salvador), mesmo se o aparelho estiver em outro
+export const SHOP_TZ = "America/Bahia";
+const slotDay = new Intl.DateTimeFormat("pt-BR", { timeZone: SHOP_TZ, weekday: "short", day: "2-digit", month: "2-digit" });
+const slotTime = new Intl.DateTimeFormat("pt-BR", { timeZone: SHOP_TZ, hour: "2-digit", minute: "2-digit" });
+/** ms → "sex., 11/12 · 08:00" */
+export const fmtSlot = (ms: number) => `${slotDay.format(new Date(ms))} · ${slotTime.format(new Date(ms))}`;
+export const fmtTime = (ms: number) => slotTime.format(new Date(ms));
+/** Link do WhatsApp para um número com DDI. */
+export const waLink = (e164: string, text?: string) => `https://wa.me/${e164}${text ? `?text=${encodeURIComponent(text)}` : ""}`;

@@ -1,0 +1,147 @@
+/**
+ * Pedidos (painel):
+ *   GET   /api/orders               lista (com etapa, serviço, próximo compromisso)
+ *   GET   /api/orders/:id           detalhe (respostas, fotos, compromissos)
+ *   PATCH /api/orders/:id           etapa, anotações internas, orçamento
+ *   PATCH /api/appointments/:id     status do compromisso e profissional responsável
+ */
+import { Hono } from "hono";
+import { z } from "zod";
+import type { Answer, AppointmentInfo, OrderDetail, OrderSummary } from "../../shared/types";
+import type { AppEnv } from "../env";
+import { HttpError, now, parseBody } from "../http";
+
+export const orders = new Hono<AppEnv>();
+export const appointments = new Hono<AppEnv>();
+
+const ACTIVE = "('requested','confirmed','in_progress')";
+
+orders.get("/", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT o.id, o.number, o.column_id, o.position, o.title, o.customer_name, o.customer_phone, o.total_cents, o.created_at, o.updated_at,
+       i.service_name, i.answers,
+       a.id AS appt_id, a.kind AS appt_kind, a.starts_at AS appt_starts_at, a.status AS appt_status, u.name AS appt_user_name,
+       (SELECT COUNT(*) FROM uploads f WHERE f.order_id = o.id) AS image_count
+     FROM orders o
+     LEFT JOIN order_items i ON i.order_id = o.id AND i.position = 0
+     LEFT JOIN appointments a ON a.order_item_id = i.id AND a.status IN ${ACTIVE}
+     LEFT JOIN users u ON u.id = a.user_id
+     ORDER BY o.position, o.created_at DESC
+     LIMIT 1000`
+  ).all<Record<string, unknown>>();
+  const out: OrderSummary[] = results.map((r) => {
+    const answers = JSON.parse((r.answers as string) || "[]") as Answer[];
+    const addr = answers.find((a) => a.type === "address" && a.value && typeof a.value === "object");
+    return {
+      id: r.id as string, number: r.number as number, column_id: r.column_id as string, position: r.position as number,
+      title: r.title as string, customer_name: r.customer_name as string, customer_phone: r.customer_phone as string,
+      total_cents: r.total_cents as number | null, created_at: r.created_at as number, updated_at: r.updated_at as number,
+      service_name: (r.service_name as string) ?? "", image_count: r.image_count as number,
+      district: addr ? (addr.value as { district: string }).district : null,
+      appointment: r.appt_id
+        ? { id: r.appt_id as string, kind: r.appt_kind as AppointmentInfo["kind"], starts_at: r.appt_starts_at as number, status: r.appt_status as AppointmentInfo["status"], user_name: r.appt_user_name as string }
+        : null,
+    };
+  });
+  return c.json(out);
+});
+
+orders.get("/:id", async (c) => {
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const o = await db.prepare("SELECT * FROM orders WHERE id = ?").bind(id).first<Record<string, unknown>>();
+  if (!o) throw new HttpError(404, "Pedido não encontrado.");
+  const [items, appts, files, staff] = await db.batch([
+    db.prepare(
+      `SELECT i.*, v.version, v.duration_min, v.buffer_min FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
+       WHERE i.order_id = ? ORDER BY i.position`
+    ).bind(id),
+    db.prepare(
+      `SELECT a.id, a.order_item_id, a.kind, a.starts_at, a.ends_at, a.status, a.user_id, u.name AS user_name, a.calendar_id
+       FROM appointments a JOIN order_items i ON i.id = a.order_item_id JOIN users u ON u.id = a.user_id
+       WHERE i.order_id = ? ORDER BY a.starts_at DESC`
+    ).bind(id),
+    db.prepare("SELECT id, content_type, size, filename FROM uploads WHERE order_id = ? ORDER BY created_at").bind(id),
+    db.prepare(
+      `SELECT DISTINCT u.id, u.name, s.calendar_id FROM users u JOIN staff_schedules s ON s.user_id = u.id WHERE u.active = 1 ORDER BY u.name`
+    ),
+  ]);
+  type I = Record<string, unknown>;
+  const detail: OrderDetail = {
+    id: o.id as string, number: o.number as number, column_id: o.column_id as string, title: o.title as string,
+    customer_name: o.customer_name as string, customer_phone: o.customer_phone as string, customer_email: (o.customer_email as string) ?? null,
+    notes: o.notes as string, total_cents: o.total_cents as number | null, created_at: o.created_at as number, updated_at: o.updated_at as number,
+    items: (items.results as I[]).map((i) => ({
+      id: i.id as string, service_id: i.service_id as string, service_name: i.service_name as string, version: i.version as number,
+      price_cents: i.price_cents as number | null, answers: JSON.parse(i.answers as string) as Answer[],
+    })),
+    appointments: (appts.results as I[]).map((a) => ({
+      id: a.id as string, order_item_id: a.order_item_id as string, kind: a.kind as AppointmentInfo["kind"], starts_at: a.starts_at as number,
+      ends_at: a.ends_at as number, status: a.status as AppointmentInfo["status"], user_id: a.user_id as string, user_name: a.user_name as string,
+      calendar_id: a.calendar_id as string,
+    })),
+    files: files.results as OrderDetail["files"],
+    staff: staff.results as OrderDetail["staff"],
+  };
+  return c.json(detail);
+});
+
+const patchSchema = z.object({
+  column_id: z.string().min(1).optional(),
+  notes: z.string().max(5000).optional(),
+  total_cents: z.number().int().min(0).max(100_000_000).nullable().optional(),
+});
+
+orders.patch("/:id", async (c) => {
+  const body = await parseBody(c, patchSchema);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const sets: string[] = [];
+  const vals: unknown[] = [];
+  if (body.column_id !== undefined) {
+    const col = await db.prepare("SELECT id FROM columns WHERE id = ?").bind(body.column_id).first();
+    if (!col) throw new HttpError(404, "Etapa não encontrada.");
+    // Entra no topo da etapa de destino
+    sets.push("column_id = ?", "position = (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?)");
+    vals.push(body.column_id, body.column_id);
+  }
+  if (body.notes !== undefined) { sets.push("notes = ?"); vals.push(body.notes); }
+  if (body.total_cents !== undefined) { sets.push("total_cents = ?"); vals.push(body.total_cents); }
+  if (!sets.length) return c.json({ ok: true });
+  sets.push("updated_at = ?");
+  vals.push(now());
+  const r = await db.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
+  if (!r.meta.changes) throw new HttpError(404, "Pedido não encontrado.");
+  return c.json({ ok: true });
+});
+
+const apptSchema = z.object({
+  status: z.enum(["requested", "confirmed", "in_progress", "done", "no_show", "canceled"]).optional(),
+  user_id: z.string().min(1).optional(),
+});
+
+appointments.patch("/:id", async (c) => {
+  const body = await parseBody(c, apptSchema);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const a = await db.prepare("SELECT * FROM appointments WHERE id = ?").bind(id).first<{ starts_at: number; ends_at: number; user_id: string; status: string; calendar_id: string }>();
+  if (!a) throw new HttpError(404, "Compromisso não encontrado.");
+  const t = now();
+  if (body.user_id && body.user_id !== a.user_id) {
+    // Trocar o profissional: só se o novo estiver livre no mesmo intervalo (checagem na própria instrução)
+    const r = await db.prepare(
+      `UPDATE appointments SET user_id = ?1, updated_at = ?2 WHERE id = ?3 AND NOT EXISTS (
+         SELECT 1 FROM appointments x WHERE x.user_id = ?1 AND x.id <> ?3 AND x.status IN ${ACTIVE} AND x.starts_at < ?5 AND x.ends_at > ?4
+       ) AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND active = 1)`
+    ).bind(body.user_id, t, id, a.starts_at, a.ends_at).run();
+    if (!r.meta.changes) throw new HttpError(409, "Esse profissional já tem compromisso nesse horário.");
+  }
+  if (body.status && body.status !== a.status) {
+    try {
+      await db.prepare("UPDATE appointments SET status = ?, updated_at = ? WHERE id = ?").bind(body.status, t, id).run();
+    } catch {
+      throw new HttpError(409, "Este item já tem outro compromisso ativo. Cancele o outro antes.");
+    }
+  }
+  return c.json({ ok: true });
+});

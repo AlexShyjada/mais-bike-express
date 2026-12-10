@@ -329,3 +329,60 @@ export function formatPhone(e164: string) {
   const d = e164.replace(/^55/, "");
   return d.length === 11 ? `(${d.slice(0, 2)}) ${d[2]} ${d.slice(3, 7)}-${d.slice(7)}` : `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
 }
+
+// ---------- Pedidos (painel)
+
+export type AppointmentStatus = "requested" | "confirmed" | "in_progress" | "done" | "no_show" | "canceled" | "rescheduled";
+export const APPOINTMENT_STATUS_LABELS: Record<AppointmentStatus, string> = {
+  requested: "Pedido pelo cliente",
+  confirmed: "Confirmado",
+  in_progress: "Em andamento",
+  done: "Concluído",
+  no_show: "Cliente ausente",
+  canceled: "Cancelado",
+  rescheduled: "Remarcado",
+};
+export const APPOINTMENT_KIND_LABELS = { service: "Atendimento", pickup: "Coleta", delivery: "Entrega" } as const;
+
+export interface AppointmentInfo {
+  id: string;
+  kind: keyof typeof APPOINTMENT_KIND_LABELS;
+  starts_at: number;
+  status: AppointmentStatus;
+  user_name: string;
+}
+
+export interface OrderSummary {
+  id: string;
+  number: number;
+  column_id: string;
+  position: number;
+  title: string;
+  customer_name: string;
+  customer_phone: string;
+  total_cents: number | null;
+  created_at: number;
+  updated_at: number;
+  service_name: string;
+  image_count: number;
+  district: string | null;
+  appointment: AppointmentInfo | null;
+}
+
+export interface OrderDetail {
+  id: string;
+  number: number;
+  column_id: string;
+  title: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string | null;
+  notes: string;
+  total_cents: number | null;
+  created_at: number;
+  updated_at: number;
+  items: { id: string; service_id: string; service_name: string; version: number; price_cents: number | null; answers: Answer[] }[];
+  appointments: (AppointmentInfo & { order_item_id: string; ends_at: number; user_id: string; calendar_id: string })[];
+  files: UploadFile[];
+  staff: { id: string; name: string; calendar_id: string }[];
+}

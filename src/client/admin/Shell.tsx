@@ -40,7 +40,7 @@ export function Shell() {
     mainRef.current?.focus({ preventScroll: true });
   }, [location.pathname, handle.title]);
 
-  const flush = location.pathname === "/";
+  const flush = false; // nenhuma tela usa a área sem margens hoje
 
   return (
     <div className={s.app}>
