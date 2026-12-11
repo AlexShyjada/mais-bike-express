@@ -75,6 +75,7 @@ No repositório, abra *Settings → Secrets and variables → Actions → New re
 - `CLOUDFLARE_API_TOKEN`: o token. Nunca cole em chat, issue ou código.
 - `ADMIN_PASSWORD`: a senha do painel `/painel`.
 - `CLOUDFLARE_ACCOUNT_ID` (opcional): só se o token enxergar mais de uma conta.
+- `BREVO_API_KEY` (opcional): e-mails. Ver [E-mails (Brevo)](#e-mails-brevo).
 
 ### 3. Publicar
 - Faça merge na `main`, ou abra *Actions → Deploy → Run workflow*.
@@ -98,6 +99,39 @@ Tudo roda no plano Free da Cloudflare. Os limites que importam aqui:
 O **R2 é opcional.** Para ativá-lo é preciso abrir *R2 Object Storage* no painel, e a Cloudflare pede um cartão mesmo para o uso gratuito. Sem R2, o deploy segue e as fotos ficam numa tabela do D1 (`files`). O navegador comprime cada foto para ~200–400 KB, então cabem alguns milhares sem apertar os 500 MB, e o limite por foto passa a ser 1,9 MB. Se o R2 for ativado depois, as fotos novas vão para ele e as antigas continuam abrindo.
 
 Do próprio computador: `CLOUDFLARE_API_TOKEN=... ADMIN_PASSWORD=... npm run deploy:ci`.
+
+## E-mails (Brevo)
+O sistema manda e-mail pela API do **Brevo**: plano grátis com 300 e-mails por dia, sem cartão. Sem configurar, tudo funciona igual, só não sai e-mail.
+
+| Quando | Para quem |
+|---|---|
+| Pedido enviado pelo site | Cliente (se deixou e-mail) e oficina (`SHOP_NOTIFY_EMAIL`) |
+| Pedido entra numa etapa com papel: orçamento em avaliação, em execução, pronta, entregue, cancelado | Cliente |
+| Horário confirmado ou cancelado na agenda | Cliente |
+
+As etapas sem papel (ex.: "Novo pedido", "Montando orçamento") não mandam nada. Os modelos ficam em `src/worker/email/` e usam o logo em `public/brand/logo-email.png`. O cliente responde direto para o e-mail da oficina.
+
+### 1. Conta da oficina
+Crie a conta em brevo.com com um e-mail **da oficina** (não use conta pessoal). O plano Free não pede cartão.
+
+### 2. Verificar o domínio (para sair como `pedidos@maisbikexpress.com.br`)
+1. No Brevo: *Senders, Domains & Dedicated IPs → Domains → Add a domain* → `maisbikexpress.com.br`.
+2. O Brevo mostra 3 ou 4 registros DNS (um TXT `brevo-code`, o DKIM e o DMARC). Crie esses registros **onde o DNS do domínio está hoje** (Registro.br ou o provedor de hospedagem). Se depois o domínio for para a Cloudflare, recrie os mesmos registros lá.
+3. Volte no Brevo e clique em *Authenticate*. Pode levar de minutos a algumas horas.
+4. Em *Senders*, adicione `pedidos@maisbikexpress.com.br` (nome "Mais Bikexpress").
+
+Enquanto o domínio não está pronto, dá para testar com um remetente avulso (*Senders → Add sender*, o Brevo manda um código para confirmar), mas e-mail de Gmail/Outlook como remetente tende a cair no spam. Para valer, use o domínio.
+
+### 3. Chave de API e GitHub
+1. Brevo → *SMTP & API → API keys → Generate a new API key* (começa com `xkeysib-`).
+2. GitHub → *Settings → Secrets and variables → Actions*:
+   - aba **Secrets**: `BREVO_API_KEY` = a chave. Nunca cole em chat, issue ou código.
+   - aba **Variables**: `MAIL_FROM` = `pedidos@maisbikexpress.com.br`, `SHOP_NOTIFY_EMAIL` = quem recebe o aviso de pedido novo (pode ser mais de um, separado por vírgula), e opcional `MAIL_FROM_NAME`.
+3. Rode o deploy. O log mostra "BREVO_API_KEY atualizado".
+
+Deixe desligado *Security → Authorized IPs → Block unknown IP addresses*: o Worker da Cloudflare não tem IP fixo, e com o bloqueio ligado o Brevo recusa os envios. Falhas de envio aparecem nos logs do Worker (Cloudflare → Workers → mais-bike → Logs) e nunca impedem o pedido de ser salvo.
+
+Se um dia passar de 300 por dia, o plano Starter do Brevo resolve sem mudar código.
 
 ## Design system
 

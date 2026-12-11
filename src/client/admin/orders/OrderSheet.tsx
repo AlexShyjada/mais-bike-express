@@ -68,7 +68,7 @@ function Detail({ o }: { o: OrderDetail }) {
           {(ids) => (
             <Select {...fieldProps(ids)} value={o.column_id} disabled={update.isPending}
               onChange={(e) => save({ id: o.id, column_id: e.target.value }, "Pedido movido.")}>
-              {(columns.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {(columns.data ?? []).filter((c) => c.service_id === o.service_id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           )}
         </Field>

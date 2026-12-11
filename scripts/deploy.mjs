@@ -11,7 +11,7 @@
  *  3. Coloca o id do D1 (e o domínio, se CUSTOM_DOMAIN estiver definido) no wrangler.jsonc
  *     SÓ na cópia de trabalho do deploy: nada disso é commitado.
  *  4. Build, migrações do D1 e deploy do Worker.
- *  5. Secrets do Worker: ADMIN_PASSWORD (se informado) e SESSION_SECRET (gerado uma vez).
+ *  5. Secrets do Worker: ADMIN_PASSWORD (se informado), SESSION_SECRET (gerado uma vez) e os do e-mail (Brevo), se informados.
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -168,6 +168,19 @@ if (process.env.CLOUDINARY_URL) {
   }
   wrangler(["secret", "put", "CLOUDINARY_URL", "--name", WORKER], { input: url });
   console.log("  CLOUDINARY_URL atualizado: as fotos novas vão para a Cloudinary.");
+}
+// E-mail pelo Brevo: a chave é secret do GitHub; remetente e destinatário são variables (não são sigilosos)
+for (const name of ["BREVO_API_KEY", "MAIL_FROM", "MAIL_FROM_NAME", "SHOP_NOTIFY_EMAIL"]) {
+  const value = process.env[name]?.trim();
+  if (!value) continue;
+  if (name === "BREVO_API_KEY" && !/^xkeysib-/.test(value)) {
+    fail("O secret BREVO_API_KEY não parece uma chave de API do Brevo (começa com xkeysib-). Gere em Brevo → SMTP & API → API keys. Não use a chave SMTP.");
+  }
+  wrangler(["secret", "put", name, "--name", WORKER], { input: value });
+  console.log(`  ${name} atualizado.`);
+}
+if (!process.env.BREVO_API_KEY && !existing.includes("BREVO_API_KEY")) {
+  console.log("  Sem BREVO_API_KEY: o sistema funciona, mas não manda e-mails.");
 }
 if (process.env.ADMIN_PASSWORD) {
   wrangler(["secret", "put", "ADMIN_PASSWORD", "--name", WORKER], { input: process.env.ADMIN_PASSWORD });
