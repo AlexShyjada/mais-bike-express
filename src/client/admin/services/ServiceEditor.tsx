@@ -3,7 +3,7 @@
  * Pedidos antigos continuam com a versão (e as perguntas) da época.
  */
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import {
   CHOICE_TYPES, QUESTION_TYPES, QUESTION_TYPE_LABELS, SERVICE_CATEGORIES, SITE_PHOTOS,
   type Question, type QuestionType, type ServiceAdmin, type ServiceCategory, type ServiceDraftInput, type ServicePage, type ServiceVersion,
@@ -95,6 +95,8 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
         {status}
         {svc.published && !svc.archived && <a href={`/servicos/${svc.slug}`} target="_blank" rel="noopener" className={s.preview}>Ver página no site <Icon name="external" size={14} /></a>}
         {svc.published && !svc.archived && <a href={`/pedido?servico=${svc.slug}`} target="_blank" rel="noopener" className={s.preview}>Ver no formulário <Icon name="external" size={14} /></a>}
+        {/* Etapas não entram nas versões: valem na hora, para os pedidos novos e os antigos */}
+        <Link to={`/columns?servico=${svc.id}`} className={s.preview}>Etapas do quadro <Icon name="columns" size={14} /></Link>
       </div>
 
       <section className={s.section} aria-labelledby="sec-basico">

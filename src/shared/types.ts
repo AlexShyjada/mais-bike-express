@@ -119,6 +119,8 @@ export interface Column {
   position: number;
   card_count: number;
   role: ColumnRole | null;
+  /** Quadro a que a etapa pertence. null = modelo copiado para serviços novos. */
+  service_id: string | null;
 }
 
 export type AnswerValue = string | number | string[] | AddressValue | null;
@@ -423,6 +425,8 @@ export interface AppointmentInfo {
 export interface OrderSummary {
   id: string;
   number: number;
+  /** Quadro em que o pedido aparece (serviço do primeiro item). */
+  service_id: string | null;
   column_id: string;
   position: number;
   title: string;
@@ -441,6 +445,7 @@ export interface OrderSummary {
 export interface OrderDetail {
   id: string;
   number: number;
+  service_id: string | null;
   column_id: string;
   title: string;
   customer_name: string;

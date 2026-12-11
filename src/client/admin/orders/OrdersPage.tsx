@@ -1,25 +1,35 @@
 /**
- * Pedidos por etapa. Celular (M3): chips escolhem a etapa e a lista mostra só ela.
- * Tablet/desktop: quadro com todas as etapas lado a lado (densidade de Atlassian/Jira).
- * Abrir um pedido usa ?pedido=<id> na URL, então o voltar do Android fecha o detalhe.
+ * Pedidos: uma aba por serviço, cada uma com o seu quadro (etapas próprias, editáveis em Etapas).
+ * Abas: M3 "primary tabs" roláveis no celular; abas densas do Atlassian no desktop.
+ * Celular: chips escolhem a etapa e a lista mostra só ela. ≥950px: quadro com arrastar e soltar.
+ * URL: ?servico=<slug>&etapa=<id>&pedido=<id> (o voltar do Android fecha o detalhe).
  */
-import { useDeferredValue, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
-import { APPOINTMENT_KIND_LABELS, formatPhone, type OrderSummary } from "../../../shared/types";
-import { fmtSlot, relTime } from "../../lib/format";
-import { Chip, Dot, colorVar } from "../../ui/Chip";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import type { OrderSummary, ServiceSummary } from "../../../shared/types";
+import { errorMessage } from "../../lib/api";
+import { buttonClass } from "../../ui/Button";
+import { Chip, Dot } from "../../ui/Chip";
 import { EmptyState, ErrorState, Skeleton } from "../../ui/Feedback";
 import { Icon } from "../../ui/Icon";
+import { useToast } from "../../ui/Toast";
 import { PageHeader } from "../Shell";
-import { useColumns, useOrders } from "../queries";
+import { useColumns, useOrders, useServices, useUpdateOrder } from "../queries";
+import { Board } from "./Board";
 import { OrderSheet } from "./OrderSheet";
 import s from "./Orders.module.css";
+
+/** Aba do quadro. id null = pedidos sem serviço (não deve acontecer; usa as etapas do modelo). */
+type Tab = { id: string | null; key: string; name: string; archived: boolean };
 
 export function OrdersPage() {
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query.trim().toLowerCase());
   const orders = useOrders(q.length >= 2 ? q : "");
   const columns = useColumns();
+  const services = useServices();
+  const update = useUpdateOrder();
+  const toast = useToast();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -30,65 +40,106 @@ export function OrdersPage() {
     else setParams((p) => { p.delete("pedido"); return p; }, { replace: true });
   };
 
-  const cols = columns.data ?? [];
-  const list = (orders.data ?? []).filter((o) =>
+  const list = useMemo(() => (orders.data ?? []).filter((o) =>
     !q || q.length >= 2 || [o.number, o.customer_name, o.service_name, o.district ?? "", o.customer_phone].join(" ").toLowerCase().includes(q.replace(/^#/, ""))
-  );
-  const byCol = useMemo(() => {
-    const m = new Map<string, OrderSummary[]>();
-    for (const o of list) m.set(o.column_id, [...(m.get(o.column_id) ?? []), o]);
+  ), [orders.data, q]);
+
+  const countBy = useMemo(() => {
+    const m = new Map<string | null, number>();
+    for (const o of list) m.set(o.service_id, (m.get(o.service_id) ?? 0) + 1);
     return m;
   }, [list]);
+
+  // Abas: serviços ativos na ordem do site; arquivados só enquanto ainda têm pedidos no quadro
+  const tabs = useMemo<Tab[]>(() => {
+    const onBoard = new Set((orders.data ?? []).map((o) => o.service_id));
+    const t: Tab[] = (services.data ?? [])
+      .filter((v) => !v.archived || onBoard.has(v.id))
+      .map((v: ServiceSummary) => ({ id: v.id, key: v.slug, name: v.name, archived: v.archived }));
+    if (onBoard.has(null)) t.push({ id: null, key: "sem-servico", name: "Sem serviço", archived: false });
+    return t;
+  }, [services.data, orders.data]);
+
+  const tabParam = params.get("servico");
+  const tab = tabs.find((t) => t.key === tabParam) ?? tabs[0];
+  const setTab = (key: string) => setParams((p) => { p.set("servico", key); p.delete("etapa"); return p; }, { replace: true });
+
+  const cols = useMemo(() => (columns.data ?? []).filter((c) => c.service_id === (tab?.id ?? null)), [columns.data, tab]);
+  const tabOrders = useMemo(() => list.filter((o) => o.service_id === (tab?.id ?? null)), [list, tab]);
+  const byCol = useMemo(() => {
+    const m = new Map<string, OrderSummary[]>();
+    for (const o of tabOrders) m.set(o.column_id, [...(m.get(o.column_id) ?? []), o]);
+    return m;
+  }, [tabOrders]);
 
   // Etapa mostrada no celular: a da URL, senão a primeira com pedidos
   const colParam = params.get("etapa");
   const mobileCol = cols.find((c) => c.id === colParam)?.id ?? cols.find((c) => byCol.get(c.id)?.length)?.id ?? cols[0]?.id;
   const setCol = (id: string) => setParams((p) => { p.set("etapa", id); return p; }, { replace: true });
 
-  const pending = orders.isPending || columns.isPending;
-  const error = orders.error ?? columns.error;
+  const pending = orders.isPending || columns.isPending || services.isPending;
+  const error = orders.error ?? columns.error ?? services.error;
+  const searching = q.length > 0;
+  const otherHits = searching && !tabOrders.length ? tabs.filter((t) => countBy.get(t.id)) : [];
+
+  const editStages = tab?.id ? (
+    <Link to={`/columns?servico=${tab.id}`} className={buttonClass({ variant: "outline", size: "sm" })}>
+      <Icon name="columns" size={18} /> Etapas deste quadro
+    </Link>
+  ) : undefined;
 
   return (
     <>
-      <PageHeader title="Pedidos" text="Pedidos do site, por etapa. Toque num pedido para ver a ficha completa." />
+      <PageHeader title="Pedidos" text="Cada serviço tem o seu quadro de etapas. Abra um pedido para ver a ficha completa." action={editStages} />
       {pending ? (
         <div className={s.loading}>{[0, 1, 2].map((i) => <Skeleton key={i} style={{ height: 96 }} />)}</div>
       ) : error ? (
-        <ErrorState error={error} onRetry={() => { orders.refetch(); columns.refetch(); }} />
-      ) : !orders.data?.length ? (
-        <EmptyState icon="board" title="Nenhum pedido ainda" text="Os pedidos feitos em /pedido aparecem aqui, na primeira etapa do quadro."
-          action={<a className={s.linkBtn} href="/pedido" target="_blank" rel="noopener">Abrir o formulário <Icon name="external" size={16} /></a>} />
+        <ErrorState error={error} onRetry={() => { orders.refetch(); columns.refetch(); services.refetch(); }} />
+      ) : !tabs.length ? (
+        <EmptyState icon="form" title="Nenhum serviço" text="Crie um serviço para ele ganhar o seu quadro de pedidos."
+          action={<Link className={s.linkBtn} to="/servicos">Ir para Serviços</Link>} />
       ) : (
         <>
-          <div className={s.toolbar}>
-            <div className={s.search}>
-              <Icon name="search" />
-              <label className="sr-only" htmlFor="orders-q">Buscar pedidos</label>
-              <input id="orders-q" type="search" placeholder="Nº, cliente, serviço ou bairro" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
+          <ServiceTabs tabs={tabs} current={tab!} counts={countBy} onSelect={setTab} />
+          <div id="board-panel" role="tabpanel" aria-labelledby={`tab-${tab!.key}`} className={s.panel}>
+            <div className={s.toolbar}>
+              <div className={s.search}>
+                <Icon name="search" />
+                <label className="sr-only" htmlFor="orders-q">Buscar pedidos</label>
+                <input id="orders-q" type="search" placeholder="Nº, cliente, telefone ou bairro" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
+              </div>
+              {otherHits.length > 0 && (
+                <p className={s.hint} role="status">
+                  Nada neste quadro. Encontrado em:{" "}
+                  {otherHits.map((t, i) => (
+                    <span key={t.key}>{i > 0 && ", "}<button type="button" className={s.inlineLink} onClick={() => setTab(t.key)}>{t.name} ({countBy.get(t.id)})</button></span>
+                  ))}
+                </p>
+              )}
+              <div className={s.chips} role="group" aria-label="Etapa">
+                {cols.map((c) => (
+                  <Chip key={c.id} aria-pressed={c.id === mobileCol} onClick={() => setCol(c.id)}>
+                    <Dot color={c.color} /> {c.name} <span className={s.count}>{byCol.get(c.id)?.length ?? 0}</span>
+                  </Chip>
+                ))}
+              </div>
             </div>
-            <div className={s.chips} role="group" aria-label="Etapa">
-              {cols.map((c) => (
-                <Chip key={c.id} aria-pressed={c.id === mobileCol} onClick={() => setCol(c.id)}>
-                  <Dot color={c.color} /> {c.name} <span className={s.count}>{byCol.get(c.id)?.length ?? 0}</span>
-                </Chip>
-              ))}
-            </div>
-          </div>
 
-          <div className={s.board}>
-            {cols.map((c) => {
-              const items = byCol.get(c.id) ?? [];
-              return (
-                <section key={c.id} className={s.column} data-mobile-active={c.id === mobileCol || undefined} aria-labelledby={`col-${c.id}`} style={colorVar(c.color)}>
-                  <h2 id={`col-${c.id}`} className={s.colHead}><Dot color={c.color} /> {c.name} <span className={s.count}>{items.length}</span></h2>
-                  {items.length ? (
-                    <ul className={s.cards}>
-                      {items.map((o) => <OrderCard key={o.id} o={o} onOpen={() => open(o.id)} />)}
-                    </ul>
-                  ) : <p className={s.emptyCol}>{q ? "Nada encontrado aqui." : "Nenhum pedido nesta etapa."}</p>}
-                </section>
-              );
-            })}
+            {!orders.data?.length ? (
+              <EmptyState icon="board" title="Nenhum pedido ainda" text="Os pedidos feitos em /pedido aparecem aqui, na primeira etapa do quadro do serviço."
+                action={<a className={s.linkBtn} href="/pedido" target="_blank" rel="noopener">Abrir o formulário <Icon name="external" size={16} /></a>} />
+            ) : (
+              <Board
+                key={tab!.key}
+                columns={cols}
+                orders={tabOrders}
+                mobileCol={mobileCol}
+                searching={searching}
+                onOpen={open}
+                onMove={(id, move) => update.mutate({ id, ...move }, { onError: (e) => toast(errorMessage(e), { type: "error" }) })}
+              />
+            )}
+            {tab?.id && <Link to={`/columns?servico=${tab.id}`} className={s.mobileStages}><Icon name="columns" size={18} /> Etapas deste quadro</Link>}
           </div>
         </>
       )}
@@ -97,29 +148,40 @@ export function OrdersPage() {
   );
 }
 
-function OrderCard({ o, onOpen }: { o: OrderSummary; onOpen: () => void }) {
+/** Abas com navegação por setas (WAI-ARIA tabs, ativação automática). */
+function ServiceTabs({ tabs, current, counts, onSelect }: { tabs: Tab[]; current: Tab; counts: Map<string | null, number>; onSelect: (key: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Celular: a aba escolhida (ex.: vinda de um link) fica visível na faixa rolável
+  useEffect(() => {
+    const el = ref.current?.querySelector<HTMLElement>("[aria-selected=true]");
+    if (el && ref.current) ref.current.scrollLeft = el.offsetLeft - ref.current.clientWidth / 2 + el.clientWidth / 2;
+  }, [current.key]);
+  function onKey(e: KeyboardEvent) {
+    const i = tabs.findIndex((t) => t.key === current.key);
+    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    const t = tabs[(next + tabs.length) % tabs.length];
+    onSelect(t.key);
+    requestAnimationFrame(() => {
+      const el = ref.current?.querySelector<HTMLElement>(`#tab-${CSS.escape(t.key)}`);
+      el?.focus();
+      el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+  }
   return (
-    <li className={s.card}>
-      <button type="button" className={s.cardBtn} onClick={onOpen}>
-        <span className={s.cardTop}>
-          <span className={s.num}>#{o.number}</span>
-          <span className={s.when}>{relTime(o.created_at)}</span>
-        </span>
-        <span className={s.service}>{o.service_name || o.title}</span>
-        <span className={s.customer}>{o.customer_name} · {formatPhone(o.customer_phone)}</span>
-        {o.bike_label && <span className={s.customer}>{o.bike_label}</span>}
-        {(o.appointment || o.district || o.image_count > 0) && (
-          <span className={s.meta}>
-            {o.appointment && (
-              <span className={s.appt} data-status={o.appointment.status}>
-                <Icon name="calendar" size={14} /> {APPOINTMENT_KIND_LABELS[o.appointment.kind]} {fmtSlot(o.appointment.starts_at)}
-              </span>
-            )}
-            {o.district && <span>{o.district}</span>}
-            {o.image_count > 0 && <span><Icon name="image" size={14} /> {o.image_count}</span>}
-          </span>
-        )}
-      </button>
-    </li>
+    <div ref={ref} className={s.tabs} role="tablist" aria-label="Quadros por serviço" onKeyDown={onKey}>
+      {tabs.map((t) => {
+        const selected = t.key === current.key;
+        const n = counts.get(t.id) ?? 0;
+        return (
+          <button key={t.key} id={`tab-${t.key}`} type="button" role="tab" className={s.tab} aria-selected={selected}
+            aria-controls="board-panel" tabIndex={selected ? 0 : -1} data-archived={t.archived || undefined} onClick={() => onSelect(t.key)}>
+            <span className={s.tabLabel}>{t.name}</span>
+            <span className={s.tabCount} aria-label={`${n} ${n === 1 ? "pedido" : "pedidos"}`}>{n}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

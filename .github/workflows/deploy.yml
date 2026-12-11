@@ -34,5 +34,10 @@ jobs:
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           # Opcional: fotos na Cloudinary (grátis, sem cartão). Valor = "API environment variable" do painel deles
           CLOUDINARY_URL: ${{ secrets.CLOUDINARY_URL }}
+          # Opcional: e-mails pelo Brevo (grátis, 300 por dia, sem cartão). Ver README → "E-mails".
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          MAIL_FROM_NAME: ${{ vars.MAIL_FROM_NAME }}
+          SHOP_NOTIFY_EMAIL: ${{ vars.SHOP_NOTIFY_EMAIL }}
           # Domínio próprio (o domínio precisa estar na mesma conta Cloudflare). Vazio = só *.workers.dev
           CUSTOM_DOMAIN: pedidos.maisbikexpress.com.br
