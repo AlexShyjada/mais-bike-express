@@ -21,3 +21,8 @@
 .swatch span { display: block; width: 40px; height: 40px; border-radius: 50%; background: var(--c); border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--m3-outline-variant); }
 .swatch input:checked + span { box-shadow: 0 0 0 2px var(--text); }
 .swatch input:focus-visible + span { outline: 2px solid var(--m3-primary); outline-offset: 3px; }
+
+/* Qual quadro está sendo editado */
+.picker { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-3); margin-bottom: var(--s-4); }
+.picker > :first-child { flex: 1 1 240px; max-width: 360px; }
+.back { display: inline-flex; align-items: center; gap: var(--s-1); min-height: 44px; color: var(--text); font-weight: 600; font-size: var(--fs-sm); }
