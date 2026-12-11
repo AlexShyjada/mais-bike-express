@@ -42,6 +42,11 @@ function wrangler(args, { input, quiet } = {}) {
 async function cf(path) {
   const r = await fetch(`https://api.cloudflare.com/client/v4${path}`, { headers: { Authorization: `Bearer ${token}` } });
   const body = await r.json().catch(() => ({}));
+  if (body.errors?.some((e) => e.code === 10042) || /enable R2/i.test(JSON.stringify(body.errors ?? ""))) {
+    // R2 precisa ser ativado uma vez no painel (mesmo no plano gratuito); o token não consegue fazer isso
+    fail("O R2 ainda não está ativado nesta conta. No painel da Cloudflare, abra R2 Object Storage e conclua a ativação " +
+      "(é grátis até 10 GB por mês, mas a Cloudflare pede um cartão). Depois rode o deploy de novo.");
+  }
   if (!r.ok || !body.success) {
     const err = body.errors?.map((e) => e.message).join("; ") || r.statusText;
     fail(`A API da Cloudflare recusou ${path}: ${err}. Confira as permissões do token (ver README).`);

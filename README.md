@@ -83,6 +83,18 @@ No repositório, abra *Settings → Secrets and variables → Actions → New re
 
 Se a conta nunca usou Workers, abra uma vez *Workers & Pages* no painel para criar o subdomínio `*.workers.dev`.
 
+### Plano gratuito
+Tudo roda no plano Free da Cloudflare. Os limites que importam aqui:
+
+| Serviço | Limite no plano Free |
+|---|---|
+| Worker | 100 mil requisições por dia, 10 ms de CPU por requisição |
+| D1 | 500 MB por banco |
+| R2 | 10 GB de fotos por mês |
+| Cron | 5 por conta (usamos 1) |
+
+O **R2 precisa ser ativado uma vez no painel** (*R2 Object Storage → ativar*). A Cloudflare pede um cartão mesmo para o uso gratuito, e o token não consegue fazer isso sozinho. Se o R2 não estiver ativo, o deploy para com essa instrução.
+
 Do próprio computador: `CLOUDFLARE_API_TOKEN=... ADMIN_PASSWORD=... npm run deploy:ci`.
 
 ## Design system
