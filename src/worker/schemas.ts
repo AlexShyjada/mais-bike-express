@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CHOICE_TYPES, COLUMN_COLORS, EMPTY_PAGE, QUESTION_TYPES, SERVICE_CATEGORIES, SITE_PHOTOS, STOCK_KINDS } from "../shared/types";
+import { CHOICE_TYPES, COLUMN_COLORS, EMPTY_PAGE, QUESTION_TYPES, SERVICE_CATEGORIES, SITE_PHOTOS } from "../shared/types";
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -45,31 +45,6 @@ export const moveSchema = z.object({
   column_id: z.string().min(1),
   index: z.number().int().min(0),
 });
-
-const count = (label: string) =>
-  z.coerce.number({ error: `${label}: informe um número.` }).int(`${label}: use um número inteiro.`).min(0, `${label} não pode ser negativo.`).max(10_000_000);
-
-export const stockItemSchema = z
-  .object({
-    name: text(120).min(1, "Informe o nome do item."),
-    kind: z.enum(STOCK_KINDS, { error: "Escolha entre insumo e bem durável." }),
-    quantity: count("Quantidade"),
-    used: count("Usados"),
-    price_cents: count("Valor"),
-    payback_uses: z.coerce.number().int().min(1, "Em quantos usos o item se paga? Use 1 ou mais.").max(10_000_000).nullable().default(null),
-  })
-  .transform((o, ctx) => {
-    if (o.kind === "supply") {
-      if (o.quantity < 1) ctx.addIssue({ code: "custom", message: "Informe a quantidade total do pacote." });
-      if (o.used > o.quantity) ctx.addIssue({ code: "custom", message: "Usados não pode passar da quantidade total." });
-      return { ...o, payback_uses: null };
-    }
-    if (o.quantity < 1) ctx.addIssue({ code: "custom", message: "Informe a quantidade (1 ou mais)." });
-    if (o.payback_uses == null) ctx.addIssue({ code: "custom", message: "Informe em quantos usos o item precisa se pagar." });
-    return o;
-  });
-
-export const stockUseSchema = z.object({ delta: z.number().int().min(-1000).max(1000) });
 
 /** Conteúdo da página do serviço no site (/servicos/:slug). */
 export const pageSchema = z

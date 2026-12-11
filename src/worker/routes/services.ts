@@ -35,7 +35,7 @@ services.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT s.id, s.slug, s.position, s.archived_at, s.current_version_id,
        v.name AS published_name, v.version AS published_version, v.published_at, v.scheduling_mode,
-       d.name AS draft_name, d.id AS draft_id,
+       d.name AS draft_name, d.id AS draft_id, COALESCE(v.page, d.page) AS page,
        (SELECT COUNT(*) FROM order_items i WHERE i.service_id = s.id) AS order_count
      FROM services s
      LEFT JOIN service_versions v ON v.id = s.current_version_id
@@ -47,6 +47,7 @@ services.get("/", async (c) => {
     name: (r.published_name ?? r.draft_name ?? "Sem nome") as string,
     published_version: (r.published_version as number) ?? null, scheduling_mode: (r.scheduling_mode as "none" | "slot") ?? null,
     has_draft: r.draft_id != null, order_count: r.order_count as number,
+    photo: parsePage(r.page as string | null).photo,
   }));
   return c.json(out);
 });

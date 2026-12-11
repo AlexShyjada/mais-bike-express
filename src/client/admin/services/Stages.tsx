@@ -1,31 +1,29 @@
+/**
+ * Etapas do quadro de UM serviço, editadas dentro do editor do serviço (não há mais módulo global de etapas).
+ * Etapas não entram nas versões: valem na hora, para os pedidos novos e os antigos.
+ */
 import { type FormEvent, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link } from "react-router";
 import { type Column, COLUMN_COLOR_LABELS, COLUMN_COLORS, type ColumnColor } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { plural } from "../../lib/format";
-import { Button, Fab, IconButton } from "../../ui/Button";
-import { choicesClass, Choice, Field, Input, Select } from "../../ui/Field";
+import { Button, IconButton } from "../../ui/Button";
+import { choicesClass, Choice, Field, Input } from "../../ui/Field";
 import { colorVar, Dot } from "../../ui/Chip";
 import { useConfirm } from "../../ui/Confirm";
 import { ErrorState, Skeleton } from "../../ui/Feedback";
 import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
-import { PageHeader } from "../Shell";
-import { useColumns, useDeleteColumn, useReorderColumns, useSaveColumn, useServices } from "../queries";
-import s from "./Columns.module.css";
+import { useColumns, useDeleteColumn, useReorderColumns, useSaveColumn } from "../queries";
+import s from "./Stages.module.css";
+import sv from "./Services.module.css";
 
 type Editing = { column: Column | null } | null;
 
-/** Etapas de UM quadro: o do serviço em ?servico=<id>, ou o modelo (sem parâmetro) copiado para serviços novos. */
-export function ColumnsPage() {
+export function StagesSection({ serviceId, serviceSlug }: { serviceId: string; serviceSlug: string }) {
   const all = useColumns();
-  const services = useServices();
-  const [params, setParams] = useSearchParams();
-  const serviceId = params.get("servico") || null;
-  const service = services.data?.find((v) => v.id === serviceId);
   const list = all.data?.filter((c) => c.service_id === serviceId);
-  const columns = { data: list };
   const reorder = useReorderColumns();
   const del = useDeleteColumn();
   const toast = useToast();
@@ -34,10 +32,10 @@ export function ColumnsPage() {
   const [deleting, setDeleting] = useState<Column | null>(null);
 
   function moveColumn(index: number, dir: -1 | 1) {
-    const list = [...columns.data!];
-    const [c] = list.splice(index, 1);
-    list.splice(index + dir, 0, c);
-    reorder.mutate(list.map((x) => x.id), { onError: (e) => toast(errorMessage(e), { type: "error" }) });
+    const next = [...list!];
+    const [c] = next.splice(index, 1);
+    next.splice(index + dir, 0, c);
+    reorder.mutate(next.map((x) => x.id), { onError: (e) => toast(errorMessage(e), { type: "error" }) });
     // mantém o foco no mesmo botão depois da troca de posição
     requestAnimationFrame(() => {
       const row = document.querySelector(`[data-col-id="${c.id}"]`);
@@ -46,37 +44,23 @@ export function ColumnsPage() {
   }
 
   async function remove(c: Column) {
-    if (columns.data!.length <= 1) return toast("O quadro precisa de pelo menos uma etapa.", { type: "error" });
+    if (list!.length <= 1) return toast("O quadro precisa de pelo menos uma etapa.", { type: "error" });
     if (c.card_count) return setDeleting(c);
     const ok = await confirm({ title: "Excluir etapa?", message: `A etapa “${c.name}” será removida do quadro.`, confirmLabel: "Excluir etapa", danger: true });
     if (ok) del.mutate({ id: c.id }, { onSuccess: () => toast("Etapa excluída"), onError: (e) => toast(errorMessage(e), { type: "error" }) });
   }
 
-  const add = () => setEditing({ column: null });
-
   return (
-    <div className={s.wrap}>
-      <PageHeader
-        title={service ? `Etapas · ${service.name}` : "Etapas do quadro"}
-        text={serviceId
-          ? "Cada serviço tem o seu quadro. Novos pedidos deste serviço entram sempre na primeira etapa."
-          : "Modelo: as etapas que um serviço novo recebe ao ser criado. Mudar aqui não altera os quadros que já existem."}
-        action={<Button icon="plus" onClick={add}>Nova etapa</Button>} />
-      <div className={s.picker}>
-        <Field label="Quadro">
-          {(f) => (
-            <Select id={f.id} value={serviceId ?? ""} onChange={(e) => setParams(e.target.value ? { servico: e.target.value } : {}, { replace: true })}>
-              {(services.data ?? []).filter((v) => !v.archived || v.id === serviceId).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-              <option value="">Modelo para serviços novos</option>
-            </Select>
-          )}
-        </Field>
-        {serviceId && <Link to={`/?servico=${service?.slug ?? ""}`} className={s.back}>Ver o quadro <Icon name="right" size={16} /></Link>}
+    <section id="etapas" className={sv.section} aria-labelledby="sec-etapas">
+      <div className={s.head}>
+        <h2 id="sec-etapas">Etapas do quadro</h2>
+        <Link to={`/?servico=${serviceSlug}`} className={sv.preview}>Ver o quadro <Icon name="right" size={14} /></Link>
       </div>
+      <p className={sv.explain}>As colunas do quadro de pedidos deste serviço. Pedidos novos entram sempre na primeira etapa. Mudanças aqui valem na hora, sem precisar publicar.</p>
       {all.isError ? (
         <ErrorState error={all.error} onRetry={() => all.refetch()} />
       ) : !list ? (
-        <Skeleton style={{ height: 320 }} />
+        <Skeleton style={{ height: 200 }} />
       ) : (
         <ol className={s.list}>
           {list.map((c, i) => (
@@ -96,10 +80,10 @@ export function ColumnsPage() {
           ))}
         </ol>
       )}
-      <Fab icon="plus" onClick={add}>Nova etapa</Fab>
+      <div><Button variant="outline" size="sm" icon="plus" onClick={() => setEditing({ column: null })}>Nova etapa</Button></div>
       {editing && <ColumnSheet column={editing.column} serviceId={serviceId} onClose={() => setEditing(null)} />}
-      {deleting && columns.data && <MoveAndDeleteSheet column={deleting} columns={columns.data} onClose={() => setDeleting(null)} />}
-    </div>
+      {deleting && list && <MoveAndDeleteSheet column={deleting} columns={list} onClose={() => setDeleting(null)} />}
+    </section>
   );
 }
 

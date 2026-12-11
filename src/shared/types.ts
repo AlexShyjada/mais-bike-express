@@ -182,73 +182,6 @@ export interface ApiErrorBody {
   details?: { fields?: Record<string, string>; needs_move?: boolean };
 }
 
-// ---------- Estoque
-
-export const STOCK_KINDS = ["supply", "durable"] as const;
-export type StockKind = (typeof STOCK_KINDS)[number];
-
-export const STOCK_KIND_LABELS: Record<StockKind, string> = {
-  supply: "Insumo",
-  durable: "Bem durável",
-};
-
-export interface StockItem {
-  id: string;
-  name: string;
-  kind: StockKind;
-  /** Insumo: quantidade total. Bem durável: unidades. */
-  quantity: number;
-  /** Insumo: quantos já foram usados. Bem durável: quantos usos já teve. */
-  used: number;
-  /** Insumo: valor do pacote. Bem durável: valor pago. Em centavos. */
-  price_cents: number;
-  /** Só bem durável: em quantos usos o item precisa se pagar. */
-  payback_uses: number | null;
-  has_photo: boolean;
-  created_at: number;
-  updated_at: number;
-}
-
-export interface StockItemInput {
-  name: string;
-  kind: StockKind;
-  quantity: number;
-  used: number;
-  price_cents: number;
-  payback_uses: number | null;
-}
-
-/** Contas do estoque (mesma regra na API e na tela). */
-export function stockMetrics(i: Pick<StockItem, "kind" | "quantity" | "used" | "price_cents" | "payback_uses">) {
-  if (i.kind === "supply") {
-    const remaining = Math.max(i.quantity - i.used, 0);
-    const ratio = i.quantity > 0 ? remaining / i.quantity : 0;
-    return {
-      /** Custo de cada unidade usada, em centavos. */
-      unitCost: i.quantity > 0 ? i.price_cents / i.quantity : 0,
-      remaining,
-      /** 0–1: quanto ainda resta. */
-      ratio,
-      low: i.quantity > 0 && ratio <= 0.2,
-      /** Valor do que ainda está no estoque, em centavos. */
-      value: i.quantity > 0 ? (i.price_cents * remaining) / i.quantity : 0,
-    };
-  }
-  const uses = Math.max(i.payback_uses ?? 0, 1);
-  const paid = Math.min(i.used, uses);
-  return {
-    /** Quanto cobrar por uso para o item se pagar, em centavos. */
-    unitCost: i.price_cents / uses,
-    /** Usos que faltam para se pagar. */
-    remaining: uses - paid,
-    /** 0–1: quanto já se pagou. */
-    ratio: paid / uses,
-    low: false,
-    /** Valor ainda não recuperado, em centavos. */
-    value: (i.price_cents * (uses - paid)) / uses,
-  };
-}
-
 // ---------- Serviços e pedidos (site público)
 
 export type SchedulingMode = "none" | "slot";
@@ -499,6 +432,8 @@ export interface ServiceSummary {
   scheduling_mode: SchedulingMode | null;
   has_draft: boolean;
   order_count: number;
+  /** Foto da página do serviço (capa do cartão no painel). */
+  photo: SitePhoto;
 }
 
 export interface ServiceAdmin {
@@ -574,7 +509,7 @@ export function bikeLabel(b: Partial<BikeInput> | null | undefined) {
 export type OrderLineKind = "part" | "labor" | "other";
 export const ORDER_LINE_KIND_LABELS: Record<OrderLineKind, string> = { part: "Peça", labor: "Mão de obra", other: "Outro" };
 export interface OrderLineInput {
-  kind: OrderLineKind; stock_item_id: string | null; description: string; quantity: number; unit_cents: number;
+  kind: OrderLineKind; description: string; quantity: number; unit_cents: number;
 }
 export interface OrderLine extends OrderLineInput { id: string }
 export const linesTotal = (lines: Pick<OrderLineInput, "quantity" | "unit_cents">[]) => lines.reduce((s, l) => s + l.quantity * l.unit_cents, 0);

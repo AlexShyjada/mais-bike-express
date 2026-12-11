@@ -1,23 +1,28 @@
 /* Serviços — celular: lista M3; desktop: coluna central densa (Atlassian). */
 
-/* ---------- Lista ---------- */
-.list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); max-width: 760px; }
-.item {
-  position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s-3);
-  padding: var(--s-3) var(--s-4); border-radius: var(--m3-r-md); background: var(--m3-surface-container-low);
+/* ---------- Cartões (mesma grade de Formulários na Papeloteca) ---------- */
+.list { display: grid; gap: var(--s-2); max-width: 760px; }
+.grid { display: grid; gap: var(--s-4); grid-template-columns: 1fr; }
+@media (min-width: 744px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1128px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+.card { display: flex; flex-direction: column; gap: var(--s-3); }
+.card[data-archived] .cover { opacity: 0.5; filter: grayscale(1); }
+.cover { display: block; aspect-ratio: 20 / 9; border-radius: var(--m3-r-md); overflow: hidden; background: var(--surface-subtle); }
+.cover img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 300ms var(--ease); }
+.cover:hover img { transform: scale(1.03); }
+.cardHead { display: flex; align-items: flex-start; gap: var(--s-2); justify-content: space-between; }
+.cardTitle { margin: 0; font-size: var(--fs-md); font-weight: 600; line-height: 1.3; }
+.cardTitle a { color: inherit; text-decoration: none; }
+.cardTitle a:hover { text-decoration: underline; }
+.slug { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-left: calc(-1 * var(--s-3)); margin-top: auto; }
+@media (min-width: 744px) {
+  .cover { border-radius: var(--r-md); }
+  .actions { gap: var(--s-2); margin-left: 0; }
 }
-.item:has(.link:hover) { background: var(--m3-surface-container); }
-.item:has(.link:focus-visible) { outline: 2px solid var(--m3-primary); outline-offset: 2px; }
-.item[data-archived] { opacity: 0.7; }
-.link { display: grid; gap: 4px; min-width: 0; color: inherit; text-decoration: none; outline: none; }
-.link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.name { font-size: var(--fs-md); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.badges { display: flex; flex-wrap: wrap; gap: var(--s-1); }
-.sub { font-size: var(--fs-sm); color: var(--text-secondary); }
-.chev { transform: rotate(180deg); color: var(--text-secondary); }
 
 /* ---------- Editor ---------- */
-.editor { display: grid; gap: var(--s-5); max-width: 760px; padding-bottom: 96px; }
+.editor { display: grid; gap: var(--s-5); max-width: 760px; margin: 0 auto; padding-bottom: 96px; } /* centrado, como o editor de formulário da Papeloteca */
 .statusRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: calc(-1 * var(--s-3)); }
 .preview {
   display: inline-flex; align-items: center; gap: 4px; min-height: 32px;
@@ -106,3 +111,30 @@
 .photo input:focus-visible ~ img { outline: 2px solid var(--ink); outline-offset: 2px; }
 .faqList { display: grid; gap: var(--s-3); }
 .faqItem { display: grid; gap: var(--s-2); padding: var(--s-3); border-radius: var(--m3-r-md); background: var(--m3-surface-container-low); }
+
+/* ---------- Abas do editor: Página · Perguntas · Configurações
+   Celular: M3 primary tabs (48dp, indicador de 3dp). ≥744px: abas do Atlassian (sublinhado de 2px). */
+.tabs {
+  display: flex; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-4);
+  box-shadow: inset 0 -1px 0 var(--m3-outline-variant);
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  position: relative; flex: 1 0 auto; min-height: 48px; padding: 0 var(--s-3); /* celular: abas fixas M3, divididas por igual */ border: 0; background: none; cursor: pointer;
+  color: var(--text-secondary); font: inherit; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
+}
+.tab::after {
+  content: ""; position: absolute; left: var(--s-2); right: var(--s-2); bottom: 0; height: 3px; border-radius: 3px 3px 0 0;
+  background: var(--m3-primary); transform: scaleX(0); transition: transform var(--dur) var(--m3-ease);
+}
+.tab:hover { color: var(--text); }
+.tab:focus-visible { outline: 2px solid var(--m3-primary); outline-offset: -2px; border-radius: var(--r-sm); }
+.tab[aria-selected="true"] { color: var(--text); }
+.tab[aria-selected="true"]::after { transform: scaleX(1); }
+.panel { display: grid; gap: var(--s-5); }
+.panel[hidden] { display: none; }
+@media (min-width: 744px) {
+  .tabs { margin: 0; padding: 0; gap: var(--s-4); box-shadow: inset 0 -2px 0 var(--border); }
+  .tab { flex: none; min-height: 40px; padding: 0 var(--s-1); }
+  .tab::after { left: 0; right: 0; height: 2px; border-radius: 0; }
+}
