@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BikeInput, OrderLineInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary, StockItem, StockItemInput } from "../../shared/types";
+import type { StorageStatus, BikeInput, OrderLineInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary, StockItem, StockItemInput } from "../../shared/types";
 import { ApiError, api } from "../lib/api";
 import { prepareImage } from "../lib/image";
 
@@ -15,6 +15,10 @@ export function setSession(qc: ReturnType<typeof useQueryClient>, loggedIn: bool
   qc.removeQueries({ predicate: (q) => q.queryKey[0] !== qk.me[0] });
   qc.setQueryData(qk.me, loggedIn);
 }
+
+/** Uso do armazenamento de fotos (o servidor guarda em cache por 10 min). */
+export const useStorageStatus = () =>
+  useQuery({ queryKey: ["storage"], queryFn: () => api<StorageStatus>("/api/storage"), staleTime: 10 * 60_000, refetchInterval: 30 * 60_000 });
 
 export const useColumns = () => useQuery({ queryKey: qk.columns, queryFn: () => api<Column[]>("/api/columns") });
 

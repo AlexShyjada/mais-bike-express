@@ -66,6 +66,8 @@
   --success-soft: #e8f5e9;
   --error: #c13515;
   --error-soft: #fff4f2;
+  --warning: #7a4f00;
+  --warning-soft: #fff6dc;
 
   /* Cores das etapas */
   --col-gray: #717171;   --col-blue: #2f6fdb;   --col-teal: #00848a;  --col-green: #008a05;
@@ -125,6 +127,8 @@
     --success-soft: #0f2a12;
     --error: #ff6b4a;
     --error-soft: #331510;
+    --warning: #ffc95c;
+    --warning-soft: #2e2208;
     --col-gray: #a0a0a0;   --col-blue: #7aa7ff;   --col-teal: #4cc4c9;  --col-green: #5cc85f;
     --col-yellow: #f0c24b; --col-orange: #ff9a52; --col-red: #ff6b4a;   --col-purple: #b48cff;
     --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.5);

@@ -4,7 +4,7 @@ import type { AppEnv } from "../env";
 import { HttpError, now, parseBody, uuid } from "../http";
 import { stockItemSchema, stockUseSchema } from "../schemas";
 import { isImageType, MAGIC } from "../images";
-import { deleteFiles, getFile, putFile, storageLimit } from "../storage";
+import { StorageFullError, deleteFiles, getFile, putFile, storageLimit } from "../storage";
 
 type Row = Omit<StockItem, "has_photo"> & { photo_key: string | null; photo_type: string | null; photo_size: number | null };
 
@@ -75,7 +75,10 @@ stock.put("/:id/photo", async (c) => {
   const limit = storageLimit(c.env, MAX_UPLOAD_BYTES);
   if (buf.byteLength > limit) throw new HttpError(413, `Imagem maior que ${Math.floor(limit / 1e6)} MB.`);
   if (!MAGIC[contentType](buf)) throw new HttpError(415, "O conteúdo do arquivo não corresponde a uma imagem válida.");
-  const key = await putFile(c.env, `stock/${row.id}/${uuid()}`, buf, contentType);
+  const key = await putFile(c.env, `stock/${row.id}/${uuid()}`, buf, contentType).catch((e) => {
+    if (e instanceof StorageFullError) throw new HttpError(507, "O armazenamento de fotos está cheio. Veja o aviso no topo do painel.");
+    throw e;
+  });
   await c.env.DB.prepare("UPDATE stock_items SET photo_key = ?, photo_type = ?, photo_size = ?, updated_at = ? WHERE id = ?")
     .bind(key, contentType, buf.byteLength, now(), row.id).run();
   if (row.photo_key) await deleteFiles(c.env, [row.photo_key]);

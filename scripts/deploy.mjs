@@ -156,6 +156,13 @@ if (!existing.includes("SESSION_SECRET")) {
   wrangler(["secret", "put", "SESSION_SECRET", "--name", WORKER], { input: randomBytes(32).toString("base64url") });
   console.log("  SESSION_SECRET gerado.");
 }
+if (process.env.CLOUDINARY_URL) {
+  if (!/^cloudinary:\/\/[^:]+:[^@]+@.+$/.test(process.env.CLOUDINARY_URL.trim())) {
+    fail("O secret CLOUDINARY_URL não está no formato cloudinary://<api_key>:<api_secret>@<cloud_name>. Copie a \"API environment variable\" do painel da Cloudinary.");
+  }
+  wrangler(["secret", "put", "CLOUDINARY_URL", "--name", WORKER], { input: process.env.CLOUDINARY_URL.trim() });
+  console.log("  CLOUDINARY_URL atualizado: as fotos novas vão para a Cloudinary.");
+}
 if (process.env.ADMIN_PASSWORD) {
   wrangler(["secret", "put", "ADMIN_PASSWORD", "--name", WORKER], { input: process.env.ADMIN_PASSWORD });
   console.log("  ADMIN_PASSWORD atualizado.");

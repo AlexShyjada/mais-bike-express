@@ -7,7 +7,7 @@ import type { AppEnv, Env } from "./env";
 import { HttpError, now, parseBody } from "./http";
 import { endSession, passwordMatches, requireAdmin, startSession } from "./auth";
 import { loginSchema } from "./schemas";
-import { deleteFiles, getFile } from "./storage";
+import { deleteFiles, getFile, storageStatus } from "./storage";
 import { columns } from "./routes/columns";
 import { stock } from "./routes/stock";
 import { publicApi } from "./routes/public";
@@ -80,6 +80,7 @@ admin.route("/agenda", agenda);
 admin.route("/team", team);
 admin.route("/time-off", timeOff);
 admin.route("/exceptions", exceptions);
+admin.get("/storage", async (c) => c.json(await storageStatus(c.env)));
 app.route("/api", admin);
 
 // Imagens (somente admin)

@@ -509,3 +509,11 @@ export const linesTotal = (lines: Pick<OrderLineInput, "quantity" | "unit_cents"
 // ---------- Histórico do pedido
 export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes";
 export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
+
+/** GET /api/storage: quanto do armazenamento de fotos já foi usado. */
+export type StorageStatus = {
+  backend: "cloudinary" | "r2" | "d1";
+  percent: number | null;
+  level: "ok" | "warning" | "full";
+  detail: string;
+};

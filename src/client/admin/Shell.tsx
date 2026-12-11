@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { StorageBanner } from "./StorageBanner";
 import { Link, NavLink, Outlet, useLocation, useMatches } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -70,6 +71,7 @@ export function Shell() {
       </header>
 
       <main ref={mainRef} className={[s.main, flush && s.mainFlush].filter(Boolean).join(" ")} tabIndex={-1} style={{ outline: "none" }}>
+        <StorageBanner />
         <Outlet />
       </main>
 

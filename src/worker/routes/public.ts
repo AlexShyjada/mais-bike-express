@@ -16,7 +16,7 @@ import type { AppEnv } from "../env";
 import { HttpError, isEmail, isUrl, now, parseBody, sha256, uuid } from "../http";
 import { bikeSchema, eventStmt } from "./orders";
 import { MAGIC, isImageType } from "../images";
-import { putFile, storageLimit } from "../storage";
+import { StorageFullError, putFile, storageLimit } from "../storage";
 
 export const publicApi = new Hono<AppEnv>();
 
@@ -92,7 +92,10 @@ publicApi.post("/uploads", async (c) => {
   let filename = "";
   try { filename = decodeURIComponent(c.req.header("x-filename") ?? ""); } catch { /* nome inválido */ }
   const id = uuid();
-  const key = await putFile(c.env, `uploads/${id}`, buf, type);
+  const key = await putFile(c.env, `uploads/${id}`, buf, type).catch((e) => {
+    if (e instanceof StorageFullError) throw new HttpError(507, "No momento não conseguimos receber fotos. Siga sem elas: se precisar, a oficina pede pelo WhatsApp.");
+    throw e;
+  });
   await c.env.DB.prepare("INSERT INTO uploads (id, r2_key, content_type, size, filename, ip_hash, created_at) VALUES (?,?,?,?,?,?,?)")
     .bind(id, key, type, buf.length, filename.slice(0, 120), hash, now()).run();
   return c.json({ id }, 201);

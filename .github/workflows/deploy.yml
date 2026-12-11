@@ -32,5 +32,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          # Opcional: fotos na Cloudinary (grátis, sem cartão). Valor = "API environment variable" do painel deles
+          CLOUDINARY_URL: ${{ secrets.CLOUDINARY_URL }}
           # Domínio próprio (o domínio precisa estar na mesma conta Cloudflare). Vazio = só *.workers.dev
           CUSTOM_DOMAIN: pedidos.maisbikexpress.com.br

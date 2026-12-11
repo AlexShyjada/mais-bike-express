@@ -11,7 +11,7 @@ Um projeto, dois apps, 100% na Cloudflare (base reaproveitada do Papeloteca):
 
 - **Front-end:** React 19 + TypeScript, Vite, React Router 7, TanStack Query, CSS Modules.
 - **API:** Hono + Zod (mensagens em pt-BR) num Cloudflare Worker.
-- **Dados:** D1 (SQLite) e R2 (fotos; sem R2 ativado, as fotos ficam no D1).
+- **Dados:** D1 (SQLite). Fotos: Cloudinary se o secret `CLOUDINARY_URL` existir; senão R2; senão no próprio D1.
 
 | Pasta | O quê |
 |---|---|
@@ -92,6 +92,8 @@ Tudo roda no plano Free da Cloudflare. Os limites que importam aqui:
 | D1 | 500 MB por banco |
 | R2 | 10 GB de fotos por mês |
 | Cron | 5 por conta (usamos 1) |
+
+**Fotos na Cloudinary (recomendado, sem cartão).** Crie uma conta grátis em cloudinary.com, copie a *API environment variable* (`cloudinary://…`) do painel e salve como secret `CLOUDINARY_URL` no GitHub. O próximo deploy passa a mandar as fotos novas para lá, como privadas (só o painel logado vê). O plano grátis dá 25 créditos por mês (1 crédito = 1 GB guardado ou 1 GB visualizado). O painel avisa quando o uso passa de 80% e quando enche; cheio, o formulário pede para o cliente seguir sem foto.
 
 O **R2 é opcional.** Para ativá-lo é preciso abrir *R2 Object Storage* no painel, e a Cloudflare pede um cartão mesmo para o uso gratuito. Sem R2, o deploy segue e as fotos ficam numa tabela do D1 (`files`). O navegador comprime cada foto para ~200–400 KB, então cabem alguns milhares sem apertar os 500 MB, e o limite por foto passa a ser 1,9 MB. Se o R2 for ativado depois, as fotos novas vão para ele e as antigas continuam abrindo.
 
