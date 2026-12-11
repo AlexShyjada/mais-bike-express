@@ -8,12 +8,13 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
-  IMAGE_TYPES, MAX_UPLOAD_BYTES, minToLabel, normalizePhone, visibleQuestions,
+  IMAGE_TYPES, MAX_UPLOAD_BYTES, bikeLabel, minToLabel, normalizePhone, visibleQuestions,
   type Answer, type AnswerValue, type PublicDay, type PublicOrderResult, type PublicService, type Question,
 } from "../../shared/types";
 import { addDays, assertSlot, availability, bookStatements, dayStart, isDate, isSlotTaken, localParts, type SlotService } from "../agenda";
 import type { AppEnv } from "../env";
 import { HttpError, isEmail, isUrl, now, parseBody, sha256, uuid } from "../http";
+import { bikeSchema, eventStmt } from "./orders";
 import { MAGIC, isImageType } from "../images";
 
 export const publicApi = new Hono<AppEnv>();
@@ -107,6 +108,7 @@ const orderSchema = z.object({
     phone: z.string().trim().max(40),
     email: z.string().trim().max(160).optional().default(""),
   }),
+  bike: bikeSchema,
   service_version_id: z.string().min(1).max(64),
   answers: z.record(z.string(), z.unknown()).default({}),
   slot: z.object({ date: z.string(), start_min: z.number().int().min(0).max(24 * 60) }).nullable().optional(),
@@ -234,6 +236,18 @@ publicApi.post("/orders", async (c) => {
   const firstCol = await db.prepare("SELECT id FROM columns ORDER BY position LIMIT 1").first<string>("id");
   if (!firstCol) throw new HttpError(500, "Nenhuma etapa configurada no quadro.");
 
+  // Bike: reaproveita a do cliente se for a mesma (tipo + marca + modelo); senão cadastra
+  const bike = body.bike;
+  const found = existing
+    ? await db.prepare(
+        "SELECT id, kind, brand, model, rim, color FROM bikes WHERE customer_id = ? AND kind = ? AND lower(brand) = lower(?) AND lower(model) = lower(?) ORDER BY updated_at DESC LIMIT 1"
+      ).bind(customerId, bike.kind, bike.brand, bike.model).first<typeof bike & { id: string }>()
+    : null;
+  const sameBike = found?.id ?? null;
+  const bikeId = sameBike ?? uuid();
+  // Descrição com a grafia já cadastrada; aro e cor novos atualizam a bike
+  const label = bikeLabel(found ? { ...found, rim: bike.rim || found.rim, color: bike.color || found.color } : bike);
+
   const orderId = uuid();
   const itemId = uuid();
   const name = body.customer.name;
@@ -242,10 +256,16 @@ publicApi.post("/orders", async (c) => {
     existing
       ? db.prepare("UPDATE customers SET name = ?, email = COALESCE(?, email), updated_at = ? WHERE id = ?").bind(name, email, t, customerId)
       : db.prepare("INSERT INTO customers (id, name, phone, email, created_at, updated_at) VALUES (?,?,?,?,?,?)").bind(customerId, name, phone, email, t, t),
+    sameBike
+      ? db.prepare("UPDATE bikes SET rim = CASE WHEN ? != '' THEN ? ELSE rim END, color = CASE WHEN ? != '' THEN ? ELSE color END, updated_at = ? WHERE id = ?")
+          .bind(bike.rim, bike.rim, bike.color, bike.color, t, bikeId)
+      : db.prepare("INSERT INTO bikes (id, customer_id, kind, brand, model, rim, color, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+          .bind(bikeId, customerId, bike.kind, bike.brand, bike.model, bike.rim, bike.color, t, t),
     db.prepare(
-      `INSERT INTO orders (id, number, customer_id, customer_name, customer_phone, customer_email, column_id, position, title, ip_hash, created_at, updated_at)
-       SELECT ?, COALESCE(MAX(number), 1000) + 1, ?, ?, ?, ?, ?, (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?), ?, ?, ?, ? FROM orders`
-    ).bind(orderId, customerId, name, phone, email, firstCol, firstCol, `${row.name} · ${firstName}`, hash, t, t),
+      `INSERT INTO orders (id, number, customer_id, customer_name, customer_phone, customer_email, column_id, position, title, bike_id, bike_label, ip_hash, created_at, updated_at)
+       SELECT ?, COALESCE(MAX(number), 1000) + 1, ?, ?, ?, ?, ?, (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?), ?, ?, ?, ?, ?, ? FROM orders`
+    ).bind(orderId, customerId, name, phone, email, firstCol, firstCol, `${row.name} · ${firstName}`, bikeId, label, hash, t, t),
+    eventStmt(db, orderId, "created", {}, "cliente", t),
     db.prepare(
       `INSERT INTO order_items (id, order_id, service_id, service_version_id, service_name, position, answers, price_cents, created_at)
        VALUES (?,?,?,?,?,0,?,?,?)`

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary, StockItem, StockItemInput } from "../../shared/types";
+import type { BikeInput, OrderLineInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary, StockItem, StockItemInput } from "../../shared/types";
 import { ApiError, api } from "../lib/api";
 import { prepareImage } from "../lib/image";
 
@@ -222,6 +222,29 @@ export function useTeamAction() {
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["team"] });
       qc.invalidateQueries({ queryKey: ["agenda"] });
+    },
+  });
+}
+
+// ---------- Bike e orçamento do pedido
+
+export function useSaveOrderBike() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string; id: string | null; serial: string; notes: string } & BikeInput) =>
+      api(`/api/orders/${orderId}/bike`, { method: "PUT", body }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+export function useSaveOrderLines() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, lines }: { orderId: string; lines: OrderLineInput[] }) =>
+      api<{ total_cents: number | null }>(`/api/orders/${orderId}/lines`, { method: "PUT", body: { lines } }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: qk.stock });
     },
   });
 }

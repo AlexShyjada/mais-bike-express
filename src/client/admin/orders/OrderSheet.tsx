@@ -5,14 +5,15 @@ import {
   type AddressValue, type Answer, type AppointmentStatus, type OrderDetail,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
-import { centsToInput, fmtDateTime, fmtMoney, fmtSlot, fmtTime, parseMoney, waLink } from "../../lib/format";
+import { fmtDateTime, fmtMoney, fmtSlot, fmtTime, waLink } from "../../lib/format";
 import { Button } from "../../ui/Button";
 import { ErrorState, Skeleton } from "../../ui/Feedback";
-import { Field, Input, Select, Textarea, fieldProps } from "../../ui/Field";
+import { Field, Select, Textarea, fieldProps } from "../../ui/Field";
 import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
 import { useColumns, useOrder, useUpdateAppointment, useUpdateOrder } from "../queries";
+import { BikeBlock, BudgetBlock, HistoryBlock } from "./OrderExtras";
 import s from "./Orders.module.css";
 
 const STATUS_CHOICES: AppointmentStatus[] = ["requested", "confirmed", "in_progress", "done", "no_show", "canceled"];
@@ -37,7 +38,6 @@ function Detail({ o }: { o: OrderDetail }) {
   const update = useUpdateOrder();
   const toast = useToast();
   const [notes, setNotes] = useState(o.notes);
-  const [total, setTotal] = useState(o.total_cents == null ? "" : centsToInput(o.total_cents));
   useEffect(() => setNotes(o.notes), [o.notes]);
 
   const save = (body: Parameters<typeof update.mutate>[0], msg: string) =>
@@ -59,6 +59,8 @@ function Detail({ o }: { o: OrderDetail }) {
         </div>
         <p className={s.muted}>Pedido feito em {fmtDateTime(o.created_at)}</p>
       </section>
+
+      <BikeBlock o={o} />
 
       <section className={s.block} aria-labelledby="d-etapa">
         <h3 id="d-etapa" className={s.blockTitle}>Etapa</h3>
@@ -105,24 +107,18 @@ function Detail({ o }: { o: OrderDetail }) {
         </section>
       )}
 
+      <BudgetBlock o={o} />
+
       <section className={s.block} aria-labelledby="d-interno">
-        <h3 id="d-interno" className={s.blockTitle}>Uso interno</h3>
-        <Field label="Orçamento (R$)" help="Valor final combinado com o cliente.">
-          {(ids) => (
-            <Input {...fieldProps(ids)} inputMode="decimal" value={total} placeholder="0,00" onChange={(e) => setTotal(e.target.value)}
-              onBlur={() => {
-                const cents = total.trim() ? parseMoney(total) : null;
-                if (cents === undefined || (total.trim() && cents === null)) return toast("Valor inválido.", { type: "error" });
-                if (cents !== o.total_cents) save({ id: o.id, total_cents: cents }, "Orçamento salvo.");
-              }} />
-          )}
-        </Field>
+        <h3 id="d-interno" className={s.blockTitle}>Anotações</h3>
         <Field label="Anotações da equipe" help="O cliente não vê.">
           {(ids) => <Textarea {...fieldProps(ids)} rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />}
         </Field>
         <Button variant="outline" disabled={notes === o.notes} loading={update.isPending && update.variables?.notes !== undefined}
           onClick={() => save({ id: o.id, notes }, "Anotações salvas.")}>Salvar anotações</Button>
       </section>
+
+      <HistoryBlock o={o} />
     </div>
   );
 }

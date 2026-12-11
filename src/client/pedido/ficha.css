@@ -138,3 +138,13 @@ select.input { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg
   .title { font-size: 32px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .choice:active, .cta:active { transform: none; } }
+
+/* Passo "Sua bike" */
+.choices.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 520px) { .choices.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.pair { display: grid; gap: 20px 16px; }
+@media (min-width: 520px) { .pair { grid-template-columns: 1fr 1fr; } }
+.section {
+  margin: 28px 0 12px; padding-top: 20px; border-top: 2px dashed var(--ink);
+  font: 700 12px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase;
+}

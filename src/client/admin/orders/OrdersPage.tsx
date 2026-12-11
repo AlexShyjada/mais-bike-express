@@ -107,6 +107,7 @@ function OrderCard({ o, onOpen }: { o: OrderSummary; onOpen: () => void }) {
         </span>
         <span className={s.service}>{o.service_name || o.title}</span>
         <span className={s.customer}>{o.customer_name} · {formatPhone(o.customer_phone)}</span>
+        {o.bike_label && <span className={s.customer}>{o.bike_label}</span>}
         {(o.appointment || o.district || o.image_count > 0) && (
           <span className={s.meta}>
             {o.appointment && (

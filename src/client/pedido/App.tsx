@@ -5,8 +5,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  formatPhone, minToLabel, normalizePhone, visibleQuestions,
-  type AddressValue, type AnswerValue, type PublicDay, type PublicLimits, type PublicOrderResult, type PublicService,
+  BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, bikeLabel, formatPhone, minToLabel, normalizePhone, visibleQuestions,
+  type AddressValue, type BikeInput, type BikeKind, type AnswerValue, type PublicDay, type PublicLimits, type PublicOrderResult, type PublicService,
 } from "../../shared/types";
 import { SHOP } from "../../shared/shop";
 import { LOGO_BAR, LOGO_BIKEXPRESS, LOGO_MAIS, LOGO_VIEWBOX } from "../ui/logoPaths";
@@ -16,16 +16,18 @@ import { QuestionField, answerText, isEmpty } from "./Questions";
 type Step = "dados" | "servico" | "bike" | "horario" | "revisao" | "feito";
 type Customer = { name: string; phone: string; email: string };
 type Slot = { date: string; start_min: number };
-interface Draft { customer: Customer; serviceId: string | null; answers: Record<string, AnswerValue>; slot: Slot | null }
+interface Draft { customer: Customer; bike: BikeInput; serviceId: string | null; answers: Record<string, AnswerValue>; slot: Slot | null }
 
 const DRAFT_KEY = "maisbike:pedido";
-const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, serviceId: null, answers: {}, slot: null };
+const EMPTY_BIKE: BikeInput = { kind: "" as BikeKind, brand: "", model: "", rim: "", color: "" };
+const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, bike: EMPTY_BIKE, serviceId: null, answers: {}, slot: null };
 const WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const WEEKDAYS_LONG = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
 const loadDraft = (): Draft => {
   try {
-    return { ...EMPTY, ...JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "{}") };
+    const d = { ...EMPTY, ...JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "{}") };
+    return { ...d, bike: { ...EMPTY_BIKE, ...d.bike } };
   } catch {
     return EMPTY;
   }
@@ -99,7 +101,10 @@ export function App() {
   const back = () => (stepIndex > 0 ? history.back() : (location.href = "/"));
 
   const setCustomer = (patch: Partial<Customer>) => setDraft((d) => ({ ...d, customer: { ...d.customer, ...patch } }));
-  const setAnswer = (id: string, v: AnswerValue) => setDraft((d) => ({ ...d, answers: { ...d.answers, [id]: v } }));
+  // Corrigir um campo tira o erro dele na hora
+  const clearError = (key: string) => setErrors((e) => { if (!(key in e)) return e; const { [key]: _drop, ...rest } = e; return rest; });
+  const setBike = (patch: Partial<BikeInput>) => { setDraft((d) => ({ ...d, bike: { ...d.bike, ...patch } })); if (patch.kind) clearError("bike_kind"); };
+  const setAnswer = (id: string, v: AnswerValue) => { setDraft((d) => ({ ...d, answers: { ...d.answers, [id]: v } })); clearError(id); };
 
   const visible = useMemo(() => (service ? visibleQuestions(service.questions, draft.answers) : []), [service, draft.answers]);
 
@@ -119,6 +124,7 @@ export function App() {
     }
     if (s === "servico" && !service) e.service = "Escolha um serviço.";
     if (s === "bike") {
+      if (!draft.bike.kind) e.bike_kind = "Escolha o tipo de bike.";
       for (const q of visible) {
         const v = draft.answers[q.id];
         if (q.required && isEmpty(v)) e[q.id] = "Resposta obrigatória.";
@@ -148,6 +154,7 @@ export function App() {
         method: "POST",
         body: {
           customer: { name: draft.customer.name.trim(), phone: draft.customer.phone, email: draft.customer.email.trim() },
+          bike: { ...draft.bike, brand: draft.bike.brand.trim(), model: draft.bike.model.trim(), color: draft.bike.color.trim() },
           service_version_id: service.version_id,
           answers: Object.fromEntries(visible.map((q) => [q.id, draft.answers[q.id] ?? null])),
           slot: hasSchedule ? draft.slot : null,
@@ -169,7 +176,7 @@ export function App() {
   };
 
   const newOrder = () => {
-    setDraft({ ...EMPTY, customer: draft.customer });
+    setDraft({ ...EMPTY, customer: draft.customer, bike: draft.bike });
     setResult(null);
     history.replaceState({ step: "servico" }, "");
     setStepState("servico");
@@ -268,8 +275,9 @@ export function App() {
 
           {step === "bike" && service && (
             <>
-              <h1 className="title" ref={headingRef} tabIndex={-1}>{service.questions.length ? "Conta um pouco mais" : "Tudo certo por aqui"}</h1>
-              {!service.questions.length && <p className="lead">Este serviço não tem perguntas. Siga para o próximo passo.</p>}
+              <h1 className="title" ref={headingRef} tabIndex={-1}>Sua bike</h1>
+              <BikeFields bike={draft.bike} error={errors.bike_kind} onChange={setBike} />
+              {visible.length > 0 && <h2 className="section">Sobre o serviço</h2>}
               {visible.map((q) => (
                 <QuestionField key={q.id} q={q} value={draft.answers[q.id] ?? null} error={errors[q.id]} limits={limits}
                   onChange={(v) => setAnswer(q.id, v)} onUploading={(d) => setUploading((n) => n + d)} />
@@ -291,6 +299,7 @@ export function App() {
                 <ReviewRow label="WhatsApp" value={normalizePhone(draft.customer.phone) ? formatPhone(normalizePhone(draft.customer.phone)!) : draft.customer.phone} onEdit={() => goTo("dados")} />
                 {draft.customer.email && <ReviewRow label="E-mail" value={draft.customer.email} onEdit={() => goTo("dados")} />}
                 <ReviewRow label="Serviço" value={service.name} onEdit={() => goTo("servico")} />
+                <ReviewRow label="Bike" value={bikeLabel(draft.bike)} onEdit={() => goTo("bike")} />
                 {hasSchedule && draft.slot && (
                   <ReviewRow label={apptLabel(service)} value={`${WEEKDAYS_LONG[new Date(draft.slot.date + "T12:00:00Z").getUTCDay()]}, ${dateLabel(draft.slot.date).slice(4)} · ${minToLabel(draft.slot.start_min)}`} onEdit={() => goTo("horario")} />
                 )}
@@ -464,5 +473,48 @@ function Done({ result, customer, service, onNew }: { result: PublicOrderResult;
         <button type="button" className="cta secondary" onClick={onNew}>Fazer outro pedido</button>
       </div>
     </Page>
+  );
+}
+
+function BikeFields({ bike, error, onChange }: { bike: BikeInput; error?: string; onChange: (p: Partial<BikeInput>) => void }) {
+  return (
+    <>
+      <div className="field" data-field="bike_kind" role="group" aria-labelledby="bike-kind-label">
+        <div className="label" id="bike-kind-label">Tipo</div>
+        <div className="choices grid" role="radiogroup" aria-labelledby="bike-kind-label" aria-describedby={error ? "bike-kind-err" : undefined}>
+          {BIKE_KINDS.map((k) => (
+            <button type="button" key={k} role="radio" aria-checked={bike.kind === k} className="choice row" onClick={() => onChange({ kind: k })}>
+              <span className="dot" aria-hidden="true" />
+              <span>{BIKE_KIND_LABELS[k]}</span>
+            </button>
+          ))}
+        </div>
+        {error && <p className="error" id="bike-kind-err">{error}</p>}
+      </div>
+      <div className="pair">
+        <div className="field">
+          <label className="label" htmlFor="bike-brand">Marca <span className="opt">(opcional)</span></label>
+          <input id="bike-brand" className="input" value={bike.brand} maxLength={60} placeholder="Caloi, Oggi, Sense…" autoComplete="off" onChange={(e) => onChange({ brand: e.target.value })} />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="bike-model">Modelo <span className="opt">(opcional)</span></label>
+          <input id="bike-model" className="input" value={bike.model} maxLength={80} autoComplete="off" onChange={(e) => onChange({ model: e.target.value })} />
+        </div>
+      </div>
+      <div className="pair">
+        <div className="field">
+          <label className="label" htmlFor="bike-rim">Aro</label>
+          <p className="hint" id="bike-rim-help">Está escrito na lateral do pneu.</p>
+          <select id="bike-rim" className="input" aria-describedby="bike-rim-help" value={bike.rim} onChange={(e) => onChange({ rim: e.target.value })}>
+            <option value="">Não sei</option>
+            {BIKE_RIMS.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="bike-color">Cor <span className="opt">(opcional)</span></label>
+          <input id="bike-color" className="input" value={bike.color} maxLength={40} autoComplete="off" onChange={(e) => onChange({ color: e.target.value })} />
+        </div>
+      </div>
+    </>
   );
 }

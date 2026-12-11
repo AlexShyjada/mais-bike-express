@@ -279,6 +279,7 @@ export interface PublicDay {
 
 export interface PublicOrderInput {
   customer: { name: string; phone: string; email?: string };
+  bike: BikeInput;
   service_version_id: string;
   answers: Record<string, AnswerValue>;
   slot?: { date: string; start_min: number } | null;
@@ -366,6 +367,7 @@ export interface OrderSummary {
   service_name: string;
   image_count: number;
   district: string | null;
+  bike_label: string;
   appointment: AppointmentInfo | null;
 }
 
@@ -385,6 +387,11 @@ export interface OrderDetail {
   appointments: (AppointmentInfo & { order_item_id: string; ends_at: number; user_id: string; calendar_id: string })[];
   files: UploadFile[];
   staff: { id: string; name: string; calendar_id: string }[];
+  bike: Bike | null;
+  /** Outras bikes do mesmo cliente (para trocar a bike do pedido). */
+  customer_bikes: Bike[];
+  lines: OrderLine[];
+  events: OrderEvent[];
 }
 
 // ---------- Serviços (painel)
@@ -473,3 +480,32 @@ export interface AgendaView {
   staff: { id: string; name: string; role: StaffRole }[];
   appointments: AgendaAppointment[];
 }
+
+// ---------- Bikes
+export const BIKE_KINDS = ["urbana", "mtb", "speed", "eletrica", "infantil", "outra"] as const;
+export type BikeKind = (typeof BIKE_KINDS)[number];
+export const BIKE_KIND_LABELS: Record<BikeKind, string> = {
+  urbana: "Urbana", mtb: "MTB", speed: "Speed", eletrica: "Elétrica", infantil: "Infantil", outra: "Outra",
+};
+export const BIKE_RIMS = ["12", "16", "20", "24", "26", "27,5", "29", "700c"] as const;
+export interface BikeInput { kind: BikeKind; brand: string; model: string; rim: string; color: string }
+export interface Bike extends BikeInput { id: string; serial: string; notes: string; order_count?: number }
+/** "MTB Caloi Explorer · aro 29 · preta" */
+export function bikeLabel(b: Partial<BikeInput> | null | undefined) {
+  if (!b) return "";
+  const name = [b.kind ? BIKE_KIND_LABELS[b.kind as BikeKind] : "", b.brand, b.model].map((x) => (x ?? "").trim()).filter(Boolean).join(" ");
+  return [name, b.rim ? `aro ${b.rim}` : "", (b.color ?? "").trim().toLowerCase()].filter(Boolean).join(" · ");
+}
+
+// ---------- Orçamento em itens
+export type OrderLineKind = "part" | "labor" | "other";
+export const ORDER_LINE_KIND_LABELS: Record<OrderLineKind, string> = { part: "Peça", labor: "Mão de obra", other: "Outro" };
+export interface OrderLineInput {
+  kind: OrderLineKind; stock_item_id: string | null; description: string; quantity: number; unit_cents: number;
+}
+export interface OrderLine extends OrderLineInput { id: string }
+export const linesTotal = (lines: Pick<OrderLineInput, "quantity" | "unit_cents">[]) => lines.reduce((s, l) => s + l.quantity * l.unit_cents, 0);
+
+// ---------- Histórico do pedido
+export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes";
+export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
