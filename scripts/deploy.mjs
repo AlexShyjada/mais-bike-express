@@ -128,6 +128,23 @@ step("Migrações do D1");
 console.log(wrangler(["d1", "migrations", "apply", DB_NAME, "--remote", "--config", CONFIG], { input: "y\n" }));
 step("Build");
 execFileSync("npm", ["run", "build"], { stdio: "inherit" });
+// Conta nova não tem subdomínio workers.dev, e o wrangler não cria um fora do modo interativo
+step("Subdomínio workers.dev");
+const auth = { Authorization: `Bearer ${token}`, "content-type": "application/json" };
+const sub = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/subdomain`, { headers: auth })
+  .then((r) => r.json()).catch(() => ({}));
+if (sub.success && sub.result?.subdomain) console.log(`  ${sub.result.subdomain}.workers.dev`);
+else {
+  let ok = false;
+  for (const name of [process.env.WORKERS_SUBDOMAIN, "maisbikexpress", `maisbikexpress-${randomBytes(2).toString("hex")}`].filter(Boolean)) {
+    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/subdomain`, {
+      method: "PUT", headers: auth, body: JSON.stringify({ subdomain: name }),
+    }).then((r) => r.json()).catch(() => ({}));
+    if (r.success) { console.log(`  Criado: ${name}.workers.dev`); ok = true; break; }
+    console.log(`  ${name} não deu: ${r.errors?.map((e) => e.message).join("; ") || "erro"}`);
+  }
+  if (!ok) fail("Não consegui criar o subdomínio workers.dev. No painel, abra Workers e Pages uma vez para a Cloudflare criar um, e rode o deploy de novo.");
+}
 step("Deploy do Worker");
 console.log(wrangler(["deploy"]));
 
