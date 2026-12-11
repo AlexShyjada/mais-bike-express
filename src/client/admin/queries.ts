@@ -25,7 +25,7 @@ export const useColumns = () => useQuery({ queryKey: qk.columns, queryFn: () => 
 export function useSaveColumn() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id?: string; name: string; color: ColumnColor }) =>
+    mutationFn: ({ id, ...body }: { id?: string; name: string; color: ColumnColor; service_id?: string | null }) =>
       api(id ? `/api/columns/${id}` : "/api/columns", { method: id ? "PUT" : "POST", body }),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.columns }),
   });
@@ -39,8 +39,9 @@ export function useReorderColumns() {
       await qc.cancelQueries({ queryKey: qk.columns });
       const previous = qc.getQueryData<Column[]>(qk.columns);
       if (previous) {
-        const byId = new Map(previous.map((c) => [c.id, c]));
-        qc.setQueryData(qk.columns, order.map((id, i) => ({ ...byId.get(id)!, position: i })));
+        // Reordena só as etapas deste quadro; as dos outros ficam como estão
+        const pos = new Map(order.map((id, i) => [id, i]));
+        qc.setQueryData(qk.columns, previous.map((c) => (pos.has(c.id) ? { ...c, position: pos.get(c.id)! } : c)).sort((a, b) => a.position - b.position));
       }
       return { previous };
     },
@@ -136,11 +137,23 @@ export const useOrders = (q = "") =>
 export const useOrder = (id: string | null) =>
   useQuery({ queryKey: [...qk.orders, id], queryFn: () => api<OrderDetail>(`/api/orders/${id}`), enabled: !!id });
 
+type OrderPatch = { id: string; column_id?: string; position?: number; notes?: string; total_cents?: number | null };
+
 export function useUpdateOrder() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; column_id?: string; notes?: string; total_cents?: number | null }) =>
-      api(`/api/orders/${id}`, { method: "PATCH", body }),
+    mutationFn: ({ id, ...body }: OrderPatch) => api(`/api/orders/${id}`, { method: "PATCH", body }),
+    // Arrastar no quadro: o cartão já fica no lugar novo enquanto o servidor confirma
+    onMutate: async ({ id, column_id, position }) => {
+      if (column_id === undefined && position === undefined) return;
+      await qc.cancelQueries({ queryKey: [...qk.orders, "list"] });
+      const previous = qc.getQueriesData<OrderSummary[]>({ queryKey: [...qk.orders, "list"] });
+      qc.setQueriesData<OrderSummary[]>({ queryKey: [...qk.orders, "list"] }, (l) =>
+        l?.map((o) => (o.id === id ? { ...o, ...(column_id !== undefined && { column_id }), ...(position !== undefined && { position }) } : o))
+          .sort((a, b) => a.position - b.position || b.created_at - a.created_at));
+      return { previous };
+    },
+    onError: (_e, _v, ctx) => ctx?.previous?.forEach(([key, data]) => qc.setQueryData(key, data)),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: qk.orders });
       qc.invalidateQueries({ queryKey: qk.columns });

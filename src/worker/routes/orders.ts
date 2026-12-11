@@ -43,7 +43,7 @@ orders.get("/", async (c) => {
     : `WHERE NOT (o.column_id IN (SELECT id FROM columns WHERE role IN ('done', 'canceled')) AND o.updated_at < ?1)`;
   const binds: unknown[] = search ? [like, digits || "-"] : [Date.now() - FINISHED_VISIBLE_DAYS * 86_400_000];
   const { results } = await c.env.DB.prepare(
-    `SELECT o.id, o.number, o.column_id, o.position, o.title, o.customer_name, o.customer_phone, o.total_cents, o.created_at, o.updated_at, o.bike_label,
+    `SELECT o.id, o.number, o.service_id, o.column_id, o.position, o.title, o.customer_name, o.customer_phone, o.total_cents, o.created_at, o.updated_at, o.bike_label,
        i.service_name, i.answers,
        a.id AS appt_id, a.kind AS appt_kind, a.starts_at AS appt_starts_at, a.status AS appt_status, u.name AS appt_user_name,
        (SELECT COUNT(*) FROM uploads f WHERE f.order_id = o.id) AS image_count
@@ -59,7 +59,7 @@ orders.get("/", async (c) => {
     const answers = JSON.parse((r.answers as string) || "[]") as Answer[];
     const addr = answers.find((a) => a.type === "address" && a.value && typeof a.value === "object");
     return {
-      id: r.id as string, number: r.number as number, column_id: r.column_id as string, position: r.position as number,
+      id: r.id as string, number: r.number as number, service_id: (r.service_id as string) ?? null, column_id: r.column_id as string, position: r.position as number,
       title: r.title as string, customer_name: r.customer_name as string, customer_phone: r.customer_phone as string,
       total_cents: r.total_cents as number | null, created_at: r.created_at as number, updated_at: r.updated_at as number,
       service_name: (r.service_name as string) ?? "", image_count: r.image_count as number,
@@ -102,7 +102,7 @@ orders.get("/:id", async (c) => {
   const customerBikes = bikes.results as Bike[];
   type I = Record<string, unknown>;
   const detail: OrderDetail = {
-    id: o.id as string, number: o.number as number, column_id: o.column_id as string, title: o.title as string,
+    id: o.id as string, number: o.number as number, service_id: (o.service_id as string) ?? null, column_id: o.column_id as string, title: o.title as string,
     customer_name: o.customer_name as string, customer_phone: o.customer_phone as string, customer_email: (o.customer_email as string) ?? null,
     notes: o.notes as string, total_cents: o.total_cents as number | null, created_at: o.created_at as number, updated_at: o.updated_at as number,
     items: (items.results as I[]).map((i) => ({
@@ -126,6 +126,8 @@ orders.get("/:id", async (c) => {
 
 const patchSchema = z.object({
   column_id: z.string().min(1).optional(),
+  /** Posição dentro da etapa (o quadro manda a média entre os vizinhos). Sem ela, entra no topo. */
+  position: z.number().finite().optional(),
   notes: z.string().max(5000).optional(),
   total_cents: z.number().int().min(0).max(100_000_000).nullable().optional(),
 });
@@ -135,9 +137,9 @@ orders.patch("/:id", async (c) => {
   const db = c.env.DB;
   const id = c.req.param("id");
   const o = await db.prepare(
-    `SELECT o.column_id, o.notes, o.total_cents, c.name AS column_name, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id) AS line_count
+    `SELECT o.column_id, o.service_id, o.position, o.notes, o.total_cents, c.name AS column_name, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id) AS line_count
      FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.id = ?`
-  ).bind(id).first<{ column_id: string; notes: string; total_cents: number | null; column_name: string; line_count: number }>();
+  ).bind(id).first<{ column_id: string; service_id: string | null; position: number; notes: string; total_cents: number | null; column_name: string; line_count: number }>();
   if (!o) throw new HttpError(404, "Pedido não encontrado.");
   const t = now();
   const sets: string[] = [];
@@ -145,13 +147,22 @@ orders.patch("/:id", async (c) => {
   const events: D1PreparedStatement[] = [];
   let newRole: string | null = null;
   if (body.column_id !== undefined && body.column_id !== o.column_id) {
-    const col = await db.prepare("SELECT id, name, role FROM columns WHERE id = ?").bind(body.column_id).first<{ name: string; role: string | null }>();
-    if (!col) throw new HttpError(404, "Etapa não encontrada.");
+    // Só dentro do quadro do próprio serviço
+    const col = await db.prepare("SELECT id, name, role FROM columns WHERE id = ? AND service_id IS ?").bind(body.column_id, o.service_id).first<{ name: string; role: string | null }>();
+    if (!col) throw new HttpError(404, "Etapa não encontrada no quadro deste serviço.");
     newRole = col.role;
-    // Entra no topo da etapa de destino
-    sets.push("column_id = ?", "position = (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?)");
-    vals.push(body.column_id, body.column_id);
+    sets.push("column_id = ?");
+    vals.push(body.column_id);
+    if (body.position === undefined) {
+      // Entra no topo da etapa de destino
+      sets.push("position = (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?)");
+      vals.push(body.column_id);
+    }
     events.push(eventStmt(db, id, "stage", { from: o.column_name, to: col.name }, "painel", t));
+  }
+  if (body.position !== undefined && body.position !== o.position) {
+    sets.push("position = ?");
+    vals.push(body.position);
   }
   if (body.notes !== undefined && body.notes !== o.notes) {
     sets.push("notes = ?"); vals.push(body.notes);

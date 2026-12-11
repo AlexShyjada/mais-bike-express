@@ -15,6 +15,7 @@ import { addDays, assertSlot, availability, bookStatements, dayStart, isDate, is
 import type { AppEnv } from "../env";
 import { HttpError, isEmail, isUrl, now, parseBody, sha256, uuid } from "../http";
 import { bikeSchema, eventStmt } from "./orders";
+import { ensureBoardsStmt } from "./columns";
 import { MAGIC, isImageType } from "../images";
 import { StorageFullError, putFile, storageLimit } from "../storage";
 import { notifyNewOrder } from "../email/notify";
@@ -239,7 +240,9 @@ publicApi.post("/orders", async (c) => {
   // Cliente (um por WhatsApp; atualiza nome e e-mail)
   const existing = await db.prepare("SELECT id FROM customers WHERE phone = ?").bind(phone).first<string>("id");
   const customerId = existing ?? uuid();
-  const firstCol = await db.prepare("SELECT id FROM columns ORDER BY position LIMIT 1").first<string>("id");
+  // Entra na primeira etapa do quadro do serviço (criado a partir do modelo, se ainda não existir)
+  await ensureBoardsStmt(db, row.service_id).run();
+  const firstCol = await db.prepare("SELECT id FROM columns WHERE service_id = ? ORDER BY position LIMIT 1").bind(row.service_id).first<string>("id");
   if (!firstCol) throw new HttpError(500, "Nenhuma etapa configurada no quadro.");
 
   // Bike: reaproveita a do cliente se for a mesma (tipo + marca + modelo); senão cadastra
@@ -268,9 +271,9 @@ publicApi.post("/orders", async (c) => {
       : db.prepare("INSERT INTO bikes (id, customer_id, kind, brand, model, rim, color, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
           .bind(bikeId, customerId, bike.kind, bike.brand, bike.model, bike.rim, bike.color, t, t),
     db.prepare(
-      `INSERT INTO orders (id, number, customer_id, customer_name, customer_phone, customer_email, column_id, position, title, bike_id, bike_label, ip_hash, created_at, updated_at)
-       SELECT ?, COALESCE(MAX(number), 1000) + 1, ?, ?, ?, ?, ?, (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?), ?, ?, ?, ?, ?, ? FROM orders`
-    ).bind(orderId, customerId, name, phone, email, firstCol, firstCol, `${row.name} · ${firstName}`, bikeId, label, hash, t, t),
+      `INSERT INTO orders (id, number, customer_id, customer_name, customer_phone, customer_email, service_id, column_id, position, title, bike_id, bike_label, ip_hash, created_at, updated_at)
+       SELECT ?, COALESCE(MAX(number), 1000) + 1, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?), ?, ?, ?, ?, ?, ? FROM orders`
+    ).bind(orderId, customerId, name, phone, email, row.service_id, firstCol, firstCol, `${row.name} · ${firstName}`, bikeId, label, hash, t, t),
     eventStmt(db, orderId, "created", {}, "cliente", t),
     db.prepare(
       `INSERT INTO order_items (id, order_id, service_id, service_version_id, service_name, position, answers, price_cents, created_at)

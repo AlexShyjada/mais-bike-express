@@ -1,22 +1,31 @@
 import { type FormEvent, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { type Column, COLUMN_COLOR_LABELS, COLUMN_COLORS, type ColumnColor } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { plural } from "../../lib/format";
 import { Button, Fab, IconButton } from "../../ui/Button";
-import { choicesClass, Choice, Field, Input } from "../../ui/Field";
+import { choicesClass, Choice, Field, Input, Select } from "../../ui/Field";
 import { colorVar, Dot } from "../../ui/Chip";
 import { useConfirm } from "../../ui/Confirm";
 import { ErrorState, Skeleton } from "../../ui/Feedback";
+import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
 import { PageHeader } from "../Shell";
-import { useColumns, useDeleteColumn, useReorderColumns, useSaveColumn } from "../queries";
+import { useColumns, useDeleteColumn, useReorderColumns, useSaveColumn, useServices } from "../queries";
 import s from "./Columns.module.css";
 
 type Editing = { column: Column | null } | null;
 
+/** Etapas de UM quadro: o do serviço em ?servico=<id>, ou o modelo (sem parâmetro) copiado para serviços novos. */
 export function ColumnsPage() {
-  const columns = useColumns();
+  const all = useColumns();
+  const services = useServices();
+  const [params, setParams] = useSearchParams();
+  const serviceId = params.get("servico") || null;
+  const service = services.data?.find((v) => v.id === serviceId);
+  const list = all.data?.filter((c) => c.service_id === serviceId);
+  const columns = { data: list };
   const reorder = useReorderColumns();
   const del = useDeleteColumn();
   const toast = useToast();
@@ -47,14 +56,30 @@ export function ColumnsPage() {
 
   return (
     <div className={s.wrap}>
-      <PageHeader title="Etapas do quadro" text="Novos pedidos entram sempre na primeira etapa." action={<Button icon="plus" onClick={add}>Nova etapa</Button>} />
-      {columns.isPending ? (
+      <PageHeader
+        title={service ? `Etapas · ${service.name}` : "Etapas do quadro"}
+        text={serviceId
+          ? "Cada serviço tem o seu quadro. Novos pedidos deste serviço entram sempre na primeira etapa."
+          : "Modelo: as etapas que um serviço novo recebe ao ser criado. Mudar aqui não altera os quadros que já existem."}
+        action={<Button icon="plus" onClick={add}>Nova etapa</Button>} />
+      <div className={s.picker}>
+        <Field label="Quadro">
+          {(f) => (
+            <Select id={f.id} value={serviceId ?? ""} onChange={(e) => setParams(e.target.value ? { servico: e.target.value } : {}, { replace: true })}>
+              {(services.data ?? []).filter((v) => !v.archived || v.id === serviceId).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              <option value="">Modelo para serviços novos</option>
+            </Select>
+          )}
+        </Field>
+        {serviceId && <Link to={`/?servico=${service?.slug ?? ""}`} className={s.back}>Ver o quadro <Icon name="right" size={16} /></Link>}
+      </div>
+      {all.isError ? (
+        <ErrorState error={all.error} onRetry={() => all.refetch()} />
+      ) : !list ? (
         <Skeleton style={{ height: 320 }} />
-      ) : columns.isError ? (
-        <ErrorState error={columns.error} onRetry={() => columns.refetch()} />
       ) : (
         <ol className={s.list}>
-          {columns.data.map((c, i) => (
+          {list.map((c, i) => (
             <li key={c.id} className={s.item} data-col-id={c.id}>
               <Dot color={c.color} />
               <div className={s.grow}>
@@ -63,7 +88,7 @@ export function ColumnsPage() {
               </div>
               <div className={s.actions}>
                 <IconButton icon="up" data-act="up" label={`Mover ${c.name} para cima`} disabled={i === 0} onClick={() => moveColumn(i, -1)} />
-                <IconButton icon="down" data-act="down" label={`Mover ${c.name} para baixo`} disabled={i === columns.data.length - 1} onClick={() => moveColumn(i, 1)} />
+                <IconButton icon="down" data-act="down" label={`Mover ${c.name} para baixo`} disabled={i === list.length - 1} onClick={() => moveColumn(i, 1)} />
                 <IconButton icon="edit" data-act="edit" label={`Editar ${c.name}`} onClick={() => setEditing({ column: c })} />
                 <IconButton icon="trash" label={`Excluir ${c.name}`} onClick={() => remove(c)} />
               </div>
@@ -72,13 +97,13 @@ export function ColumnsPage() {
         </ol>
       )}
       <Fab icon="plus" onClick={add}>Nova etapa</Fab>
-      {editing && <ColumnSheet column={editing.column} onClose={() => setEditing(null)} />}
+      {editing && <ColumnSheet column={editing.column} serviceId={serviceId} onClose={() => setEditing(null)} />}
       {deleting && columns.data && <MoveAndDeleteSheet column={deleting} columns={columns.data} onClose={() => setDeleting(null)} />}
     </div>
   );
 }
 
-function ColumnSheet({ column, onClose }: { column: Column | null; onClose: () => void }) {
+function ColumnSheet({ column, serviceId, onClose }: { column: Column | null; serviceId: string | null; onClose: () => void }) {
   const [name, setName] = useState(column?.name ?? "");
   const [color, setColor] = useState<ColumnColor>(column?.color ?? "gray");
   const [error, setError] = useState("");
@@ -90,7 +115,7 @@ function ColumnSheet({ column, onClose }: { column: Column | null; onClose: () =
     e.preventDefault();
     const dialog = e.currentTarget.closest("dialog");
     if (!name.trim()) return setError("Dê um nome para a etapa.");
-    save.mutate({ id: column?.id, name: name.trim(), color }, {
+    save.mutate({ id: column?.id, name: name.trim(), color, ...(!column && { service_id: serviceId }) }, {
       onSuccess: () => { dialog?.close(); toast(column ? "Etapa atualizada" : "Etapa criada"); },
       onError: (ex) => setError(errorMessage(ex)),
     });

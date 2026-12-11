@@ -17,6 +17,7 @@ import type { Question, ServiceAdmin, ServiceSummary, ServiceVersion } from "../
 import type { AppEnv } from "../env";
 import { HttpError, now, parseBody, slugify, uuid } from "../http";
 import { questionSchema } from "../schemas";
+import { ensureBoardsStmt } from "./columns";
 
 export const services = new Hono<AppEnv>();
 export const calendars = new Hono<AppEnv>();
@@ -60,6 +61,7 @@ services.post("/", async (c) => {
   await db.batch([
     db.prepare("INSERT INTO services (id, slug, position, created_at, updated_at) VALUES (?,?,?,?,?)").bind(id, slug, (max ?? -1) + 1, t, t),
     db.prepare("INSERT INTO service_versions (id, service_id, version, name, created_at) VALUES (?,?,1,?,?)").bind(uuid(), id, name, t),
+    ensureBoardsStmt(db, id), // quadro próprio, copiado do modelo
   ]);
   return c.json({ id }, 201);
 });
