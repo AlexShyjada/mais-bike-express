@@ -7,8 +7,8 @@
 
 .top { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--border); padding-top: var(--safe-top); }
 .top-in { display: flex; align-items: center; justify-content: space-between; min-height: var(--header-h); gap: var(--s-4); }
-.brand { display: inline-flex; align-items: center; gap: var(--s-2); font-weight: 700; font-size: 1.25rem; letter-spacing: -0.03em; color: var(--brand-strong); text-decoration: none; }
-:root[data-theme="dark"] .brand { color: var(--m3-primary); }
+.brand { display: inline-flex; align-items: center; color: var(--text); text-decoration: none; min-height: 44px; }
+.brand-logo { display: block; height: 36px; width: auto; }
 .top nav { display: flex; align-items: center; gap: var(--s-4); }
 .top nav a:not(.btn) { display: none; text-decoration: none; color: var(--text-secondary); font-weight: 500; }
 .top nav a:not(.btn):hover { color: var(--text); }
@@ -17,10 +17,10 @@
 /* Botões: mínimo de 48px de alvo de toque (M3) / 44pt (HIG) */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 var(--s-5);
-  border-radius: var(--r-pill); background: var(--m3-primary); color: var(--m3-on-primary);
-  font-weight: 600; text-decoration: none; transition: filter var(--dur) var(--ease);
+  border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent);
+  font-weight: 700; text-decoration: none; transition: filter var(--dur) var(--ease);
 }
-.btn:hover { filter: brightness(1.08); }
+.btn:hover { background: var(--accent-hover); }
 .btn-sm { min-height: 40px; padding: 0 var(--s-4); font-size: var(--fs-sm); }
 .btn-ghost { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
 
@@ -54,3 +54,11 @@
 .steps span { color: var(--text-secondary); }
 
 .foot { padding: var(--s-6) 0 calc(var(--s-6) + var(--safe-bottom)); color: var(--text-secondary); font-size: var(--fs-sm); border-top: 1px solid var(--border); }
+
+/* Card inteiro clicável (o link fica no título; o ::after cobre o card) */
+.card { position: relative; }
+.card-link { color: inherit; text-decoration: none; }
+.card-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.card:has(.card-link:hover) { border-color: var(--text); }
+.card-link:focus-visible { outline: none; }
+.card:has(.card-link:focus-visible) { outline: 3px solid var(--text); outline-offset: 2px; }

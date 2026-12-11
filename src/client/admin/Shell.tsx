@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { StorageBanner } from "./StorageBanner";
 import { Link, NavLink, Outlet, useLocation, useMatches } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -13,6 +14,8 @@ import s from "./Shell.module.css";
 
 const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: "/", label: "Pedidos", icon: "board" },
+  { to: "/agenda", label: "Agenda", icon: "calendar" },
+  { to: "/servicos", label: "Serviços", icon: "form" },
   { to: "/estoque", label: "Estoque", icon: "box" },
   { to: "/columns", label: "Etapas", icon: "columns" },
 ];
@@ -40,7 +43,7 @@ export function Shell() {
     mainRef.current?.focus({ preventScroll: true });
   }, [location.pathname, handle.title]);
 
-  const flush = location.pathname === "/";
+  const flush = false; // nenhuma tela usa a área sem margens hoje
 
   return (
     <div className={s.app}>
@@ -68,6 +71,7 @@ export function Shell() {
       </header>
 
       <main ref={mainRef} className={[s.main, flush && s.mainFlush].filter(Boolean).join(" ")} tabIndex={-1} style={{ outline: "none" }}>
+        <StorageBanner />
         <Outlet />
       </main>
 

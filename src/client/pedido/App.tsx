@@ -1,0 +1,520 @@
+/**
+ * Formulário de pedido público (/pedido), na linha "Ficha de oficina".
+ * Etapas: Seus dados → Serviço → Sobre a bike (perguntas do serviço) → Horário (só se o serviço tiver agenda)
+ * → Revisão → Confirmação. Cada etapa vira uma entrada no histórico, então o voltar do celular funciona.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, bikeLabel, formatPhone, minToLabel, normalizePhone, visibleQuestions,
+  type AddressValue, type BikeInput, type BikeKind, type AnswerValue, type PublicDay, type PublicLimits, type PublicOrderResult, type PublicService,
+} from "../../shared/types";
+import { SHOP } from "../../shared/shop";
+import { LOGO_BAR, LOGO_BIKEXPRESS, LOGO_MAIS, LOGO_VIEWBOX } from "../ui/logoPaths";
+import { ApiError, api, errorMessage } from "../lib/api";
+import { QuestionField, answerText, isEmpty } from "./Questions";
+
+type Step = "dados" | "servico" | "bike" | "horario" | "revisao" | "feito";
+type Customer = { name: string; phone: string; email: string };
+type Slot = { date: string; start_min: number };
+interface Draft { customer: Customer; bike: BikeInput; serviceId: string | null; answers: Record<string, AnswerValue>; slot: Slot | null }
+
+const DRAFT_KEY = "maisbike:pedido";
+const EMPTY_BIKE: BikeInput = { kind: "" as BikeKind, brand: "", model: "", rim: "", color: "" };
+const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, bike: EMPTY_BIKE, serviceId: null, answers: {}, slot: null };
+const WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const WEEKDAYS_LONG = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+
+const loadDraft = (): Draft => {
+  try {
+    const d = { ...EMPTY, ...JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "{}") };
+    return { ...d, bike: { ...EMPTY_BIKE, ...d.bike } };
+  } catch {
+    return EMPTY;
+  }
+};
+export const dateLabel = (date: string) => {
+  const d = new Date(date + "T12:00:00Z");
+  return `${WEEKDAYS[d.getUTCDay()]} ${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+const apptLabel = (s: PublicService | null) => (s?.appointment_kind === "pickup" ? "Coleta" : "Horário");
+const money = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+
+export function App() {
+  const [services, setServices] = useState<PublicService[] | null>(null);
+  const [limits, setLimits] = useState<PublicLimits | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft>(loadDraft);
+  const [step, setStepState] = useState<Step>(() => (history.state?.step as Step) || "dados");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [result, setResult] = useState<PublicOrderResult | null>(null);
+  const [uploading, setUploading] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  const service = services?.find((s) => s.id === draft.serviceId) ?? null;
+  const hasSchedule = service?.scheduling_mode === "slot";
+  const steps: Step[] = ["dados", "servico", "bike", ...(hasSchedule || !service ? (["horario"] as Step[]) : []), "revisao"];
+  const stepIndex = steps.indexOf(step);
+
+  useEffect(() => {
+    api<{ services: PublicService[]; limits: PublicLimits }>("/api/public/services")
+      .then((d) => {
+        setServices(d.services);
+        setLimits(d.limits);
+        // ?servico=coleta-de-bike (links do site) já escolhe o serviço
+        const slug = new URLSearchParams(location.search).get("servico");
+        const pre = slug && d.services.find((s) => s.slug === slug);
+        if (pre) setDraft((x) => (x.serviceId ? x : { ...x, serviceId: pre.id }));
+        // Serviço removido/alterado desde o rascunho: volta a pedir a escolha
+        setDraft((x) => (x.serviceId && !d.services.some((s) => s.id === x.serviceId) ? { ...x, serviceId: null, answers: {}, slot: null } : x));
+      })
+      .catch((e) => setLoadError(errorMessage(e)));
+  }, []);
+
+  useEffect(() => {
+    if (step !== "feito") sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  }, [draft, step]);
+
+  useEffect(() => {
+    if (!history.state?.step) history.replaceState({ step }, "");
+    const onPop = (e: PopStateEvent) => {
+      setStepState((e.state?.step as Step) || "dados");
+      setErrors({});
+    };
+    addEventListener("popstate", onPop);
+    return () => removeEventListener("popstate", onPop);
+  }, []);
+
+  // Ao trocar de etapa: topo da página e foco no título (leitor de tela anuncia a etapa)
+  useEffect(() => {
+    scrollTo({ top: 0 });
+    headingRef.current?.focus({ preventScroll: true });
+  }, [step]);
+
+  const goTo = (next: Step) => {
+    setErrors({});
+    setSendError(null);
+    history.pushState({ step: next }, "");
+    setStepState(next);
+  };
+  const back = () => (stepIndex > 0 ? history.back() : (location.href = "/"));
+
+  const setCustomer = (patch: Partial<Customer>) => setDraft((d) => ({ ...d, customer: { ...d.customer, ...patch } }));
+  // Corrigir um campo tira o erro dele na hora
+  const clearError = (key: string) => setErrors((e) => { if (!(key in e)) return e; const { [key]: _drop, ...rest } = e; return rest; });
+  const setBike = (patch: Partial<BikeInput>) => { setDraft((d) => ({ ...d, bike: { ...d.bike, ...patch } })); if (patch.kind) clearError("bike_kind"); };
+  const setAnswer = (id: string, v: AnswerValue) => { setDraft((d) => ({ ...d, answers: { ...d.answers, [id]: v } })); clearError(id); };
+
+  const visible = useMemo(() => (service ? visibleQuestions(service.questions, draft.answers) : []), [service, draft.answers]);
+
+  const focusFirstError = (errs: Record<string, string>) => {
+    setErrors(errs);
+    const first = Object.keys(errs)[0];
+    if (first) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-field="${first}"] input, [data-field="${first}"] textarea, [data-field="${first}"] select, [data-field="${first}"] button`)?.focus());
+    return !first;
+  };
+
+  const validate = (s: Step): boolean => {
+    const e: Record<string, string> = {};
+    if (s === "dados") {
+      if (draft.customer.name.trim().length < 2) e.name = "Informe seu nome.";
+      if (!normalizePhone(draft.customer.phone)) e.phone = "Informe o WhatsApp com DDD, ex.: (71) 9 8812-4410.";
+      if (draft.customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(draft.customer.email.trim())) e.email = "E-mail inválido.";
+    }
+    if (s === "servico" && !service) e.service = "Escolha um serviço.";
+    if (s === "bike") {
+      if (!draft.bike.kind) e.bike_kind = "Escolha o tipo de bike.";
+      for (const q of visible) {
+        const v = draft.answers[q.id];
+        if (q.required && isEmpty(v)) e[q.id] = "Resposta obrigatória.";
+        else if (q.type === "address" && !isEmpty(v)) {
+          const a = v as AddressValue;
+          if (!a.street?.trim()) e[q.id] = "Informe rua, número e complemento.";
+          else if (!a.district?.trim()) e[q.id] = "Informe o bairro.";
+        }
+      }
+      if (uploading) e._uploading = "Espere as fotos terminarem de enviar.";
+    }
+    if (s === "horario" && !draft.slot) e.slot = "Escolha um horário.";
+    return focusFirstError(e);
+  };
+
+  const next = () => {
+    if (!validate(step)) return;
+    goTo(steps[stepIndex + 1]);
+  };
+
+  const submit = async () => {
+    if (!service) return goTo("servico");
+    setSending(true);
+    setSendError(null);
+    try {
+      const r = await api<PublicOrderResult>("/api/public/orders", {
+        method: "POST",
+        body: {
+          customer: { name: draft.customer.name.trim(), phone: draft.customer.phone, email: draft.customer.email.trim() },
+          bike: { ...draft.bike, brand: draft.bike.brand.trim(), model: draft.bike.model.trim(), color: draft.bike.color.trim() },
+          service_version_id: service.version_id,
+          answers: Object.fromEntries(visible.map((q) => [q.id, draft.answers[q.id] ?? null])),
+          slot: hasSchedule ? draft.slot : null,
+          website: (document.getElementById("website") as HTMLInputElement | null)?.value || "",
+        },
+      });
+      setResult(r);
+      sessionStorage.removeItem(DRAFT_KEY);
+      history.replaceState({ step: "feito" }, "");
+      setStepState("feito");
+    } catch (e) {
+      const fields = e instanceof ApiError ? e.details?.fields ?? {} : {};
+      setSendError(errorMessage(e));
+      if (fields.slot) setDraft((d) => ({ ...d, slot: null }));
+      if (fields.service) location.reload();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const newOrder = () => {
+    setDraft({ ...EMPTY, customer: draft.customer, bike: draft.bike });
+    setResult(null);
+    history.replaceState({ step: "servico" }, "");
+    setStepState("servico");
+  };
+
+  // ---------- Render
+  if (loadError) {
+    return (
+      <Page onBack={() => (location.href = "/")}>
+        <div className="ticket"><div className="ticket-body">
+          <h1 className="title" tabIndex={-1}>Não deu para abrir o formulário</h1>
+          <p className="lead">{loadError}</p>
+          <button className="cta" onClick={() => location.reload()}>Tentar de novo</button>
+        </div></div>
+      </Page>
+    );
+  }
+
+  if (step === "feito" && result) return <Done result={result} customer={draft.customer} service={service} onNew={newOrder} />;
+
+  const total = steps.length;
+  const ctaLabel = step === "dados" ? "Escolher serviço" : step === "revisao" ? (sending ? "Enviando…" : "Enviar pedido") : step === "bike" && !hasSchedule ? "Revisar pedido" : step === "horario" ? "Revisar pedido" : "Continuar";
+  const footer: [string, string] =
+    step === "dados" ? ["Cliente", "Novo pedido"]
+    : step === "horario" ? [apptLabel(service), draft.slot ? `${dateLabel(draft.slot.date)} · ${minToLabel(draft.slot.start_min)}` : "a escolher"]
+    : step === "revisao" ? ["Total", service?.price_from_cents ? `a partir de ${money(service.price_from_cents)}` : "sob orçamento"]
+    : ["Cliente", draft.customer.name.trim() || "—"];
+
+  return (
+    <Page onBack={back}>
+      <form
+        className="sheet"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (step === "revisao") void submit();
+          else next();
+        }}
+      >
+        <div className="ticket">
+        <div className="ticket-head">
+          <div className="cell grow">
+            <div className="label">Serviço</div>
+            <div className="value">{service?.name ?? "A definir"}</div>
+          </div>
+          <div className="cell">
+            <div className="label">Etapa</div>
+            <div className="value">{stepIndex + 1} de {total}</div>
+          </div>
+        </div>
+        <div className="progress" aria-hidden="true">
+          {steps.map((s, i) => <span key={s} data-state={i < stepIndex ? "done" : i === stepIndex ? "now" : "todo"} />)}
+        </div>
+
+        <div className="ticket-body">
+          {step === "dados" && (
+            <>
+              <h1 className="title" ref={headingRef} tabIndex={-1}>Primeiro, quem é você?</h1>
+              <p className="lead">Usamos o WhatsApp para confirmar o pedido e avisar cada etapa.</p>
+              <TextField id="name" label="Nome completo" autoComplete="name" value={draft.customer.name} error={errors.name}
+                onChange={(v) => setCustomer({ name: v })} placeholder="Como devemos te chamar" />
+              <TextField id="phone" label="WhatsApp" type="tel" inputMode="tel" autoComplete="tel" value={draft.customer.phone} error={errors.phone}
+                onChange={(v) => setCustomer({ phone: v })} onBlur={() => { const n = normalizePhone(draft.customer.phone); if (n) setCustomer({ phone: formatPhone(n) }); }}
+                placeholder="(71) 9 0000-0000" />
+              <TextField id="email" label="E-mail (opcional)" type="email" inputMode="email" autoComplete="email" value={draft.customer.email} error={errors.email}
+                onChange={(v) => setCustomer({ email: v })} placeholder="voce@email.com" />
+              {/* Armadilha para robôs: pessoas não veem este campo */}
+              <div className="hp" aria-hidden="true"><label htmlFor="website">Site</label><input id="website" tabIndex={-1} autoComplete="off" /></div>
+            </>
+          )}
+
+          {step === "servico" && (
+            <>
+              <h1 className="title" ref={headingRef} tabIndex={-1}>Qual serviço você precisa?</h1>
+              {!services ? <p className="lead" role="status">Carregando serviços…</p> : (
+                <div className="choices" role="radiogroup" aria-label="Serviços" data-field="service">
+                  {services.map((s) => {
+                    const on = s.id === draft.serviceId;
+                    return (
+                      <button type="button" role="radio" aria-checked={on} key={s.id} className="choice service"
+                        onClick={() => setDraft((d) => (d.serviceId === s.id ? d : { ...d, serviceId: s.id, answers: {}, slot: null }))}>
+                        <span className="choice-name">{s.name}</span>
+                        {s.description && <span className="choice-desc">{s.description}</span>}
+                        <span className="choice-meta">
+                          <span className="tag">{s.scheduling_mode === "slot" ? "Com horário marcado" : "Leve à oficina"}</span>
+                          <span>{s.price_from_cents ? `a partir de ${money(s.price_from_cents)}` : "sob orçamento"}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {errors.service && <p className="error" role="alert">{errors.service}</p>}
+                </div>
+              )}
+            </>
+          )}
+
+          {step === "bike" && service && (
+            <>
+              <h1 className="title" ref={headingRef} tabIndex={-1}>Sua bike</h1>
+              <BikeFields bike={draft.bike} error={errors.bike_kind} onChange={setBike} />
+              {visible.length > 0 && <h2 className="section">Sobre o serviço</h2>}
+              {visible.map((q) => (
+                <QuestionField key={q.id} q={q} value={draft.answers[q.id] ?? null} error={errors[q.id]} limits={limits}
+                  onChange={(v) => setAnswer(q.id, v)} onUploading={(d) => setUploading((n) => n + d)} />
+              ))}
+              {errors._uploading && <p className="error" role="alert">{errors._uploading}</p>}
+            </>
+          )}
+
+          {step === "horario" && service && (
+            <SlotPicker service={service} slot={draft.slot} error={errors.slot} headingRef={headingRef}
+              onPick={(slot) => setDraft((d) => ({ ...d, slot }))} />
+          )}
+
+          {step === "revisao" && service && (
+            <>
+              <h1 className="title" ref={headingRef} tabIndex={-1}>Confere a ficha antes de enviar</h1>
+              <dl className="review">
+                <ReviewRow label="Cliente" value={draft.customer.name} onEdit={() => goTo("dados")} />
+                <ReviewRow label="WhatsApp" value={normalizePhone(draft.customer.phone) ? formatPhone(normalizePhone(draft.customer.phone)!) : draft.customer.phone} onEdit={() => goTo("dados")} />
+                {draft.customer.email && <ReviewRow label="E-mail" value={draft.customer.email} onEdit={() => goTo("dados")} />}
+                <ReviewRow label="Serviço" value={service.name} onEdit={() => goTo("servico")} />
+                <ReviewRow label="Bike" value={bikeLabel(draft.bike)} onEdit={() => goTo("bike")} />
+                {hasSchedule && draft.slot && (
+                  <ReviewRow label={apptLabel(service)} value={`${WEEKDAYS_LONG[new Date(draft.slot.date + "T12:00:00Z").getUTCDay()]}, ${dateLabel(draft.slot.date).slice(4)} · ${minToLabel(draft.slot.start_min)}`} onEdit={() => goTo("horario")} />
+                )}
+                {visible.filter((q) => !isEmpty(draft.answers[q.id])).map((q) => (
+                  <ReviewRow key={q.id} label={q.label} value={answerText(q, draft.answers[q.id])} onEdit={() => goTo("bike")} />
+                ))}
+              </dl>
+              <p className="note">O valor final sai depois da avaliação da bike. A gente confirma tudo pelo WhatsApp antes de começar.</p>
+              {sendError && <p className="error" role="alert">{sendError}</p>}
+            </>
+          )}
+        </div>
+
+        <div className="ticket-foot">
+          <span>{footer[0]}</span><span className="ellipsis">{footer[1]}</span>
+        </div>
+        </div>
+
+        <div className="cta-bar">
+          <button className="cta" type="submit" disabled={sending || (step === "servico" && !services)}>
+            {ctaLabel}
+            {!sending && <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>}
+          </button>
+        </div>
+      </form>
+    </Page>
+  );
+}
+
+function Page({ children, onBack }: { children: React.ReactNode; onBack?: () => void }) {
+  return (
+    <div className="page">
+      <header className="top">
+        {onBack ? (
+          <button type="button" className="icon-btn" aria-label="Voltar" onClick={onBack}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          </button>
+        ) : <span />}
+        <a href="/" className="brand" aria-label={`${SHOP.name} — início`}>
+          <svg viewBox={LOGO_VIEWBOX} aria-hidden="true"><path fill="currentColor" d={LOGO_MAIS} /><path fill="#C4EF3B" d={LOGO_BAR} /><path fill="currentColor" d={LOGO_BIKEXPRESS} /></svg>
+          <span>Ordem de serviço</span>
+        </a>
+      </header>
+      <main>{children}</main>
+    </div>
+  );
+}
+
+function TextField(p: {
+  id: string; label: string; value: string; error?: string; onChange: (v: string) => void; onBlur?: () => void;
+  type?: string; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"]; autoComplete?: string; placeholder?: string;
+}) {
+  return (
+    <div className="field" data-field={p.id}>
+      <label htmlFor={p.id} className="label">{p.label}</label>
+      <input id={p.id} className="input" type={p.type ?? "text"} inputMode={p.inputMode} autoComplete={p.autoComplete} placeholder={p.placeholder}
+        value={p.value} onChange={(e) => p.onChange(e.target.value)} onBlur={p.onBlur}
+        aria-invalid={!!p.error} aria-describedby={p.error ? `${p.id}-err` : undefined} />
+      {p.error && <p className="error" id={`${p.id}-err`}>{p.error}</p>}
+    </div>
+  );
+}
+
+function ReviewRow({ label, value, onEdit }: { label: string; value: string; onEdit: () => void }) {
+  return (
+    <div className="review-row">
+      <div>
+        <dt className="label">{label}</dt>
+        <dd>{value}</dd>
+      </div>
+      <button type="button" className="link" onClick={onEdit} aria-label={`Editar ${label.toLowerCase()}`}>Editar</button>
+    </div>
+  );
+}
+
+function SlotPicker({ service, slot, error, onPick, headingRef }: {
+  service: PublicService; slot: Slot | null; error?: string; onPick: (s: Slot) => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
+}) {
+  const [days, setDays] = useState<PublicDay[] | null>(null);
+  const [fail, setFail] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(slot?.date ?? null);
+
+  useEffect(() => {
+    api<{ days: PublicDay[] }>(`/api/public/services/${service.id}/days?days=14`)
+      .then((d) => {
+        setDays(d.days);
+        setDay((cur) => cur ?? d.days.find((x) => x.slots.length)?.date ?? null);
+      })
+      .catch((e) => setFail(errorMessage(e)));
+  }, [service.id]);
+
+  const current = days?.find((d) => d.date === day);
+  const hours = service.duration_min ? (service.duration_min >= 60 ? `~${Math.round(service.duration_min / 60)}h` : `${service.duration_min} min`) : null;
+  const noneAtAll = days && !days.some((d) => d.slots.length);
+
+  return (
+    <>
+      <h1 className="title" ref={headingRef} tabIndex={-1}>{service.appointment_kind === "pickup" ? "Quando a gente busca a sua bike?" : "Qual o melhor horário?"}</h1>
+      {fail && <p className="error" role="alert">{fail}</p>}
+      {!days && !fail && <p className="lead" role="status">Buscando horários livres…</p>}
+      {noneAtAll && <p className="lead">Não há horários livres nos próximos dias. {SHOP.whatsapp ? "Chama a gente no WhatsApp que a gente encaixa." : "Tente de novo mais tarde."}</p>}
+      {days && !noneAtAll && (
+        <>
+          <div className="label" id="day-label">Dia</div>
+          <div className="days" role="radiogroup" aria-labelledby="day-label">
+            {days.map((d) => {
+              const dt = new Date(d.date + "T12:00:00Z");
+              const off = !d.slots.length;
+              return (
+                <button type="button" role="radio" key={d.date} aria-checked={d.date === day} disabled={off} className="day"
+                  aria-label={`${WEEKDAYS_LONG[d.weekday]}, ${dt.getUTCDate()}${off ? ", sem horários" : ""}`} onClick={() => setDay(d.date)}>
+                  <span className="day-w">{WEEKDAYS[d.weekday]}</span>
+                  <span className="day-n">{String(dt.getUTCDate()).padStart(2, "0")}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="label" id="slot-label">Horário{hours && ` · cada ${service.appointment_kind === "pickup" ? "coleta" : "atendimento"} leva ${hours}`}</div>
+          <div className="slots" role="radiogroup" aria-labelledby="slot-label" data-field="slot">
+            {current?.slots.map((s) => {
+              const on = slot?.date === current.date && slot.start_min === s.start_min;
+              return (
+                <button type="button" role="radio" key={s.start_min} aria-checked={on} className="slot" onClick={() => onPick({ date: current.date, start_min: s.start_min })}>
+                  {s.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="hint">Só aparecem horários com alguém livre da equipe.</p>
+          {error && <p className="error" role="alert">{error}</p>}
+        </>
+      )}
+    </>
+  );
+}
+
+function Done({ result, customer, service, onNew }: { result: PublicOrderResult; customer: Customer; service: PublicService | null; onNew: () => void }) {
+  const h = useRef<HTMLHeadingElement>(null);
+  useEffect(() => h.current?.focus(), []);
+  const phone = normalizePhone(customer.phone);
+  const pickup = service?.appointment_kind === "pickup";
+  const steps = [
+    "Confirmamos o pedido com você pelo WhatsApp",
+    result.slot ? `${pickup ? "Buscamos a bike" : "Te esperamos"} ${dateLabel(result.slot.date)}, às ${result.slot.label}` : "Você traz a bike na oficina",
+    "Avaliamos e mandamos o orçamento",
+    "Aprovou? A bike volta pronta para rodar",
+  ];
+  const wa = SHOP.whatsapp && `https://wa.me/${SHOP.whatsapp}?text=${encodeURIComponent(`Oi! Acabei de fazer o pedido #${result.number} (${result.service_name}).`)}`;
+  return (
+    <Page>
+      <div className="ticket">
+        <div className="ticket-body done">
+          <div className="done-head">
+            <div>
+              <div className="label">OS nº</div>
+              <div className="os-number">#{result.number}</div>
+            </div>
+            <div className="stamp" aria-hidden="true">Recebido</div>
+          </div>
+          <h1 className="title" ref={h} tabIndex={-1}>Pedido na oficina!</h1>
+          <p className="lead">
+            {phone ? `Vamos falar com você no WhatsApp ${formatPhone(phone)}.` : "Vamos falar com você pelo WhatsApp."} Guarde o número da ordem de serviço.
+          </p>
+          <ol className="next">
+            {steps.map((s, i) => <li key={i}><span className="num">{String(i + 1).padStart(2, "0")}</span>{s}</li>)}
+          </ol>
+        </div>
+      </div>
+      <div className="cta-bar stack">
+        {wa && <a className="cta" href={wa} target="_blank" rel="noopener">Falar no WhatsApp</a>}
+        <button type="button" className="cta secondary" onClick={onNew}>Fazer outro pedido</button>
+      </div>
+    </Page>
+  );
+}
+
+function BikeFields({ bike, error, onChange }: { bike: BikeInput; error?: string; onChange: (p: Partial<BikeInput>) => void }) {
+  return (
+    <>
+      <div className="field" data-field="bike_kind" role="group" aria-labelledby="bike-kind-label">
+        <div className="label" id="bike-kind-label">Tipo</div>
+        <div className="choices grid" role="radiogroup" aria-labelledby="bike-kind-label" aria-describedby={error ? "bike-kind-err" : undefined}>
+          {BIKE_KINDS.map((k) => (
+            <button type="button" key={k} role="radio" aria-checked={bike.kind === k} className="choice row" onClick={() => onChange({ kind: k })}>
+              <span className="dot" aria-hidden="true" />
+              <span>{BIKE_KIND_LABELS[k]}</span>
+            </button>
+          ))}
+        </div>
+        {error && <p className="error" id="bike-kind-err">{error}</p>}
+      </div>
+      <div className="pair">
+        <div className="field">
+          <label className="label" htmlFor="bike-brand">Marca <span className="opt">(opcional)</span></label>
+          <input id="bike-brand" className="input" value={bike.brand} maxLength={60} placeholder="Caloi, Oggi, Sense…" autoComplete="off" onChange={(e) => onChange({ brand: e.target.value })} />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="bike-model">Modelo <span className="opt">(opcional)</span></label>
+          <input id="bike-model" className="input" value={bike.model} maxLength={80} autoComplete="off" onChange={(e) => onChange({ model: e.target.value })} />
+        </div>
+      </div>
+      <div className="pair">
+        <div className="field">
+          <label className="label" htmlFor="bike-rim">Aro</label>
+          <p className="hint" id="bike-rim-help">Está escrito na lateral do pneu.</p>
+          <select id="bike-rim" className="input" aria-describedby="bike-rim-help" value={bike.rim} onChange={(e) => onChange({ rim: e.target.value })}>
+            <option value="">Não sei</option>
+            {BIKE_RIMS.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="bike-color">Cor <span className="opt">(opcional)</span></label>
+          <input id="bike-color" className="input" value={bike.color} maxLength={40} autoComplete="off" onChange={(e) => onChange({ color: e.target.value })} />
+        </div>
+      </div>
+    </>
+  );
+}

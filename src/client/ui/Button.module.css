@@ -17,7 +17,7 @@
 .btn:focus-visible::after, .btn:active:not(:disabled)::after { opacity: 0.1; }
 .btn:disabled { cursor: not-allowed; opacity: 0.38; }
 
-.primary { background: var(--m3-primary); color: var(--m3-on-primary); }               /* Filled */
+.primary { background: var(--accent); color: var(--on-accent); }                      /* Filled (lime da marca) */
 .primary:hover:not(:disabled) { box-shadow: var(--m3-elev-1); }
 .dark { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); } /* Filled tonal */
 .outline { background: transparent; border-color: var(--m3-outline); color: var(--m3-primary); } /* Outlined */
@@ -36,8 +36,8 @@
   .btn::after { display: none; }
   .btn:active:not(:disabled) { transform: scale(0.96); }
   .btn:disabled { opacity: 1; }
-  .primary { background: var(--brand-gradient); color: #fff; }
-  .primary:hover:not(:disabled) { background: var(--brand-strong); box-shadow: none; }
+  .primary { background: var(--brand-gradient); color: var(--on-accent); }
+  .primary:hover:not(:disabled) { background: var(--accent-hover); box-shadow: none; }
   .primary:disabled { background: var(--border); color: var(--surface); }
   .dark { background: var(--text); color: var(--surface); }
   .dark:hover:not(:disabled) { background: #000; }

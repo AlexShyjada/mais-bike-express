@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Column, ColumnColor, StockItem, StockItemInput } from "../../shared/types";
+import type { StorageStatus, BikeInput, OrderLineInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary, StockItem, StockItemInput } from "../../shared/types";
 import { ApiError, api } from "../lib/api";
 import { prepareImage } from "../lib/image";
 
@@ -15,6 +15,10 @@ export function setSession(qc: ReturnType<typeof useQueryClient>, loggedIn: bool
   qc.removeQueries({ predicate: (q) => q.queryKey[0] !== qk.me[0] });
   qc.setQueryData(qk.me, loggedIn);
 }
+
+/** Uso do armazenamento de fotos (o servidor guarda em cache por 10 min). */
+export const useStorageStatus = () =>
+  useQuery({ queryKey: ["storage"], queryFn: () => api<StorageStatus>("/api/storage"), staleTime: 10 * 60_000, refetchInterval: 30 * 60_000 });
 
 export const useColumns = () => useQuery({ queryKey: qk.columns, queryFn: () => api<Column[]>("/api/columns") });
 
@@ -115,5 +119,136 @@ export function useDeleteStockItem() {
   return useMutation({
     mutationFn: (id: string) => api(`/api/stock/${id}`, { method: "DELETE" }),
     onSuccess: (_d, id) => qc.setQueryData<StockItem[]>(qk.stock, (l) => l?.filter((x) => x.id !== id)),
+  });
+}
+
+// ---------- Pedidos
+
+/** Sem busca: o quadro (concluídos e cancelados antigos ficam de fora). Com busca: todos os pedidos. */
+export const useOrders = (q = "") =>
+  useQuery({
+    queryKey: [...qk.orders, "list", q],
+    queryFn: () => api<OrderSummary[]>(`/api/orders${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+    refetchInterval: q ? false : 60_000,
+    placeholderData: (prev) => prev,
+  });
+
+export const useOrder = (id: string | null) =>
+  useQuery({ queryKey: [...qk.orders, id], queryFn: () => api<OrderDetail>(`/api/orders/${id}`), enabled: !!id });
+
+export function useUpdateOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; column_id?: string; notes?: string; total_cents?: number | null }) =>
+      api(`/api/orders/${id}`, { method: "PATCH", body }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: qk.columns });
+    },
+  });
+}
+
+export function useUpdateAppointment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; status?: AppointmentStatus; user_id?: string }) =>
+      api(`/api/appointments/${id}`, { method: "PATCH", body }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: ["agenda"] });
+    },
+  });
+}
+
+// ---------- Serviços
+
+export const useServices = () => useQuery({ queryKey: ["services"], queryFn: () => api<ServiceSummary[]>("/api/services") });
+export const useService = (id: string) => useQuery({ queryKey: ["services", id], queryFn: () => api<ServiceAdmin>(`/api/services/${id}`) });
+export const useCalendars = () =>
+  useQuery({ queryKey: ["calendars"], queryFn: () => api<{ id: string; name: string }[]>("/api/calendars"), staleTime: 5 * 60_000 });
+
+export function useServiceAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, body }: { id: string; action: "draft" | "discard" | "publish" | "archive" | "unarchive"; body?: ServiceDraftInput }) =>
+      action === "draft" ? api<ServiceAdmin>(`/api/services/${id}/draft`, { method: "PUT", body })
+      : action === "discard" ? api<ServiceAdmin>(`/api/services/${id}/draft`, { method: "DELETE" })
+      : api<ServiceAdmin>(`/api/services/${id}/${action}`, { method: "POST" }),
+    onSuccess: (data, v) => qc.setQueryData(["services", v.id], data),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["services"], exact: true }),
+  });
+}
+
+export function useCreateService() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api<{ id: string }>("/api/services", { method: "POST", body: { name } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["services"], exact: true }),
+  });
+}
+
+// ---------- Agenda e equipe
+
+export const useAgenda = (calendar: string, from: string, days: number) =>
+  useQuery({
+    queryKey: ["agenda", calendar, from, days],
+    queryFn: () => api<AgendaView>(`/api/agenda?calendar=${encodeURIComponent(calendar)}&from=${from}&days=${days}`),
+    enabled: !!calendar,
+    refetchInterval: 60_000,
+    placeholderData: (prev) => (prev?.calendar_id === calendar ? prev : undefined),
+  });
+
+export const useTeam = () => useQuery({ queryKey: ["team"], queryFn: () => api<TeamData>("/api/team") });
+
+type TeamAction =
+  | { kind: "create"; name: string; role: StaffRole }
+  | { kind: "update"; id: string; name?: string; role?: StaffRole; active?: boolean }
+  | { kind: "schedule"; id: string; calendar_id: string; rows: ShiftRow[] }
+  | { kind: "timeoff"; id: string; starts_at: number; ends_at: number; reason: string }
+  | { kind: "timeoff-delete"; id: string }
+  | { kind: "exception"; body: Omit<ScheduleException, "id"> }
+  | { kind: "exception-delete"; id: string };
+
+export function useTeamAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: TeamAction) => {
+      switch (a.kind) {
+        case "create": return api<{ id: string }>("/api/team", { method: "POST", body: { name: a.name, role: a.role } });
+        case "update": { const { kind: _k, id, ...body } = a; return api<{ upcoming?: number }>(`/api/team/${id}`, { method: "PATCH", body }); }
+        case "schedule": return api(`/api/team/${a.id}/schedule`, { method: "PUT", body: { calendar_id: a.calendar_id, rows: a.rows } });
+        case "timeoff": return api<{ conflicts: number }>(`/api/team/${a.id}/time-off`, { method: "POST", body: { starts_at: a.starts_at, ends_at: a.ends_at, reason: a.reason } });
+        case "timeoff-delete": return api(`/api/time-off/${a.id}`, { method: "DELETE" });
+        case "exception": return api(`/api/exceptions`, { method: "POST", body: a.body });
+        case "exception-delete": return api(`/api/exceptions/${a.id}`, { method: "DELETE" });
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["team"] });
+      qc.invalidateQueries({ queryKey: ["agenda"] });
+    },
+  });
+}
+
+// ---------- Bike e orçamento do pedido
+
+export function useSaveOrderBike() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string; id: string | null; serial: string; notes: string } & BikeInput) =>
+      api(`/api/orders/${orderId}/bike`, { method: "PUT", body }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+export function useSaveOrderLines() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, lines }: { orderId: string; lines: OrderLineInput[] }) =>
+      api<{ total_cents: number | null }>(`/api/orders/${orderId}/lines`, { method: "PUT", body: { lines } }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: qk.stock });
+    },
   });
 }

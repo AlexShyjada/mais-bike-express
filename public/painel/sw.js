@@ -2,7 +2,7 @@
 // - Navegação: rede primeiro; offline, usa o último index.html em cache.
 // - /assets/* (arquivos com hash gerados pelo Vite): cache primeiro — nunca mudam.
 // - API e imagens (/files) não passam por cache. Escopo: só /painel/ (o site público não usa SW).
-const VERSION = "maisbike-v1";
+const VERSION = "maisbike-v2";
 const SHELL = ["/painel", "/painel/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {

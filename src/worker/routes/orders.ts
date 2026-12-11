@@ -1,0 +1,285 @@
+/**
+ * Pedidos (painel):
+ *   GET   /api/orders               lista (com etapa, serviço, próximo compromisso)
+ *   GET   /api/orders/:id           detalhe (respostas, fotos, compromissos)
+ *   PATCH /api/orders/:id           etapa, anotações internas, orçamento
+ *   PATCH /api/appointments/:id     status do compromisso e profissional responsável
+ */
+import { Hono } from "hono";
+import { z } from "zod";
+import { BIKE_KINDS, bikeLabel, linesTotal, type Answer, type AppointmentInfo, type Bike, type OrderDetail, type OrderEvent, type OrderLine, type OrderSummary } from "../../shared/types";
+import type { AppEnv } from "../env";
+import { HttpError, now, parseBody, uuid } from "../http";
+
+export const orders = new Hono<AppEnv>();
+export const appointments = new Hono<AppEnv>();
+
+const ACTIVE = "('requested','confirmed','in_progress')";
+
+/** Statement que registra um evento no histórico do pedido (vai no mesmo batch da mudança). */
+export const eventStmt = (db: D1Database, orderId: string, type: OrderEvent["type"], data: Record<string, unknown>, actor = "painel", at = now()) =>
+  db.prepare("INSERT INTO order_events (order_id, type, data, actor, created_at) VALUES (?,?,?,?,?)").bind(orderId, type, JSON.stringify(data), actor, at);
+
+export const bikeSchema = z.object({
+  kind: z.enum(BIKE_KINDS),
+  brand: z.string().trim().max(60).default(""),
+  model: z.string().trim().max(80).default(""),
+  rim: z.string().trim().max(12).default(""),
+  color: z.string().trim().max(40).default(""),
+});
+
+/** Pedidos concluídos ou cancelados há mais tempo que isso saem do quadro (a busca ainda encontra). */
+const FINISHED_VISIBLE_DAYS = 60;
+
+orders.get("/", async (c) => {
+  const q = (c.req.query("q") ?? "").trim().replace(/^#/, "");
+  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const digits = q.replace(/\D/g, "");
+  const search = q.length >= 2;
+  const filter = search
+    ? `WHERE (o.customer_name LIKE ?1 ESCAPE '\\' OR i.service_name LIKE ?1 ESCAPE '\\' OR i.answers LIKE ?1 ESCAPE '\\' OR o.bike_label LIKE ?1 ESCAPE '\\'
+         OR CAST(o.number AS TEXT) = ?2 OR (length(?2) >= 4 AND o.customer_phone LIKE '%' || ?2 || '%'))`
+    : `WHERE NOT (o.column_id IN (SELECT id FROM columns WHERE role IN ('done', 'canceled')) AND o.updated_at < ?1)`;
+  const binds: unknown[] = search ? [like, digits || "-"] : [Date.now() - FINISHED_VISIBLE_DAYS * 86_400_000];
+  const { results } = await c.env.DB.prepare(
+    `SELECT o.id, o.number, o.column_id, o.position, o.title, o.customer_name, o.customer_phone, o.total_cents, o.created_at, o.updated_at, o.bike_label,
+       i.service_name, i.answers,
+       a.id AS appt_id, a.kind AS appt_kind, a.starts_at AS appt_starts_at, a.status AS appt_status, u.name AS appt_user_name,
+       (SELECT COUNT(*) FROM uploads f WHERE f.order_id = o.id) AS image_count
+     FROM orders o
+     LEFT JOIN order_items i ON i.order_id = o.id AND i.position = 0
+     LEFT JOIN appointments a ON a.order_item_id = i.id AND a.status IN ${ACTIVE}
+     LEFT JOIN users u ON u.id = a.user_id
+     ${filter}
+     ORDER BY o.position, o.created_at DESC
+     LIMIT 1000`
+  ).bind(...binds).all<Record<string, unknown>>();
+  const out: OrderSummary[] = results.map((r) => {
+    const answers = JSON.parse((r.answers as string) || "[]") as Answer[];
+    const addr = answers.find((a) => a.type === "address" && a.value && typeof a.value === "object");
+    return {
+      id: r.id as string, number: r.number as number, column_id: r.column_id as string, position: r.position as number,
+      title: r.title as string, customer_name: r.customer_name as string, customer_phone: r.customer_phone as string,
+      total_cents: r.total_cents as number | null, created_at: r.created_at as number, updated_at: r.updated_at as number,
+      service_name: (r.service_name as string) ?? "", image_count: r.image_count as number,
+      district: addr ? (addr.value as { district: string }).district : null,
+      bike_label: (r.bike_label as string) ?? "",
+      appointment: r.appt_id
+        ? { id: r.appt_id as string, kind: r.appt_kind as AppointmentInfo["kind"], starts_at: r.appt_starts_at as number, status: r.appt_status as AppointmentInfo["status"], user_name: r.appt_user_name as string }
+        : null,
+    };
+  });
+  return c.json(out);
+});
+
+orders.get("/:id", async (c) => {
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const o = await db.prepare("SELECT * FROM orders WHERE id = ?").bind(id).first<Record<string, unknown>>();
+  if (!o) throw new HttpError(404, "Pedido não encontrado.");
+  const [items, appts, files, staff, bikes, lines, events] = await db.batch([
+    db.prepare(
+      `SELECT i.*, v.version, v.duration_min, v.buffer_min FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
+       WHERE i.order_id = ? ORDER BY i.position`
+    ).bind(id),
+    db.prepare(
+      `SELECT a.id, a.order_item_id, a.kind, a.starts_at, a.ends_at, a.status, a.user_id, u.name AS user_name, a.calendar_id
+       FROM appointments a JOIN order_items i ON i.id = a.order_item_id JOIN users u ON u.id = a.user_id
+       WHERE i.order_id = ? ORDER BY a.starts_at DESC`
+    ).bind(id),
+    db.prepare("SELECT id, content_type, size, filename FROM uploads WHERE order_id = ? ORDER BY created_at").bind(id),
+    db.prepare(
+      `SELECT DISTINCT u.id, u.name, s.calendar_id FROM users u JOIN staff_schedules s ON s.user_id = u.id WHERE u.active = 1 ORDER BY u.name`
+    ),
+    db.prepare(
+      `SELECT b.id, b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, (SELECT COUNT(*) FROM orders x WHERE x.bike_id = b.id) AS order_count
+       FROM bikes b WHERE b.customer_id = ? ORDER BY b.updated_at DESC`
+    ).bind(o.customer_id),
+    db.prepare("SELECT id, kind, stock_item_id, description, quantity, unit_cents FROM order_lines WHERE order_id = ? ORDER BY position").bind(id),
+    db.prepare("SELECT id, type, data, actor, created_at FROM order_events WHERE order_id = ? ORDER BY created_at DESC, id DESC LIMIT 200").bind(id),
+  ]);
+  const customerBikes = bikes.results as Bike[];
+  type I = Record<string, unknown>;
+  const detail: OrderDetail = {
+    id: o.id as string, number: o.number as number, column_id: o.column_id as string, title: o.title as string,
+    customer_name: o.customer_name as string, customer_phone: o.customer_phone as string, customer_email: (o.customer_email as string) ?? null,
+    notes: o.notes as string, total_cents: o.total_cents as number | null, created_at: o.created_at as number, updated_at: o.updated_at as number,
+    items: (items.results as I[]).map((i) => ({
+      id: i.id as string, service_id: i.service_id as string, service_name: i.service_name as string, version: i.version as number,
+      price_cents: i.price_cents as number | null, answers: JSON.parse(i.answers as string) as Answer[],
+    })),
+    appointments: (appts.results as I[]).map((a) => ({
+      id: a.id as string, order_item_id: a.order_item_id as string, kind: a.kind as AppointmentInfo["kind"], starts_at: a.starts_at as number,
+      ends_at: a.ends_at as number, status: a.status as AppointmentInfo["status"], user_id: a.user_id as string, user_name: a.user_name as string,
+      calendar_id: a.calendar_id as string,
+    })),
+    files: files.results as OrderDetail["files"],
+    staff: staff.results as OrderDetail["staff"],
+    bike: customerBikes.find((b) => b.id === o.bike_id) ?? null,
+    customer_bikes: customerBikes,
+    lines: lines.results as OrderLine[],
+    events: (events.results as (Omit<OrderEvent, "data"> & { data: string })[]).map((e) => ({ ...e, data: JSON.parse(e.data || "{}") })),
+  };
+  return c.json(detail);
+});
+
+const patchSchema = z.object({
+  column_id: z.string().min(1).optional(),
+  notes: z.string().max(5000).optional(),
+  total_cents: z.number().int().min(0).max(100_000_000).nullable().optional(),
+});
+
+orders.patch("/:id", async (c) => {
+  const body = await parseBody(c, patchSchema);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const o = await db.prepare(
+    `SELECT o.column_id, o.notes, o.total_cents, c.name AS column_name, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id) AS line_count
+     FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.id = ?`
+  ).bind(id).first<{ column_id: string; notes: string; total_cents: number | null; column_name: string; line_count: number }>();
+  if (!o) throw new HttpError(404, "Pedido não encontrado.");
+  const t = now();
+  const sets: string[] = [];
+  const vals: unknown[] = [];
+  const events: D1PreparedStatement[] = [];
+  if (body.column_id !== undefined && body.column_id !== o.column_id) {
+    const col = await db.prepare("SELECT id, name FROM columns WHERE id = ?").bind(body.column_id).first<{ name: string }>();
+    if (!col) throw new HttpError(404, "Etapa não encontrada.");
+    // Entra no topo da etapa de destino
+    sets.push("column_id = ?", "position = (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?)");
+    vals.push(body.column_id, body.column_id);
+    events.push(eventStmt(db, id, "stage", { from: o.column_name, to: col.name }, "painel", t));
+  }
+  if (body.notes !== undefined && body.notes !== o.notes) {
+    sets.push("notes = ?"); vals.push(body.notes);
+    events.push(eventStmt(db, id, "notes", {}, "painel", t));
+  }
+  if (body.total_cents !== undefined && body.total_cents !== o.total_cents) {
+    if (o.line_count) throw new HttpError(422, "Este pedido tem orçamento em itens: o total é a soma deles.", { fields: { total_cents: "calculado" } });
+    sets.push("total_cents = ?"); vals.push(body.total_cents);
+    events.push(eventStmt(db, id, "budget", { from: o.total_cents, to: body.total_cents }, "painel", t));
+  }
+  if (!sets.length) return c.json({ ok: true });
+  sets.push("updated_at = ?");
+  vals.push(t);
+  await db.batch([db.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id), ...events]);
+  return c.json({ ok: true });
+});
+
+// ---------- Orçamento em itens: troca a lista inteira; peças do estoque dão baixa pela diferença
+const linesSchema = z.object({
+  lines: z.array(z.object({
+    kind: z.enum(["part", "labor", "other"]),
+    stock_item_id: z.string().min(1).nullable().default(null),
+    description: z.string().trim().min(1, "Descreva o item.").max(160),
+    quantity: z.number().int().min(1).max(999),
+    unit_cents: z.number().int().min(0).max(10_000_000),
+  })).max(60),
+});
+
+orders.put("/:id/lines", async (c) => {
+  const { lines } = await parseBody(c, linesSchema);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const [ord, old] = await db.batch([
+    db.prepare("SELECT total_cents FROM orders WHERE id = ?").bind(id),
+    db.prepare("SELECT stock_item_id, quantity FROM order_lines WHERE order_id = ? AND stock_item_id IS NOT NULL").bind(id),
+  ]);
+  if (!ord.results.length) throw new HttpError(404, "Pedido não encontrado.");
+  // Quanto de cada peça o pedido usava antes e passa a usar
+  const delta = new Map<string, number>();
+  for (const l of old.results as { stock_item_id: string; quantity: number }[]) delta.set(l.stock_item_id, (delta.get(l.stock_item_id) ?? 0) - l.quantity);
+  for (const l of lines) if (l.kind === "part" && l.stock_item_id) delta.set(l.stock_item_id, (delta.get(l.stock_item_id) ?? 0) + l.quantity);
+  const stockIds = [...delta.keys()];
+  if (stockIds.length) {
+    const found = await db.prepare(`SELECT id FROM stock_items WHERE id IN (${stockIds.map(() => "?").join(",")})`).bind(...stockIds).all<{ id: string }>();
+    const missing = lines.find((l) => l.stock_item_id && !found.results.some((f) => f.id === l.stock_item_id));
+    if (missing) throw new HttpError(422, `A peça "${missing.description}" não está mais no estoque.`);
+  }
+  const t = now();
+  const total = lines.length ? linesTotal(lines) : null;
+  const before = (ord.results[0] as { total_cents: number | null }).total_cents;
+  await db.batch([
+    db.prepare("DELETE FROM order_lines WHERE order_id = ?").bind(id),
+    ...lines.map((l, i) => db.prepare(
+      "INSERT INTO order_lines (id, order_id, kind, stock_item_id, description, quantity, unit_cents, position, created_at) VALUES (?,?,?,?,?,?,?,?,?)"
+    ).bind(uuid(), id, l.kind, l.kind === "part" ? l.stock_item_id : null, l.description, l.quantity, l.unit_cents, i, t)),
+    // Baixa (ou devolução) no estoque: "used" é o que já saiu; restante = quantity − used (pode faltar, e o estoque mostra o alerta)
+    ...[...delta].filter(([, d]) => d !== 0).map(([sid, d]) =>
+      db.prepare("UPDATE stock_items SET used = MAX(0, used + ?), updated_at = ? WHERE id = ?").bind(d, t, sid)),
+    db.prepare("UPDATE orders SET total_cents = ?, updated_at = ? WHERE id = ?").bind(total, t, id),
+    eventStmt(db, id, "budget", { from: before, to: total, lines: lines.length }, "painel", t),
+  ]);
+  return c.json({ ok: true, total_cents: total });
+});
+
+// ---------- Bike do pedido: edita a bike atual, troca por outra do cliente ou cria uma nova
+const orderBikeSchema = bikeSchema.extend({
+  id: z.string().min(1).nullable().default(null), // null = nova bike
+  serial: z.string().trim().max(60).default(""),
+  notes: z.string().trim().max(500).default(""),
+});
+
+orders.put("/:id/bike", async (c) => {
+  const b = await parseBody(c, orderBikeSchema);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const o = await db.prepare("SELECT customer_id, bike_label FROM orders WHERE id = ?").bind(id).first<{ customer_id: string; bike_label: string }>();
+  if (!o) throw new HttpError(404, "Pedido não encontrado.");
+  const t = now();
+  const label = bikeLabel(b);
+  let bikeId = b.id;
+  const stmts: D1PreparedStatement[] = [];
+  if (bikeId) {
+    const own = await db.prepare("SELECT id FROM bikes WHERE id = ? AND customer_id = ?").bind(bikeId, o.customer_id).first();
+    if (!own) throw new HttpError(404, "Bike não encontrada para este cliente.");
+    stmts.push(db.prepare("UPDATE bikes SET kind=?, brand=?, model=?, rim=?, color=?, serial=?, notes=?, updated_at=? WHERE id=?")
+      .bind(b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, t, bikeId));
+  } else {
+    bikeId = uuid();
+    stmts.push(db.prepare("INSERT INTO bikes (id, customer_id, kind, brand, model, rim, color, serial, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(bikeId, o.customer_id, b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, t, t));
+  }
+  stmts.push(db.prepare("UPDATE orders SET bike_id = ?, bike_label = ?, updated_at = ? WHERE id = ?").bind(bikeId, label, t, id));
+  if (label !== o.bike_label) stmts.push(eventStmt(db, id, "bike", { from: o.bike_label, to: label }, "painel", t));
+  await db.batch(stmts);
+  return c.json({ ok: true, bike_id: bikeId });
+});
+
+const apptSchema = z.object({
+  status: z.enum(["requested", "confirmed", "in_progress", "done", "no_show", "canceled"]).optional(),
+  user_id: z.string().min(1).optional(),
+});
+
+appointments.patch("/:id", async (c) => {
+  const body = await parseBody(c, apptSchema);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const a = await db.prepare(
+    `SELECT a.*, i.order_id, u.name AS user_name FROM appointments a JOIN order_items i ON i.id = a.order_item_id JOIN users u ON u.id = a.user_id WHERE a.id = ?`
+  ).bind(id).first<{ starts_at: number; ends_at: number; user_id: string; status: string; calendar_id: string; order_id: string; user_name: string; kind: string }>();
+  if (!a) throw new HttpError(404, "Compromisso não encontrado.");
+  const t = now();
+  if (body.user_id && body.user_id !== a.user_id) {
+    // Trocar o profissional: só se o novo estiver livre no mesmo intervalo (checagem na própria instrução)
+    const r = await db.prepare(
+      `UPDATE appointments SET user_id = ?1, updated_at = ?2 WHERE id = ?3 AND NOT EXISTS (
+         SELECT 1 FROM appointments x WHERE x.user_id = ?1 AND x.id <> ?3 AND x.status IN ${ACTIVE} AND x.starts_at < ?5 AND x.ends_at > ?4
+       ) AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND active = 1)`
+    ).bind(body.user_id, t, id, a.starts_at, a.ends_at).run();
+    if (!r.meta.changes) throw new HttpError(409, "Esse profissional já tem compromisso nesse horário.");
+    const to = await db.prepare("SELECT name FROM users WHERE id = ?").bind(body.user_id).first<string>("name");
+    await eventStmt(db, a.order_id, "appointment", { kind: a.kind, starts_at: a.starts_at, user_from: a.user_name, user_to: to }, "painel", t).run();
+  }
+  if (body.status && body.status !== a.status) {
+    try {
+      await db.batch([
+        db.prepare("UPDATE appointments SET status = ?, updated_at = ? WHERE id = ?").bind(body.status, t, id),
+        eventStmt(db, a.order_id, "appointment", { kind: a.kind, starts_at: a.starts_at, status_from: a.status, status_to: body.status }, "painel", t),
+      ]);
+    } catch {
+      throw new HttpError(409, "Este item já tem outro compromisso ativo. Cancele o outro antes.");
+    }
+  }
+  return c.json({ ok: true });
+});

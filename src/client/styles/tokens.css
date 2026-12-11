@@ -1,9 +1,11 @@
 /* =========================================================================
    Mais Bike — Design tokens (herdados do Papeloteca)
    Mobile first. Breakpoints: 744px · 950px · 1128px · 1440px
-   IDENTIDADE PROVISÓRIA: o verde abaixo é um marcador até a identidade da
-   Mais Bike ficar pronta. Para aplicá-la, troque o bloco "Marca", os papéis M3
-   derivados dela (claro e escuro) e --font.
+   Identidade Mais Bikexpress: preto (#0B0B0B) e lime (#C4EF3B), da logo.
+   Lime nunca é cor de texto sobre fundo claro (contraste 1,3:1): no claro ele
+   só aparece como preenchimento (--accent) com texto preto (--on-accent);
+   texto, foco e contornos de destaque usam preto. No escuro, lime vira o
+   primário (contraste 14:1 sobre #121212).
 
    Estratégia: identidade (cores, tipografia) é a mesma em todo lugar.
    PADRÕES de interface: celular (< 744px) = Material Design 3;
@@ -12,27 +14,32 @@
    ========================================================================= */
 :root {
   /* Marca */
-  --brand: #0f8a52;
-  --brand-strong: #0a6e41;
-  --brand-gradient: linear-gradient(to right, #12945a 0%, #0f8a52 50%, #0a6e41 100%);
-  --brand-soft: #e8f6ee;
+  --ink: #0B0B0B;
+  --lime: #C4EF3B;
+  --accent: var(--lime);            /* preenchimento de CTA, chips de destaque */
+  --on-accent: var(--ink);
+  --accent-hover: #B2DE24;
+  --brand: var(--ink);              /* cor de destaque para texto e ícones */
+  --brand-strong: var(--ink);
+  --brand-gradient: linear-gradient(to right, #CFF45C 0%, #C4EF3B 50%, #B2DE24 100%);
+  --brand-soft: #F3FCD6;
 
-  /* Papéis de cor do Material Design 3, derivados da marca (usados no celular).
-     O primário M3 usa --brand-strong para manter contraste AA com texto branco. */
-  --m3-primary: var(--brand-strong);
+  /* Papéis de cor do Material Design 3 (celular). O primário é preto no claro
+     (texto, foco, switches); botões preenchidos usam --accent (lime). */
+  --m3-primary: var(--ink);
   --m3-on-primary: #ffffff;
-  --m3-primary-container: #a6f2c3;
-  --m3-on-primary-container: #002110;
-  --m3-secondary-container: #d0e8d6;
-  --m3-on-secondary-container: #0b1f14;
-  --m3-surface-container-low: #f1f5f1;
-  --m3-surface-container: #ebefeb;
-  --m3-surface-container-high: #e6e9e5;
-  --m3-inverse-surface: #2d312e;
-  --m3-inverse-on-surface: #eff2ee;
-  --m3-inverse-primary: #8ad6a8;
-  --m3-outline: #727972;
-  --m3-outline-variant: #c0c9c1;
+  --m3-primary-container: #E4F9A6;
+  --m3-on-primary-container: #1B2400;
+  --m3-secondary-container: #E6E9DA;
+  --m3-on-secondary-container: #1A1C14;
+  --m3-surface-container-low: #F4F5F0;
+  --m3-surface-container: #EEEFEA;
+  --m3-surface-container-high: #E8E9E4;
+  --m3-inverse-surface: #2F302B;
+  --m3-inverse-on-surface: #F1F1EA;
+  --m3-inverse-primary: var(--lime);
+  --m3-outline: #74776A;
+  --m3-outline-variant: #C5C8B9;
   --m3-scrim: rgba(0, 0, 0, 0.32);
   /* Formas M3 */
   --m3-r-xs: 4px; --m3-r-sm: 8px; --m3-r-md: 12px; --m3-r-lg: 16px; --m3-r-xl: 28px;
@@ -59,6 +66,8 @@
   --success-soft: #e8f5e9;
   --error: #c13515;
   --error-soft: #fff4f2;
+  --warning: #7a4f00;
+  --warning-soft: #fff6dc;
 
   /* Cores das etapas */
   --col-gray: #717171;   --col-blue: #2f6fdb;   --col-teal: #00848a;  --col-green: #008a05;
@@ -102,7 +111,9 @@
 
 /* Escuro: html[data-theme=dark], definido em index.html/form.html (lib/theme.ts troca na hora) */
 :root[data-theme="dark"] {
-    --brand-soft: #0f2a1c;
+    --brand: var(--lime);
+    --brand-strong: var(--lime);
+    --brand-soft: #1C2208;
     --text: #f7f7f7;
     --text-secondary: #b0b0b0;
     --text-disabled: #6a6a6a;
@@ -116,23 +127,25 @@
     --success-soft: #0f2a12;
     --error: #ff6b4a;
     --error-soft: #331510;
+    --warning: #ffc95c;
+    --warning-soft: #2e2208;
     --col-gray: #a0a0a0;   --col-blue: #7aa7ff;   --col-teal: #4cc4c9;  --col-green: #5cc85f;
     --col-yellow: #f0c24b; --col-orange: #ff9a52; --col-red: #ff6b4a;   --col-purple: #b48cff;
     --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.5);
-    --m3-primary: #8ad6a8;
-    --m3-on-primary: #003920;
-    --m3-primary-container: #005231;
-    --m3-on-primary-container: #a6f2c3;
-    --m3-secondary-container: #364b3d;
-    --m3-on-secondary-container: #d0e8d6;
-    --m3-surface-container-low: #181d1a;
-    --m3-surface-container: #1c211d;
-    --m3-surface-container-high: #262b27;
-    --m3-inverse-surface: #e0e4df;
-    --m3-inverse-on-surface: #2d312e;
-    --m3-inverse-primary: #0a6e41;
-    --m3-outline: #8b938b;
-    --m3-outline-variant: #404943;
+    --m3-primary: var(--lime);
+    --m3-on-primary: var(--ink);
+    --m3-primary-container: #3A4A00;
+    --m3-on-primary-container: #E4F9A6;
+    --m3-secondary-container: #3F4335;
+    --m3-on-secondary-container: #E1E5D1;
+    --m3-surface-container-low: #1A1B17;
+    --m3-surface-container: #1E1F1B;
+    --m3-surface-container-high: #292A25;
+    --m3-inverse-surface: #E4E3DB;
+    --m3-inverse-on-surface: #30312C;
+    --m3-inverse-primary: #4E6300;
+    --m3-outline: #8F9284;
+    --m3-outline-variant: #45483C;
     color-scheme: dark;
 }
 

@@ -44,3 +44,37 @@ export function parseMoney(s: string): number | null {
 
 const int = new Intl.NumberFormat("pt-BR");
 export const fmtInt = (n: number) => int.format(n);
+
+// Horários da agenda sempre no fuso da oficina (Salvador), mesmo se o aparelho estiver em outro
+export const SHOP_TZ = "America/Bahia";
+const slotDay = new Intl.DateTimeFormat("pt-BR", { timeZone: SHOP_TZ, weekday: "short", day: "2-digit", month: "2-digit" });
+const slotTime = new Intl.DateTimeFormat("pt-BR", { timeZone: SHOP_TZ, hour: "2-digit", minute: "2-digit" });
+/** ms → "sex., 11/12 · 08:00" */
+export const fmtSlot = (ms: number) => `${slotDay.format(new Date(ms))} · ${slotTime.format(new Date(ms))}`;
+export const fmtTime = (ms: number) => slotTime.format(new Date(ms));
+/** Link do WhatsApp para um número com DDI. */
+export const waLink = (e164: string, text?: string) => `https://wa.me/${e164}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
+
+// ---------- Datas da agenda (dia local da oficina, UTC−3 fixo)
+const SHOP_OFFSET = "-03:00";
+/** 'AAAA-MM-DD' → meia-noite em Salvador, em ms. */
+export const shopDayStart = (date: string) => Date.parse(`${date}T00:00:00${SHOP_OFFSET}`);
+/** 'AAAA-MM-DD' + minutos → ms. */
+export const shopMs = (date: string, min: number) => shopDayStart(date) + min * 60_000;
+/** Hoje em Salvador, 'AAAA-MM-DD'. */
+export const shopToday = (ms = Date.now()) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
+export const addDaysIso = (date: string, n: number) => {
+  const d = new Date(date + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
+};
+export const weekdayIso = (date: string) => new Date(date + "T12:00:00Z").getUTCDay();
+const longDay = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
+const shortDay = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+/** '2026-12-11' → "sexta-feira, 11 de dezembro" */
+export const fmtDayLong = (date: string) => longDay.format(new Date(date + "T12:00:00Z"));
+/** '2026-12-11' → "sex., 11 de dez." */
+export const fmtDayShort = (date: string) => shortDay.format(new Date(date + "T12:00:00Z"));
+/** 480 → "8:00" (sem zero à esquerda, como na agenda do iOS) */
+export const fmtMin = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+/** "08:30" ↔ 510 para <input type="time"> */
+export const minToTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+export const timeToMin = (s: string) => { const [h, m] = s.split(":").map(Number); return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : NaN; };

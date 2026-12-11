@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.worker.json",
     "db:migrate:local": "wrangler d1 migrations apply mais-bike --local",
     "db:migrate:remote": "wrangler d1 migrations apply mais-bike --remote",
-    "deploy:ci": "wrangler d1 migrations apply mais-bike --remote --config wrangler.jsonc && wrangler deploy"
+    "deploy:ci": "node scripts/deploy.mjs"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.1",
@@ -27,6 +27,8 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
     "@tanstack/react-query": "^5.108.6",
     "hono": "^4.13.23",
     "react": "^19.3.1",

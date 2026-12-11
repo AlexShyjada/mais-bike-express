@@ -1,0 +1,209 @@
+/** Ficha do pedido: bike, orçamento em itens (com baixa no estoque) e histórico. */
+import { useEffect, useState } from "react";
+import {
+  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, ORDER_LINE_KIND_LABELS,
+  bikeLabel, linesTotal, stockMetrics,
+  type AppointmentStatus, type Bike, type BikeKind, type OrderDetail, type OrderEvent, type OrderLineInput, type OrderLineKind,
+} from "../../../shared/types";
+import { errorMessage } from "../../lib/api";
+import { centsToInput, fmtDateTime, fmtMoney, fmtSlot, parseMoney, relTime } from "../../lib/format";
+import { Button, IconButton } from "../../ui/Button";
+import { Field, Input, Select, Textarea, fieldProps } from "../../ui/Field";
+import { useToast } from "../../ui/Toast";
+import { useSaveOrderBike, useSaveOrderLines, useStock } from "../queries";
+import s from "./Orders.module.css";
+
+// ---------- Bike
+
+type BikeForm = { id: string | null; kind: BikeKind; brand: string; model: string; rim: string; color: string; serial: string; notes: string };
+const toForm = (b: Bike | null): BikeForm =>
+  b ? { id: b.id, kind: b.kind, brand: b.brand, model: b.model, rim: b.rim, color: b.color, serial: b.serial, notes: b.notes }
+    : { id: null, kind: "outra", brand: "", model: "", rim: "", color: "", serial: "", notes: "" };
+
+export function BikeBlock({ o }: { o: OrderDetail }) {
+  const [editing, setEditing] = useState(false);
+  const [f, setF] = useState<BikeForm>(toForm(o.bike));
+  const save = useSaveOrderBike();
+  const toast = useToast();
+  useEffect(() => { if (!editing) setF(toForm(o.bike)); }, [o.bike, editing]);
+  const set = (p: Partial<BikeForm>) => setF((x) => ({ ...x, ...p }));
+  const others = o.customer_bikes.filter((b) => b.id !== o.bike?.id);
+
+  return (
+    <section className={s.block} aria-labelledby="d-bike">
+      <div className={s.blockHead}>
+        <h3 id="d-bike" className={s.blockTitle}>Bike</h3>
+        {!editing && <Button variant="link" size="sm" icon="edit" onClick={() => setEditing(true)}>{o.bike ? "Editar" : "Cadastrar"}</Button>}
+      </div>
+      {!editing ? (
+        o.bike ? (
+          <>
+            <p className={s.big}>{bikeLabel(o.bike)}</p>
+            {o.bike.serial && <p>Nº de série: {o.bike.serial}</p>}
+            {o.bike.notes && <p className={s.pre}>{o.bike.notes}</p>}
+            {(o.bike.order_count ?? 0) > 1 && <p className={s.muted}>{o.bike.order_count} pedidos com esta bike.</p>}
+            {others.length > 0 && <p className={s.muted}>O cliente tem mais {others.length === 1 ? "1 bike" : `${others.length} bikes`} cadastrada{others.length > 1 ? "s" : ""}.</p>}
+          </>
+        ) : <p className={s.muted}>Pedido feito antes do cadastro de bikes.</p>
+      ) : (
+        <div className={s.form}>
+          {o.customer_bikes.length > 0 && (
+            <Field label="Qual bike">{(ids) => (
+              <Select {...fieldProps(ids)} value={f.id ?? ""} onChange={(e) => setF(toForm(o.customer_bikes.find((b) => b.id === e.target.value) ?? null))}>
+                {o.customer_bikes.map((b) => <option key={b.id} value={b.id}>{bikeLabel(b) || "Bike sem descrição"}</option>)}
+                <option value="">Outra bike (nova)</option>
+              </Select>
+            )}</Field>
+          )}
+          <div className={s.grid2}>
+            <Field label="Tipo">{(ids) => (
+              <Select {...fieldProps(ids)} value={f.kind} onChange={(e) => set({ kind: e.target.value as BikeKind })}>
+                {BIKE_KINDS.map((k) => <option key={k} value={k}>{BIKE_KIND_LABELS[k]}</option>)}
+              </Select>
+            )}</Field>
+            <Field label="Aro">{(ids) => (
+              <Select {...fieldProps(ids)} value={f.rim} onChange={(e) => set({ rim: e.target.value })}>
+                <option value="">Não informado</option>
+                {BIKE_RIMS.map((r) => <option key={r} value={r}>{r}</option>)}
+              </Select>
+            )}</Field>
+            <Field label="Marca">{(ids) => <Input {...fieldProps(ids)} value={f.brand} maxLength={60} onChange={(e) => set({ brand: e.target.value })} />}</Field>
+            <Field label="Modelo">{(ids) => <Input {...fieldProps(ids)} value={f.model} maxLength={80} onChange={(e) => set({ model: e.target.value })} />}</Field>
+            <Field label="Cor">{(ids) => <Input {...fieldProps(ids)} value={f.color} maxLength={40} onChange={(e) => set({ color: e.target.value })} />}</Field>
+            <Field label="Nº de série" help="Gravado embaixo do quadro.">{(ids) => <Input {...fieldProps(ids)} value={f.serial} maxLength={60} onChange={(e) => set({ serial: e.target.value })} />}</Field>
+          </div>
+          <Field label="Observações da bike">{(ids) => <Textarea {...fieldProps(ids)} rows={2} maxLength={500} value={f.notes} onChange={(e) => set({ notes: e.target.value })} />}</Field>
+          <div className={s.actions}>
+            <Button variant="link" onClick={() => setEditing(false)}>Cancelar</Button>
+            <Button loading={save.isPending} onClick={() => save.mutate({ orderId: o.id, ...f }, {
+              onSuccess: () => { toast("Bike salva."); setEditing(false); },
+              onError: (e) => toast(errorMessage(e), { type: "error" }),
+            })}>Salvar bike</Button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------- Orçamento em itens
+
+type Row = OrderLineInput & { key: string; price: string };
+let seq = 0;
+const toRows = (o: OrderDetail): Row[] => o.lines.map((l) => ({ ...l, key: l.id, price: centsToInput(l.unit_cents) || "0,00" }));
+
+export function BudgetBlock({ o }: { o: OrderDetail }) {
+  const stock = useStock();
+  const save = useSaveOrderLines();
+  const toast = useToast();
+  const [rows, setRows] = useState<Row[]>(() => toRows(o));
+  const [dirty, setDirty] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { if (!dirty) setRows(toRows(o)); }, [o.lines, dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const supplies = (stock.data ?? []).filter((i) => i.kind === "supply");
+  const change = (next: Row[]) => { setRows(next); setDirty(true); setError(null); };
+  const add = (kind: OrderLineKind, stockId?: string) => {
+    const item = supplies.find((i) => i.id === stockId);
+    const unit = item ? Math.round(item.price_cents / Math.max(item.quantity, 1)) : 0;
+    change([...rows, { key: `n${++seq}`, kind, stock_item_id: item?.id ?? null, description: item?.name ?? (kind === "labor" ? "Mão de obra" : ""), quantity: 1, unit_cents: unit, price: centsToInput(unit) || "" }]);
+  };
+  const upd = (i: number, p: Partial<Row>) => change(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  const parsed = rows.map((r) => ({ ...r, unit_cents: r.price.trim() ? parseMoney(r.price) : 0 }));
+  const total = linesTotal(parsed.map((r) => ({ quantity: r.quantity, unit_cents: r.unit_cents ?? 0 })));
+
+  const submit = () => {
+    const bad = parsed.findIndex((r) => r.unit_cents == null || !r.description.trim() || !(r.quantity >= 1));
+    if (bad >= 0) return setError(`Item ${bad + 1}: confira descrição, quantidade e valor.`);
+    save.mutate({
+      orderId: o.id,
+      lines: parsed.map(({ kind, stock_item_id, description, quantity, unit_cents }) => ({ kind, stock_item_id: kind === "part" ? stock_item_id : null, description: description.trim(), quantity, unit_cents: unit_cents! })),
+    }, {
+      onSuccess: () => { setDirty(false); toast("Orçamento salvo."); },
+      onError: (e) => setError(errorMessage(e)),
+    });
+  };
+
+  return (
+    <section className={s.block} aria-labelledby="d-orc">
+      <h3 id="d-orc" className={s.blockTitle}>Orçamento</h3>
+      {!o.lines.length && o.total_cents != null && !dirty && <p className={s.muted}>Valor fechado anterior: {fmtMoney(o.total_cents)}. Ao salvar itens, o total passa a ser a soma deles.</p>}
+      {rows.length > 0 && (
+        <ul className={s.lines}>
+          {rows.map((r, i) => {
+            const item = supplies.find((x) => x.id === r.stock_item_id);
+            const left = item ? stockMetrics(item).remaining : null;
+            return (
+              <li key={r.key} className={s.line}>
+                <span className={s.lineKind}>{ORDER_LINE_KIND_LABELS[r.kind]}</span>
+                <Input compact aria-label={`Item ${i + 1}: descrição`} value={r.description} maxLength={160} onChange={(e) => upd(i, { description: e.target.value })} />
+                <Input compact aria-label={`Item ${i + 1}: quantidade`} type="number" min={1} max={999} inputMode="numeric" className={s.qty} value={r.quantity}
+                  onChange={(e) => upd(i, { quantity: Math.max(1, Math.min(999, Number(e.target.value) || 1)) })} />
+                <Input compact aria-label={`Item ${i + 1}: valor unitário em reais`} inputMode="decimal" className={s.price} placeholder="0,00" value={r.price} onChange={(e) => upd(i, { price: e.target.value })} />
+                <span className={s.lineTotal}>{fmtMoney(r.quantity * (parsed[i].unit_cents ?? 0))}</span>
+                <IconButton icon="trash" label={`Remover item ${i + 1}`} onClick={() => change(rows.filter((_, j) => j !== i))} />
+                {left != null && <small className={s.lineNote}>Estoque: {left} restante{left === 1 ? "" : "s"}{left < r.quantity ? " · vai faltar" : ""}</small>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className={s.addRow}>
+        <Select compact aria-label="Adicionar peça do estoque" value="" onChange={(e) => e.target.value && add("part", e.target.value)}>
+          <option value="">+ Peça do estoque…</option>
+          {supplies.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+        </Select>
+        <Button variant="outline" size="sm" icon="plus" onClick={() => add("labor")}>Mão de obra</Button>
+        <Button variant="outline" size="sm" icon="plus" onClick={() => add("other")}>Outro item</Button>
+      </div>
+      <div className={s.totalRow}>
+        <span>Total</span><strong>{fmtMoney(rows.length ? total : o.total_cents ?? 0)}</strong>
+      </div>
+      {error && <p className={s.error} role="alert">{error}</p>}
+      {dirty && (
+        <div className={s.actions}>
+          <Button variant="link" onClick={() => { setDirty(false); setRows(toRows(o)); setError(null); }}>Desfazer</Button>
+          <Button loading={save.isPending} onClick={submit}>Salvar orçamento</Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------- Histórico
+
+const money = (v: unknown) => (v == null ? "sem valor" : fmtMoney(v as number));
+function eventText(e: OrderEvent): string {
+  const d = e.data as Record<string, string | number | null | undefined>;
+  switch (e.type) {
+    case "created": return "Pedido recebido pelo formulário";
+    case "stage": return `Etapa: ${d.from} → ${d.to}`;
+    case "notes": return "Anotações editadas";
+    case "budget": return `Orçamento: ${money(d.from)} → ${money(d.to)}${d.lines ? ` (${d.lines} ${d.lines === 1 ? "item" : "itens"})` : ""}`;
+    case "bike": return `Bike: ${d.to || "—"}`;
+    case "appointment": {
+      const what = `${APPOINTMENT_KIND_LABELS[d.kind as keyof typeof APPOINTMENT_KIND_LABELS] ?? "Horário"} de ${fmtSlot(d.starts_at as number)}`;
+      if (d.status_to) return `${what}: ${APPOINTMENT_STATUS_LABELS[d.status_to as AppointmentStatus].toLowerCase()}`;
+      return `${what}: ${d.user_from} → ${d.user_to}`;
+    }
+    default: return e.type;
+  }
+}
+
+export function HistoryBlock({ o }: { o: OrderDetail }) {
+  return (
+    <section className={s.block} aria-labelledby="d-hist">
+      <h3 id="d-hist" className={s.blockTitle}>Histórico</h3>
+      {!o.events.length ? <p className={s.muted}>Nada registrado ainda.</p> : (
+        <ol className={s.history}>
+          {o.events.map((e) => (
+            <li key={e.id}>
+              <span>{eventText(e)}</span>
+              <time dateTime={new Date(e.created_at).toISOString()} title={fmtDateTime(e.created_at)}>{relTime(e.created_at)} · {e.actor}</time>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}

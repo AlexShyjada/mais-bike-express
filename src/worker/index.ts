@@ -7,8 +7,13 @@ import type { AppEnv, Env } from "./env";
 import { HttpError, now, parseBody } from "./http";
 import { endSession, passwordMatches, requireAdmin, startSession } from "./auth";
 import { loginSchema } from "./schemas";
+import { deleteFiles, getFile, storageStatus } from "./storage";
 import { columns } from "./routes/columns";
 import { stock } from "./routes/stock";
+import { publicApi } from "./routes/public";
+import { appointments, orders } from "./routes/orders";
+import { calendars, services } from "./routes/services";
+import { agenda, exceptions, team, timeOff } from "./routes/team";
 
 const ORPHAN_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -55,6 +60,9 @@ app.post("/api/auth/logout", (c) => {
 });
 app.get("/api/auth/me", requireAdmin, (c) => c.json({ ok: true }));
 
+// ---------- Público (formulário de pedido)
+app.route("/api/public", publicApi);
+
 // ---------- Admin
 const admin = new Hono<AppEnv>();
 admin.use("*", requireAdmin);
@@ -64,6 +72,15 @@ admin.use("*", async (c, next) => {
 });
 admin.route("/columns", columns);
 admin.route("/stock", stock);
+admin.route("/orders", orders);
+admin.route("/appointments", appointments);
+admin.route("/services", services);
+admin.route("/calendars", calendars);
+admin.route("/agenda", agenda);
+admin.route("/team", team);
+admin.route("/time-off", timeOff);
+admin.route("/exceptions", exceptions);
+admin.get("/storage", async (c) => c.json(await storageStatus(c.env)));
 app.route("/api", admin);
 
 // Imagens (somente admin)
@@ -71,7 +88,7 @@ app.get("/files/:id", requireAdmin, async (c) => {
   const row = await c.env.DB.prepare("SELECT * FROM uploads WHERE id = ?").bind(c.req.param("id"))
     .first<{ r2_key: string; content_type: string; size: number; filename: string }>();
   if (!row) throw new HttpError(404, "Arquivo não encontrado.");
-  const obj = await c.env.BUCKET.get(row.r2_key);
+  const obj = await getFile(c.env, row.r2_key);
   if (!obj) throw new HttpError(404, "Arquivo não encontrado.");
   const filename = (row.filename || "imagem").replace(/[^\w.\- ]/g, "_");
   return new Response(obj.body, {
@@ -82,7 +99,7 @@ app.get("/files/:id", requireAdmin, async (c) => {
       "content-disposition": `inline; filename="${filename}"`,
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
-      etag: obj.httpEtag,
+      etag: obj.etag,
     },
   });
 });
@@ -92,13 +109,24 @@ async function cleanupOrphanUploads(env: Env) {
     "SELECT id, r2_key FROM uploads WHERE order_id IS NULL AND created_at < ? LIMIT 500"
   ).bind(now() - ORPHAN_UPLOAD_TTL_MS).all<{ id: string; r2_key: string }>();
   if (!results.length) return;
-  await env.BUCKET.delete(results.map((r) => r.r2_key));
+  await deleteFiles(env, results.map((r) => r.r2_key));
   await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM uploads WHERE id = ?").bind(r.id)));
+}
+
+/** LGPD: o hash de IP só serve para limitar abuso; depois de 30 dias não tem por que guardar. */
+const IP_RETENTION_MS = 30 * 86_400_000;
+async function forgetOldIps(env: Env) {
+  const before = now() - IP_RETENTION_MS;
+  await env.DB.batch([
+    env.DB.prepare("UPDATE orders SET ip_hash = '' WHERE ip_hash != '' AND created_at < ?").bind(before),
+    env.DB.prepare("UPDATE uploads SET ip_hash = '' WHERE ip_hash != '' AND created_at < ?").bind(before),
+  ]);
 }
 
 export default {
   fetch: app.fetch,
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(cleanupOrphanUploads(env));
+    ctx.waitUntil(forgetOldIps(env));
   },
 } satisfies ExportedHandler<Env>;

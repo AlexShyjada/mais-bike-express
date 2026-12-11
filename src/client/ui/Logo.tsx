@@ -1,25 +1,19 @@
 import s from "./Logo.module.css";
+import { BRAND_INK, BRAND_LIME, LOGO_BAR, LOGO_BIKEXPRESS, LOGO_MAIS, LOGO_VIEWBOX } from "./logoPaths";
 
-/** Logo provisório da Mais Bike — substituir pela identidade visual definitiva. */
+/** Marca compacta (favicon, barra do celular): M branco e faixa lime sobre preto. */
 export function LogoMark() {
-  return (
-    <svg className={s.mark} viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor" />
-      <g fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="9.5" cy="19.5" r="4.5" />
-        <circle cx="22.5" cy="19.5" r="4.5" />
-        <path d="M9.5 19.5l3.5-7h7l2.5 7M13 12.5l3 7h-6.5M20 12.5l-1.2-2.5h-2.6" />
-      </g>
-    </svg>
-  );
+  return <img className={s.mark} src="/icons/icon.svg" alt="" width={32} height={32} />;
 }
 
+/** Logo Mais Bikexpress. "MAIS" segue a cor do texto (preto no claro, branco no escuro). */
 export function Logo() {
   return (
-    <span className={s.logo}>
-      <LogoMark />
-      <span>mais bike</span>
-    </span>
+    <svg className={s.logo} viewBox={LOGO_VIEWBOX} role="img" aria-label="Mais Bikexpress">
+      <path fill="currentColor" d={LOGO_MAIS} />
+      <path fill={BRAND_LIME} d={LOGO_BAR} />
+      <path fill={BRAND_INK} d={LOGO_BIKEXPRESS} />
+    </svg>
   );
 }
 

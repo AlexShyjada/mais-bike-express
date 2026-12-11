@@ -246,3 +246,274 @@ export function stockMetrics(i: Pick<StockItem, "kind" | "quantity" | "used" | "
     value: (i.price_cents * (uses - paid)) / uses,
   };
 }
+
+// ---------- Serviços e pedidos (site público)
+
+export type SchedulingMode = "none" | "slot";
+
+/** Serviço como o site mostra: a versão publicada em uso. */
+export interface PublicService {
+  id: string;
+  slug: string;
+  version_id: string;
+  name: string;
+  description: string;
+  price_from_cents: number | null;
+  scheduling_mode: SchedulingMode;
+  duration_min: number | null;
+  /** pickup = a equipe vai buscar a bike no horário; service = o cliente vem no horário. */
+  appointment_kind: "service" | "pickup";
+  questions: Question[];
+}
+
+export interface PublicSlot {
+  start_min: number; // minutos desde 00:00 no fuso da oficina
+  label: string; // "08:30"
+}
+
+export interface PublicDay {
+  date: string; // AAAA-MM-DD
+  weekday: number;
+  slots: PublicSlot[];
+}
+
+export interface PublicOrderInput {
+  customer: { name: string; phone: string; email?: string };
+  bike: BikeInput;
+  service_version_id: string;
+  answers: Record<string, AnswerValue>;
+  slot?: { date: string; start_min: number } | null;
+  website?: string; // honeypot
+}
+
+export interface PublicOrderResult {
+  number: number;
+  service_name: string;
+  slot: { date: string; start_min: number; label: string } | null;
+}
+
+export interface PublicLimits {
+  max_upload_bytes: number;
+  image_types: readonly string[];
+}
+
+/** Pergunta visível de acordo com as respostas (show_if encadeado). Mesma regra no site e na API. */
+export function visibleQuestions(questions: Question[], answers: Record<string, AnswerValue>): Question[] {
+  const visible = new Set<string>();
+  const out: Question[] = [];
+  for (const q of questions) {
+    const cond = q.show_if;
+    if (cond) {
+      if (!visible.has(cond.question_id)) continue;
+      const v = answers[cond.question_id];
+      const vals = Array.isArray(v) ? v : typeof v === "string" ? [v] : [];
+      if (!vals.some((x) => cond.equals.includes(x))) continue;
+    }
+    visible.add(q.id);
+    out.push(q);
+  }
+  return out;
+}
+
+export const minToLabel = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/** Telefone BR → só dígitos com DDI 55. Retorna null se não parecer um celular/fixo válido. */
+export function normalizePhone(raw: string): string | null {
+  let d = raw.replace(/\D/g, "");
+  if (d.startsWith("55") && (d.length === 12 || d.length === 13)) d = d.slice(2);
+  if (d.length !== 10 && d.length !== 11) return null;
+  if (d.length === 11 && d[2] !== "9") return null;
+  return "55" + d;
+}
+
+export function formatPhone(e164: string) {
+  const d = e164.replace(/^55/, "");
+  return d.length === 11 ? `(${d.slice(0, 2)}) ${d[2]} ${d.slice(3, 7)}-${d.slice(7)}` : `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+}
+
+// ---------- Pedidos (painel)
+
+export type AppointmentStatus = "requested" | "confirmed" | "in_progress" | "done" | "no_show" | "canceled" | "rescheduled";
+export const APPOINTMENT_STATUS_LABELS: Record<AppointmentStatus, string> = {
+  requested: "Pedido pelo cliente",
+  confirmed: "Confirmado",
+  in_progress: "Em andamento",
+  done: "Concluído",
+  no_show: "Cliente ausente",
+  canceled: "Cancelado",
+  rescheduled: "Remarcado",
+};
+export const APPOINTMENT_KIND_LABELS = { service: "Atendimento", pickup: "Coleta", delivery: "Entrega" } as const;
+
+export interface AppointmentInfo {
+  id: string;
+  kind: keyof typeof APPOINTMENT_KIND_LABELS;
+  starts_at: number;
+  status: AppointmentStatus;
+  user_name: string;
+}
+
+export interface OrderSummary {
+  id: string;
+  number: number;
+  column_id: string;
+  position: number;
+  title: string;
+  customer_name: string;
+  customer_phone: string;
+  total_cents: number | null;
+  created_at: number;
+  updated_at: number;
+  service_name: string;
+  image_count: number;
+  district: string | null;
+  bike_label: string;
+  appointment: AppointmentInfo | null;
+}
+
+export interface OrderDetail {
+  id: string;
+  number: number;
+  column_id: string;
+  title: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string | null;
+  notes: string;
+  total_cents: number | null;
+  created_at: number;
+  updated_at: number;
+  items: { id: string; service_id: string; service_name: string; version: number; price_cents: number | null; answers: Answer[] }[];
+  appointments: (AppointmentInfo & { order_item_id: string; ends_at: number; user_id: string; calendar_id: string })[];
+  files: UploadFile[];
+  staff: { id: string; name: string; calendar_id: string }[];
+  bike: Bike | null;
+  /** Outras bikes do mesmo cliente (para trocar a bike do pedido). */
+  customer_bikes: Bike[];
+  lines: OrderLine[];
+  events: OrderEvent[];
+}
+
+// ---------- Serviços (painel)
+
+export interface ServiceVersion {
+  id: string;
+  service_id: string;
+  version: number;
+  name: string;
+  description: string;
+  price_from_cents: number | null;
+  scheduling_mode: SchedulingMode;
+  appointment_kind: "service" | "pickup";
+  calendar_id: string | null;
+  duration_min: number | null;
+  slot_step_min: number;
+  buffer_min: number;
+  min_notice_hours: number;
+  max_days_ahead: number;
+  questions: Question[];
+  published_at: number | null;
+  created_at: number;
+}
+
+export interface ServiceSummary {
+  id: string;
+  slug: string;
+  position: number;
+  archived: boolean;
+  name: string;
+  published_version: number | null;
+  scheduling_mode: SchedulingMode | null;
+  has_draft: boolean;
+  order_count: number;
+}
+
+export interface ServiceAdmin {
+  id: string;
+  slug: string;
+  archived: boolean;
+  published: ServiceVersion | null;
+  draft: ServiceVersion | null;
+  order_count: number;
+}
+
+export type ServiceDraftInput = Omit<ServiceVersion, "id" | "service_id" | "version" | "published_at" | "created_at">;
+
+// ---------- Agenda e equipe (painel)
+export type StaffRole = "owner" | "staff" | "mechanic" | "courier";
+export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
+  owner: "Dono(a)", staff: "Atendimento", mechanic: "Mecânico(a)", courier: "Coletor(a)",
+};
+export const WEEKDAY_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] as const;
+export const WEEKDAY_LONG = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"] as const;
+
+export interface MinRange { start: number; end: number }
+export interface ShiftRow { weekday: number; starts_min: number; ends_min: number }
+export interface TimeOff { id: string; user_id: string; starts_at: number; ends_at: number; reason: string }
+export interface ScheduleException {
+  id: string; calendar_id: string | null; date: string; opens_min: number | null; closes_min: number | null; reason: string;
+}
+export interface StaffMember {
+  id: string; name: string; role: StaffRole; active: boolean;
+  /** Escala semanal por agenda (calendar_id → turnos). */
+  schedules: Record<string, ShiftRow[]>;
+  /** Folgas que ainda não terminaram. */
+  time_off: TimeOff[];
+}
+export interface TeamData { staff: StaffMember[]; exceptions: ScheduleException[]; calendars: { id: string; name: string }[] }
+
+export interface AgendaAppointment {
+  id: string; order_id: string; order_number: number; customer_name: string; service_name: string; district: string | null;
+  kind: keyof typeof APPOINTMENT_KIND_LABELS; status: AppointmentStatus; calendar_id: string;
+  starts_at: number; ends_at: number; user_id: string;
+}
+export interface AgendaDay {
+  date: string; weekday: number;
+  /** Expediente da agenda no dia (já com feriado/horário especial aplicado). */
+  hours: MinRange[];
+  exception: string | null;
+  staff: { user_id: string; shifts: MinRange[]; off: (MinRange & { reason: string })[] }[];
+}
+export interface AgendaView {
+  calendar_id: string;
+  days: AgendaDay[];
+  staff: { id: string; name: string; role: StaffRole }[];
+  appointments: AgendaAppointment[];
+}
+
+// ---------- Bikes
+export const BIKE_KINDS = ["urbana", "mtb", "speed", "eletrica", "infantil", "outra"] as const;
+export type BikeKind = (typeof BIKE_KINDS)[number];
+export const BIKE_KIND_LABELS: Record<BikeKind, string> = {
+  urbana: "Urbana", mtb: "MTB", speed: "Speed", eletrica: "Elétrica", infantil: "Infantil", outra: "Outra",
+};
+export const BIKE_RIMS = ["12", "16", "20", "24", "26", "27,5", "29", "700c"] as const;
+export interface BikeInput { kind: BikeKind; brand: string; model: string; rim: string; color: string }
+export interface Bike extends BikeInput { id: string; serial: string; notes: string; order_count?: number }
+/** "MTB Caloi Explorer · aro 29 · preta" */
+export function bikeLabel(b: Partial<BikeInput> | null | undefined) {
+  if (!b) return "";
+  const name = [b.kind ? BIKE_KIND_LABELS[b.kind as BikeKind] : "", b.brand, b.model].map((x) => (x ?? "").trim()).filter(Boolean).join(" ");
+  return [name, b.rim ? `aro ${b.rim}` : "", (b.color ?? "").trim().toLowerCase()].filter(Boolean).join(" · ");
+}
+
+// ---------- Orçamento em itens
+export type OrderLineKind = "part" | "labor" | "other";
+export const ORDER_LINE_KIND_LABELS: Record<OrderLineKind, string> = { part: "Peça", labor: "Mão de obra", other: "Outro" };
+export interface OrderLineInput {
+  kind: OrderLineKind; stock_item_id: string | null; description: string; quantity: number; unit_cents: number;
+}
+export interface OrderLine extends OrderLineInput { id: string }
+export const linesTotal = (lines: Pick<OrderLineInput, "quantity" | "unit_cents">[]) => lines.reduce((s, l) => s + l.quantity * l.unit_cents, 0);
+
+// ---------- Histórico do pedido
+export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes";
+export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
+
+/** GET /api/storage: quanto do armazenamento de fotos já foi usado. */
+export type StorageStatus = {
+  backend: "cloudinary" | "r2" | "d1";
+  percent: number | null;
+  level: "ok" | "warning" | "full";
+  detail: string;
+};

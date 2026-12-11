@@ -136,3 +136,6 @@ export function Switch({ label, className, ...p }: Omit<InputHTMLAttributes<HTML
     </label>
   );
 }
+
+/** Liga o controle ao Field: <Input {...fieldProps(f)} />. */
+export const fieldProps = (f: FieldIds) => ({ id: f.id, "aria-describedby": f.describedBy, "aria-invalid": f.invalid || undefined });
