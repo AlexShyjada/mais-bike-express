@@ -9,10 +9,11 @@
   // GitHub Actions (scripts/deploy.mjs), que descobre a conta pelo API token. Ver README.
 
   // Site público (/) e sistema (/painel) gerados pelo Vite.
-  // Só estas rotas passam primeiro pelo Worker; o resto é servido direto como arquivo estático.
+  // Só estas rotas passam primeiro pelo Worker (home e páginas de serviço recebem o catálogo do banco);
+  // o resto é servido direto como arquivo estático.
   "assets": {
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/files/*", "/painel/*"]
+    "run_worker_first": ["/", "/servicos", "/servicos/*", "/pagina", "/pagina.html", "/api/*", "/files/*", "/painel/*"]
   },
 
   // Banco: o deploy cria o D1 "mais-bike" e troca este id na hora (o id real não fica no repositório)

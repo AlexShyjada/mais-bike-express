@@ -13,10 +13,10 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import type { Question, ServiceAdmin, ServiceSummary, ServiceVersion } from "../../shared/types";
+import { parsePage, type Question, type ServiceAdmin, type ServiceSummary, type ServiceVersion } from "../../shared/types";
 import type { AppEnv } from "../env";
 import { HttpError, now, parseBody, slugify, uuid } from "../http";
-import { questionSchema } from "../schemas";
+import { pageSchema, questionSchema } from "../schemas";
 
 export const services = new Hono<AppEnv>();
 export const calendars = new Hono<AppEnv>();
@@ -26,8 +26,9 @@ calendars.get("/", async (c) => {
   return c.json(results);
 });
 
-type VRow = Omit<ServiceVersion, "questions"> & { questions: string };
-const toVersion = (r: VRow | null): ServiceVersion | null => (r ? { ...r, questions: JSON.parse(r.questions) as Question[] } : null);
+type VRow = Omit<ServiceVersion, "questions" | "page"> & { questions: string; page: string };
+const toVersion = (r: VRow | null): ServiceVersion | null =>
+  (r ? { ...r, questions: JSON.parse(r.questions) as Question[], page: parsePage(r.page) } : null);
 
 services.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
@@ -105,6 +106,7 @@ const draftSchema = z
     min_notice_hours: minutes("Antecedência mínima", 0, 24 * 30).default(0),
     max_days_ahead: minutes("Dias à frente", 1, 365).default(30),
     questions: z.array(questionSchema).max(60),
+    page: pageSchema,
   })
   .superRefine((d, ctx) => {
     if (d.scheduling_mode === "slot") {
@@ -136,16 +138,17 @@ services.put("/:id/draft", async (c) => {
   const vals = [
     d.name, d.description, d.price_from_cents, d.scheduling_mode, slot ? d.appointment_kind : "service", slot ? d.calendar_id : null,
     slot ? d.duration_min : null, d.slot_step_min, d.buffer_min, d.min_notice_hours, d.max_days_ahead, JSON.stringify(d.questions),
+    JSON.stringify(d.page),
   ];
-  const cols = "name = ?, description = ?, price_from_cents = ?, scheduling_mode = ?, appointment_kind = ?, calendar_id = ?, duration_min = ?, slot_step_min = ?, buffer_min = ?, min_notice_hours = ?, max_days_ahead = ?, questions = ?";
+  const cols = "name = ?, description = ?, price_from_cents = ?, scheduling_mode = ?, appointment_kind = ?, calendar_id = ?, duration_min = ?, slot_step_min = ?, buffer_min = ?, min_notice_hours = ?, max_days_ahead = ?, questions = ?, page = ?";
   if (svc.draft) {
     await db.prepare(`UPDATE service_versions SET ${cols} WHERE id = ? AND published_at IS NULL`).bind(...vals, svc.draft.id).run();
   } else {
     const next = ((await db.prepare("SELECT MAX(version) AS m FROM service_versions WHERE service_id = ?").bind(id).first<number>("m")) ?? 0) + 1;
     await db.prepare(
       `INSERT INTO service_versions (id, service_id, version, name, description, price_from_cents, scheduling_mode, appointment_kind, calendar_id,
-         duration_min, slot_step_min, buffer_min, min_notice_hours, max_days_ahead, questions, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+         duration_min, slot_step_min, buffer_min, min_notice_hours, max_days_ahead, questions, page, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).bind(uuid(), id, next, ...vals, now()).run();
   }
   await db.prepare("UPDATE services SET updated_at = ? WHERE id = ?").bind(now(), id).run();
@@ -168,7 +171,7 @@ services.post("/:id/publish", async (c) => {
   const svc = await load(db, id);
   if (!svc.draft) throw new HttpError(409, "Não há rascunho para publicar.");
   // Revalida (o rascunho pode ter sido salvo antes de uma regra nova)
-  const check = draftSchema.safeParse({ ...svc.draft, questions: svc.draft.questions });
+  const check = draftSchema.safeParse(svc.draft);
   if (!check.success) throw new HttpError(422, check.error.issues[0]?.message ?? "Rascunho inválido.");
   const t = now();
   await db.batch([

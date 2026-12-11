@@ -264,6 +264,73 @@ export interface PublicService {
   /** pickup = a equipe vai buscar a bike no horário; service = o cliente vem no horário. */
   appointment_kind: "service" | "pickup";
   questions: Question[];
+  page: ServicePage;
+}
+
+// ---------- Página do serviço no site (preenchida no cadastro do serviço, versionada com ele)
+
+export const SERVICE_CATEGORIES = [
+  { id: "revisao", label: "Revisões" },
+  { id: "freios", label: "Freios" },
+  { id: "transmissao", label: "Câmbio e transmissão" },
+  { id: "rodas", label: "Rodas e pneus" },
+  { id: "suspensao", label: "Suspensão e componentes" },
+  { id: "montagem", label: "Montagem e upgrades" },
+  { id: "cuidados", label: "Lavagem e bike fit" },
+  { id: "logistica", label: "Coleta, entrega e viagem" },
+] as const;
+export type ServiceCategory = (typeof SERVICE_CATEGORIES)[number]["id"];
+
+/** Fotos do site (public/site/fotos/<id>.webp) que o cadastro do serviço pode usar. */
+export const SITE_PHOTOS = [
+  { id: "oficina", label: "Oficina", alt: "Mecânico regulando o câmbio de uma bike speed no cavalete da oficina" },
+  { id: "mecanico", label: "Mecânico", alt: "Mecânico da oficina sorrindo ao lado de uma mountain bike no cavalete" },
+  { id: "atendimento", label: "Atendimento", alt: "Mecânicos conversando com uma cliente que trouxe a bike speed" },
+  { id: "transmissao", label: "Transmissão", alt: "Mãos de luva lubrificando a corrente e o cassete de uma bike" },
+  { id: "corrente", label: "Corrente", alt: "Mecânico trocando a corrente da bike com o extrator" },
+  { id: "freios", label: "Freios", alt: "Mecânico regulando a pinça do freio a disco hidráulico" },
+  { id: "rodas", label: "Rodas", alt: "Mecânico centrando uma roda no centralizador" },
+  { id: "suspensao", label: "Suspensão", alt: "Garfo de suspensão desmontado para revisão na bancada" },
+  { id: "montagem", label: "Montagem", alt: "Bike nova saindo da caixa para ser montada na oficina" },
+  { id: "lavagem", label: "Lavagem", alt: "Bike coberta de espuma sendo lavada na entrada da oficina" },
+  { id: "bikefit", label: "Bike fit", alt: "Ciclista no rolo enquanto o fitter mede o ângulo do joelho" },
+  { id: "eletrica", label: "Bike elétrica", alt: "Mecânico testando a bateria e o motor de uma bike elétrica" },
+  { id: "viagem", label: "Viagem", alt: "Bike speed desmontada sendo embalada numa mala de viagem" },
+  { id: "coleta", label: "Coleta", alt: "Coletor colocando uma bike na van numa rua de Salvador" },
+] as const;
+export type SitePhoto = (typeof SITE_PHOTOS)[number]["id"];
+
+export interface ServiceFaq { q: string; a: string }
+
+export interface ServicePage {
+  category: ServiceCategory;
+  /** Foto do topo da página (id de SITE_PHOTOS). */
+  photo: SitePhoto;
+  /** Título grande da página; vazio = usa o nome do serviço. */
+  headline: string;
+  /** Texto de abertura (1 ou 2 parágrafos, separados por linha em branco). */
+  intro: string;
+  /** O que está incluso, um item por linha no editor. */
+  includes: string[];
+  /** Prazo mostrado ao cliente, ex.: "Pronta no mesmo dia". */
+  turnaround: string;
+  /** Destaque na home (até 6 aparecem lá). */
+  featured: boolean;
+  faq: ServiceFaq[];
+}
+
+export const EMPTY_PAGE: ServicePage = {
+  category: "revisao", photo: "oficina", headline: "", intro: "", includes: [], turnaround: "", featured: false, faq: [],
+};
+
+/** Lê o JSON da coluna page completando o que faltar (versões antigas têm "{}"). */
+export function parsePage(json: string | null | undefined): ServicePage {
+  let raw: Partial<ServicePage> = {};
+  try { raw = JSON.parse(json || "{}") as Partial<ServicePage>; } catch { /* mantém vazio */ }
+  const page = { ...EMPTY_PAGE, ...raw };
+  if (!SERVICE_CATEGORIES.some((c) => c.id === page.category)) page.category = EMPTY_PAGE.category;
+  if (!SITE_PHOTOS.some((p) => p.id === page.photo)) page.photo = EMPTY_PAGE.photo;
+  return page;
 }
 
 export interface PublicSlot {
@@ -412,6 +479,7 @@ export interface ServiceVersion {
   min_notice_hours: number;
   max_days_ahead: number;
   questions: Question[];
+  page: ServicePage;
   published_at: number | null;
   created_at: number;
 }

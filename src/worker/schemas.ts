@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CHOICE_TYPES, COLUMN_COLORS, QUESTION_TYPES, STOCK_KINDS } from "../shared/types";
+import { CHOICE_TYPES, COLUMN_COLORS, EMPTY_PAGE, QUESTION_TYPES, SERVICE_CATEGORIES, SITE_PHOTOS, STOCK_KINDS } from "../shared/types";
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -70,3 +70,21 @@ export const stockItemSchema = z
   });
 
 export const stockUseSchema = z.object({ delta: z.number().int().min(-1000).max(1000) });
+
+/** Conteúdo da página do serviço no site (/servicos/:slug). */
+export const pageSchema = z
+  .object({
+    category: z.enum(SERVICE_CATEGORIES.map((c) => c.id) as [string, ...string[]]).catch(EMPTY_PAGE.category),
+    photo: z.enum(SITE_PHOTOS.map((p) => p.id) as [string, ...string[]]).catch(EMPTY_PAGE.photo),
+    headline: text(120).default(""),
+    intro: text(2000).default(""),
+    includes: z.array(text(160)).max(20).default([]).transform((l) => l.filter(Boolean)),
+    turnaround: text(80).default(""),
+    featured: z.boolean().default(false),
+    faq: z
+      .array(z.object({ q: text(200), a: text(1000) }))
+      .max(12)
+      .default([])
+      .transform((l) => l.filter((f) => f.q && f.a)),
+  })
+  .default(EMPTY_PAGE) as unknown as z.ZodType<import("../shared/types").ServicePage>;
