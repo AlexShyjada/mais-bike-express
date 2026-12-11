@@ -1,6 +1,7 @@
 /**
  * Mais Bike — API (Hono) rodando em Cloudflare Workers, com D1 e R2.
- * O site público (/) e o sistema (/painel) são assets estáticos; só /api/*, /painel* e /files/* passam por aqui.
+ * Site público: a home e as páginas de serviço passam por aqui (site.ts) para entrar o catálogo do banco;
+ * o resto do site e o sistema (/painel) são assets estáticos.
  */
 import { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
@@ -14,6 +15,7 @@ import { publicApi } from "./routes/public";
 import { appointments, orders } from "./routes/orders";
 import { calendars, services } from "./routes/services";
 import { agenda, exceptions, team, timeOff } from "./routes/team";
+import { site } from "./site";
 
 const ORPHAN_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -35,6 +37,9 @@ app.use("*", async (c, next) => {
   await next();
   c.header("x-content-type-options", "nosniff");
 });
+
+// Site público com o catálogo do banco: home, /servicos e /servicos/:slug
+app.route("/", site);
 
 // Sistema (SPA React): qualquer rota em /painel/* devolve painel.html; o React Router cuida do resto.
 app.get("/painel/*", async (c) => {

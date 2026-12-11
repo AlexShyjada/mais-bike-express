@@ -1,83 +1,294 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#ffffff">
-  <script>try{var p=localStorage.getItem("maisbike:theme"),d=p==="dark"||(p!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";document.querySelector('meta[name=theme-color]').content=d?"#121212":"#ffffff"}catch(e){}</script>
-  <title>Mais Bikexpress — Oficina de bike em Salvador</title>
-  <meta name="description" content="Revisão, manutenção e conserto de bicicletas. Peça seu serviço pelo site e agende o melhor horário.">
+  <meta name="theme-color" content="#0B0B0B">
+  <title>Mais Bikexpress | Oficina de bike em Salvador com coleta e entrega</title>
+  <meta name="description" content="Revisão, freios, câmbio, rodas, suspensão e montagem de bikes em Salvador. A gente busca a sua bike, faz o serviço e devolve. Peça online.">
+  <meta property="og:title" content="Mais Bikexpress | Oficina de bike em Salvador">
+  <meta property="og:description" content="Cuidamos da sua bike sem você sair de casa: coleta, manutenção e entrega.">
+  <meta property="og:image" content="/site/fotos/oficina-1600.webp">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="preload" as="image" href="/site/fotos/oficina-1600.webp" imagesrcset="/site/fotos/oficina-800.webp 800w, /site/fotos/oficina-1600.webp 1600w" imagesizes="100vw">
   <link rel="stylesheet" href="/src/site/site.css">
+  <script type="module" src="/src/site/site.ts"></script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BicycleStore","name":"Mais Bikexpress","description":"Oficina de bike em Salvador com coleta e entrega.","telephone":"+55 71 99949-0335","address":{"@type":"PostalAddress","addressLocality":"Salvador","addressRegion":"BA","addressCountry":"BR"},"sameAs":["https://www.instagram.com/maisbikexpress/"]}</script>
 </head>
-<body>
+<body class="page-dark-top">
+  <!--include:sprite-->
   <a class="skip" href="#conteudo">Pular para o conteúdo</a>
-  <header class="top">
-    <div class="wrap top-in">
-      <a class="brand" href="/" aria-label="Mais Bikexpress — início">
-        <svg class="brand-logo" viewBox="0 0 375.3 126.0" aria-hidden="true"><path fill="currentColor" d="M10.2 64 22.2 4H38.6L51.7 35.9L76.8 4H94L82.2 64H63.7L69.1 36.7L52.2 58.6H43.3L34 37L28.6 64ZM84.6 64 122.8 4H142.7L156.9 64H136.8L134.8 53.5H111.9L105.9 64ZM132 39 129.1 23.6 120.2 39ZM159.3 64 171.3 4H191.5L179.5 64ZM212.3 65.4Q207 65.4 202.1 64.6Q197.2 63.8 193.2 62.4Q189.2 61 186.3 59.3L194.1 44.4Q197.5 46.3 200.8 47.5Q204.2 48.7 207.6 49.3Q211 49.9 214.3 49.9Q217 49.9 218.8 49.5Q220.5 49.1 221.4 48.3Q222.3 47.5 222.3 46.4Q222.3 45.1 220.8 44.2Q219.2 43.3 216.7 42.7Q214.2 42 211.1 41.2Q208.1 40.5 205 39.4Q201.9 38.2 199.4 36.4Q196.9 34.6 195.3 31.9Q193.8 29.1 193.8 25.2Q193.8 18.3 197.4 13.3Q201.1 8.2 207.9 5.4Q214.7 2.6 224.1 2.6Q230.8 2.6 236.6 4Q242.4 5.3 246.6 7.8L239.3 22.5Q235.7 20.3 231.4 19.2Q227.2 18.1 222.8 18.1Q219.9 18.1 217.9 18.6Q216 19.2 215 20.1Q214 21.1 214 22.1Q214 23.5 215.5 24.4Q217.1 25.3 219.7 25.9Q222.2 26.5 225.3 27.3Q228.3 28 231.4 29.1Q234.4 30.1 237 31.9Q239.5 33.7 241.1 36.4Q242.6 39.1 242.6 43Q242.6 49.7 238.9 54.7Q235.3 59.7 228.4 62.5Q221.6 65.4 212.3 65.4Z"/><path fill="#C4EF3B" d="M14,74H375.33142857142855L361.33142857142855,126H0Z"/><path fill="#0B0B0B" d="M25.1 117 31.9 83H49.9Q56 83 59 85.1Q62.1 87.2 62.1 91.1Q62.1 94.3 60.3 96.5Q58.7 98.3 56 99.5Q56.9 99.9 57.6 100.3Q60.6 102.4 60.6 106.2Q60.6 109.9 58.4 112.3Q56.3 114.7 52.7 115.9Q49.1 117 44.7 117ZM38 109H45.4Q47.1 109 48.1 108.2Q49.2 107.4 49.2 105.9Q49.2 104.8 48.4 104.2Q47.5 103.6 46.4 103.6H39ZM40.5 96.1H46.4Q47.7 96.1 48.5 95.7Q49.4 95.3 49.8 94.7Q50.2 94 50.2 93.1Q50.2 92 49.4 91.5Q48.6 91 47.1 91H41.6ZM62.2 117 69 83H80.4L73.6 117ZM78.7 117 85.5 83H96.7L94.3 95L107.2 83H120.4L103.3 98.5L114.4 117H101.6L94.7 105.9L91.5 108.9L89.9 117ZM128.3 108.4H145.4L143.6 117H115.3L122.1 83H149.8L148 91.6H131.7L130.9 95.6H145.3L143.6 103.9H129.2ZM144.3 117 160.4 99.4 151.8 83H164L168.2 91.5L175.5 83H188.4L172.9 100.1L182 117H169.6L165.4 108.3L158 117ZM184.1 117 190.9 83H206Q212.8 83 216.5 86Q220.3 88.9 220.3 94.3Q220.3 98.5 218.1 101.8Q216 105.1 212.2 106.8Q208.3 108.6 203.1 108.6H197.2L195.5 117ZM198.9 99.8H203.6Q206 99.8 207.3 98.6Q208.6 97.4 208.6 95.3Q208.6 93.4 207.5 92.6Q206.4 91.8 204.4 91.8H200.5ZM219.7 117 226.5 83H241.7Q248.5 83 252.2 85.9Q255.9 88.9 255.9 94.2Q255.9 98.4 253.7 101.7Q251.6 104.9 247.8 106.7Q247.3 106.9 246.7 107.1L252.4 117H240.5L235.7 108.5H232.8L231.1 117ZM234.5 99.8H239.2Q241.6 99.8 242.9 98.6Q244.3 97.4 244.3 95.3Q244.3 93.4 243.1 92.6Q242 91.8 240 91.8H236.1ZM268.3 108.4H285.4L283.6 117H255.4L262.2 83H289.8L288.1 91.6H271.7L270.9 95.6H285.3L283.6 103.9H269.2ZM301.1 117.8Q298.1 117.8 295.3 117.3Q292.5 116.9 290.3 116.1Q288 115.3 286.4 114.3L290.8 105.9Q292.7 106.9 294.6 107.7Q296.5 108.4 298.4 108.7Q300.4 109 302.2 109Q303.8 109 304.7 108.8Q305.7 108.5 306.3 108.1Q306.8 107.6 306.8 107Q306.8 106.3 305.9 105.8Q305 105.3 303.6 104.9Q302.1 104.5 300.4 104.1Q298.7 103.7 297 103Q295.2 102.4 293.8 101.4Q292.3 100.3 291.5 98.8Q290.6 97.2 290.6 95Q290.6 91.1 292.7 88.2Q294.7 85.4 298.6 83.8Q302.4 82.2 307.8 82.2Q311.6 82.2 314.9 83Q318.1 83.7 320.5 85.1L316.4 93.5Q314.3 92.2 311.9 91.6Q309.5 91 307.1 91Q305.4 91 304.3 91.3Q303.2 91.6 302.6 92.1Q302.1 92.7 302.1 93.2Q302.1 94 302.9 94.5Q303.8 95 305.3 95.4Q306.7 95.8 308.4 96.2Q310.2 96.6 311.9 97.2Q313.6 97.8 315.1 98.8Q316.5 99.8 317.4 101.3Q318.3 102.9 318.3 105.1Q318.3 108.9 316.2 111.7Q314.1 114.6 310.2 116.2Q306.4 117.8 301.1 117.8ZM332.5 117.8Q329.5 117.8 326.7 117.3Q324 116.9 321.7 116.1Q319.4 115.3 317.8 114.3L322.2 105.9Q324.1 106.9 326 107.7Q327.9 108.4 329.9 108.7Q331.8 109 333.7 109Q335.2 109 336.2 108.8Q337.2 108.5 337.7 108.1Q338.2 107.6 338.2 107Q338.2 106.3 337.3 105.8Q336.4 105.3 335 104.9Q333.6 104.5 331.9 104.1Q330.1 103.7 328.4 103Q326.6 102.4 325.2 101.4Q323.8 100.3 322.9 98.8Q322 97.2 322 95Q322 91.1 324.1 88.2Q326.1 85.4 330 83.8Q333.9 82.2 339.2 82.2Q343 82.2 346.3 83Q349.6 83.7 351.9 85.1L347.8 93.5Q345.8 92.2 343.4 91.6Q341 91 338.5 91Q336.8 91 335.7 91.3Q334.6 91.6 334 92.1Q333.5 92.7 333.5 93.2Q333.5 94 334.4 94.5Q335.2 95 336.7 95.4Q338.1 95.8 339.9 96.2Q341.6 96.6 343.3 97.2Q345 97.8 346.5 98.8Q348 99.8 348.8 101.3Q349.7 102.9 349.7 105.1Q349.7 108.9 347.6 111.7Q345.5 114.6 341.7 116.2Q337.8 117.8 332.5 117.8Z"/></svg>
-      </a>
-      <nav aria-label="Principal">
-        <a href="#servicos">Serviços</a>
-        <a href="#como-funciona">Como funciona</a>
-        <a class="btn btn-sm" href="/pedido">Pedir serviço</a>
-      </nav>
-    </div>
-  </header>
+  <!--include:header-->
 
   <main id="conteudo">
-    <!-- TEXTOS PROVISÓRIOS: trocar pelo conteúdo real da Mais Bike -->
-    <section class="hero">
-      <div class="wrap">
-        <p class="eyebrow">Oficina de bicicletas</p>
-        <h1>Sua bike pronta para rodar, sem complicação.</h1>
-        <p class="lead">Escolha o serviço, conte como está a bike e, quando precisar, marque o melhor horário. A gente avisa cada etapa pelo WhatsApp.</p>
+    <!-- Hero -->
+    <section class="hero on-dark" aria-labelledby="h-hero">
+      <img class="hero-img" src="/site/fotos/oficina-1600.webp" srcset="/site/fotos/oficina-800.webp 800w, /site/fotos/oficina-1600.webp 1600w" sizes="100vw" width="1600" height="900" alt="" fetchpriority="high">
+      <div class="wrap hero-in">
+        <span class="badge"><span class="badge-dot"><svg class="i" aria-hidden="true"><use href="#i-pin"/></svg></span>Oficina de bike em Salvador</span>
+        <h1 id="h-hero">Cuidamos da sua bike <em>sem você sair de casa.</em></h1>
+        <p class="lede">A gente busca a bike no seu endereço, leva para o nosso centro técnico, faz a revisão ou o conserto e devolve pronta para pedalar. Você acompanha tudo pelo WhatsApp.</p>
         <div class="cta">
-          <a class="btn" href="/pedido">Pedir serviço</a>
-          <a class="btn btn-ghost" href="#como-funciona">Como funciona</a>
+          <a class="btn" href="/pedido">Pedir serviço <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a class="btn btn-ghost" href="https://wa.me/5571999490335?text=Ol%C3%A1!%20Quero%20um%20or%C3%A7amento%20para%20a%20minha%20bike." target="_blank" rel="noopener"><svg class="i i-fill" aria-hidden="true"><use href="#i-whatsapp"/></svg>Chamar no WhatsApp</a>
         </div>
-      </div>
-    </section>
-
-    <section id="servicos" class="section">
-      <div class="wrap">
-        <h2>Serviços</h2>
-        <ul class="cards">
-          <li class="card">
-            <h3><a class="card-link" href="/pedido?servico=coleta-de-bike">Coleta de bike</a></h3>
-            <p>A gente busca a bike no seu endereço e devolve quando o serviço terminar.</p>
-            <p class="meta"><span class="tag">Escolha dia e horário</span></p>
-          </li>
-          <li class="card">
-            <h3><a class="card-link" href="/pedido?servico=revisao-completa">Revisão completa</a></h3>
-            <p>Limpeza, regulagem de freios e câmbio, lubrificação e checagem geral.</p>
-            <p class="meta"><span class="tag">Com agendamento</span> a partir de R$ 180</p>
-          </li>
-          <li class="card">
-            <h3><a class="card-link" href="/pedido?servico=troca-de-pneu">Troca de pneu ou câmara</a></h3>
-            <p>Deixe a bike na oficina; avisamos quando estiver pronta.</p>
-            <p class="meta"><span class="tag tag-neutral">Sem agendamento</span> a partir de R$ 40</p>
-          </li>
+        <ul class="clean hero-proof">
+          <li><svg class="i" aria-hidden="true"><use href="#i-truck"/></svg>Coleta e entrega</li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-receipt"/></svg>Orçamento antes de mexer</li>
+          <li><svg class="i" aria-hidden="true"><use href="#i-calendar"/></svg>Horário marcado pelo site</li>
         </ul>
       </div>
     </section>
 
-    <section id="como-funciona" class="section section-alt">
+    <!-- Diferenciais -->
+    <div class="facts">
       <div class="wrap">
-        <h2>Como funciona</h2>
-        <ol class="steps">
-          <li><strong>Seus dados</strong><span>Nome e WhatsApp para a gente falar com você.</span></li>
-          <li><strong>Escolha o serviço</strong><span>Revisão, troca de peças, ajustes…</span></li>
-          <li><strong>Conte sobre a bike</strong><span>Algumas perguntas rápidas e, se quiser, fotos.</span></li>
-          <li><strong>Marque o horário</strong><span>Só nos serviços que precisam de agenda.</span></li>
-        </ol>
+        <div class="facts-in" role="list">
+          <div class="fact" role="listitem"><strong data-slot="servicos-total">+25</strong><span>serviços de oficina</span></div>
+          <div class="fact" role="listitem"><strong>Coleta</strong><span>e entrega em Salvador</span></div>
+          <div class="fact" role="listitem"><strong>Orçamento</strong><span>aprovado antes do serviço</span></div>
+          <div class="fact" role="listitem"><strong>WhatsApp</strong><span>em cada etapa</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Serviços -->
+    <section class="section" id="servicos" aria-labelledby="h-servicos">
+      <div class="wrap">
+        <div class="section-head section-head-split">
+          <div>
+            <p class="eyebrow">Serviços</p>
+            <h2 class="h-section" id="h-servicos">Tudo que a sua bike precisa, <mark>num lugar só</mark></h2>
+            <p class="lede">Da regulagem rápida à revisão completa, com peças de qualidade e mecânicos que entendem de speed, MTB, urbana e elétrica.</p>
+          </div>
+          <a class="btn btn-ink" href="/servicos">Ver todos os serviços</a>
+        </div>
+        <!-- O Worker troca o conteúdo abaixo pelos serviços em destaque do catálogo (painel → Serviços → Página no site) -->
+        <ul class="svc-grid" data-slot="servicos-destaque">
+          <li class="svc"><div class="svc-media"><img src="/site/fotos/coleta-800.webp" alt="" loading="lazy" width="800" height="600"><span class="svc-icon"><svg class="i" aria-hidden="true"><use href="#i-truck"/></svg></span></div>
+            <div class="svc-body"><h3><a class="svc-link" href="/servicos/coleta-de-bike">Coleta de bike</a></h3><p>A gente busca a bike no seu endereço e devolve quando o serviço terminar.</p>
+            <div class="svc-foot"><span class="price">Escolha<strong>dia e horário</strong></span><span class="arrow-dot" aria-hidden="true"><svg class="i"><use href="#i-arrow"/></svg></span></div></div></li>
+          <li class="svc"><div class="svc-media"><img src="/site/fotos/transmissao-800.webp" alt="" loading="lazy" width="800" height="600"><span class="svc-icon"><svg class="i" aria-hidden="true"><use href="#i-wrench"/></svg></span></div>
+            <div class="svc-body"><h3><a class="svc-link" href="/servicos/revisao-completa">Revisão completa</a></h3><p>Limpeza, regulagem de freios e câmbio, lubrificação e checagem geral.</p>
+            <div class="svc-foot"><span class="price">Veja<strong>o que inclui</strong></span><span class="arrow-dot" aria-hidden="true"><svg class="i"><use href="#i-arrow"/></svg></span></div></div></li>
+          <li class="svc"><div class="svc-media"><img src="/site/fotos/rodas-800.webp" alt="" loading="lazy" width="800" height="600"><span class="svc-icon"><svg class="i" aria-hidden="true"><use href="#i-wheel"/></svg></span></div>
+            <div class="svc-body"><h3><a class="svc-link" href="/servicos/troca-de-pneu">Troca de pneu ou câmara</a></h3><p>Deixe a bike na oficina; avisamos quando estiver pronta.</p>
+            <div class="svc-foot"><span class="price">Veja<strong>o que inclui</strong></span><span class="arrow-dot" aria-hidden="true"><svg class="i"><use href="#i-arrow"/></svg></span></div></div></li>
+        </ul>
       </div>
     </section>
+
+    <!-- Por que nós -->
+    <section class="section section-paper" aria-labelledby="h-porque">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Por que a Mais Bikexpress</p>
+          <h2 class="h-section" id="h-porque">Oficina de verdade, <mark>no seu ritmo</mark></h2>
+          <p class="lede">Você não precisa parar o dia para levar a bike. A gente organiza tudo e só mexe depois que você aprova.</p>
+        </div>
+        <div class="bento">
+          <article class="why why-lime" data-reveal>
+            <span class="why-icon"><svg class="i" aria-hidden="true"><use href="#i-truck"/></svg></span>
+            <h3>A gente busca e devolve</h3>
+            <p>Marque o horário da coleta pelo site. A bike volta revisada para o seu endereço ou fica pronta para retirar.</p>
+          </article>
+          <div class="bento-photo">
+            <figure><img src="/site/fotos/mecanico-800.webp" srcset="/site/fotos/mecanico-800.webp 800w, /site/fotos/mecanico-1600.webp 1600w" sizes="(min-width: 950px) 34vw, 92vw" alt="Mecânico da oficina sorrindo ao lado de uma mountain bike no cavalete" loading="lazy" width="1200" height="1600"></figure>
+            <div class="proof-card"><span class="why-icon" style="width:44px;height:44px;border-radius:12px;background:var(--lime);color:var(--ink)"><svg class="i" aria-hidden="true"><use href="#i-bike"/></svg></span><div><strong>Speed, MTB, urbana e elétrica</strong><br><span>Ferramentas e peças para cada tipo de bike</span></div></div>
+          </div>
+          <article class="why" data-reveal>
+            <span class="why-icon"><svg class="i" aria-hidden="true"><use href="#i-receipt"/></svg></span>
+            <h3>Orçamento antes de mexer</h3>
+            <p>Avaliamos a bike e mandamos o orçamento item por item. Nenhuma peça é trocada sem o seu ok.</p>
+          </article>
+          <article class="why" data-reveal>
+            <span class="why-icon"><svg class="i" aria-hidden="true"><use href="#i-wrench"/></svg></span>
+            <h3>Centro técnico equipado</h3>
+            <p>Cavaletes, centralizador de rodas, sangria de freio hidráulico e torquímetro: o serviço certo com a ferramenta certa.</p>
+          </article>
+          <article class="why" data-reveal>
+            <span class="why-icon"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg></span>
+            <h3>Você acompanha tudo</h3>
+            <p>Recebeu, orçou, aprovou, ficou pronta: cada etapa chega no seu WhatsApp.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Como funciona -->
+    <section class="section" id="como-funciona" aria-labelledby="h-como">
+      <div class="wrap">
+        <div class="how">
+          <div class="section-head section-head-center" style="margin-bottom:0">
+            <p class="eyebrow">Como funciona</p>
+            <h2 class="h-section" id="h-como">Do pedido à <mark>bike pronta</mark></h2>
+            <p class="lede">Um pedido pelo site, sem fila e sem ligação. Leva uns dois minutos.</p>
+          </div>
+          <ol class="steps">
+            <li class="step" data-reveal><span class="step-icon"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg></span><h3>Escolha o serviço</h3><p>Conte sobre a bike e, se quiser, mande fotos.</p></li>
+            <li class="step" data-reveal><span class="step-icon"><svg class="i" aria-hidden="true"><use href="#i-calendar"/></svg></span><h3>Marque o horário</h3><p>Da coleta no seu endereço ou do atendimento na oficina.</p></li>
+            <li class="step" data-reveal><span class="step-icon"><svg class="i" aria-hidden="true"><use href="#i-receipt"/></svg></span><h3>Aprove o orçamento</h3><p>Avaliamos a bike e você decide o que fazer.</p></li>
+            <li class="step" data-reveal><span class="step-icon"><svg class="i" aria-hidden="true"><use href="#i-bike"/></svg></span><h3>Volte a pedalar</h3><p>Bike revisada, entregue ou pronta para retirar.</p></li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Faixa de coleta -->
+    <section class="band on-dark" aria-labelledby="h-coleta">
+      <div class="wrap band-in">
+        <div>
+          <p class="eyebrow">Coleta e entrega</p>
+          <h2 id="h-coleta">Bike parada? <em>A gente vai buscar.</em></h2>
+          <p class="band-meta"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Escolha o horário pelo site, com até 30 dias de antecedência</p>
+          <div class="cta"><a class="btn" href="/servicos/coleta-de-bike">Agendar coleta <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a></div>
+        </div>
+        <div class="band-photo"><img src="/site/fotos/coleta-800.webp" srcset="/site/fotos/coleta-800.webp 800w, /site/fotos/coleta-1600.webp 1600w" sizes="440px" alt="Coletor colocando uma bike na van numa rua de Salvador" loading="lazy" width="800" height="800"></div>
+      </div>
+    </section>
+
+    <!-- Galeria -->
+    <section class="section" aria-labelledby="h-galeria">
+      <div class="wrap">
+        <div class="section-head section-head-split">
+          <div>
+            <p class="eyebrow">Na oficina</p>
+            <h2 class="h-section" id="h-galeria">Bancada sempre <mark>ocupada</mark></h2>
+          </div>
+          <a class="btn btn-ghost" href="https://www.instagram.com/maisbikexpress/" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-instagram"/></svg>@maisbikexpress</a>
+        </div>
+      </div>
+      <div class="gallery" tabindex="0" aria-label="Fotos da oficina (role para o lado)">
+        <figure><img src="/site/fotos/montagem-800.webp" alt="Bike nova saindo da caixa para ser montada na oficina" loading="lazy" width="800" height="600"><figcaption>Montagem de bike nova</figcaption></figure>
+        <figure><img src="/site/fotos/freios-800.webp" alt="Mecânico regulando a pinça do freio a disco hidráulico" loading="lazy" width="800" height="600"><figcaption>Freio hidráulico</figcaption></figure>
+        <figure><img src="/site/fotos/rodas-800.webp" alt="Mecânico centrando uma roda no centralizador" loading="lazy" width="800" height="600"><figcaption>Centragem de roda</figcaption></figure>
+        <figure><img src="/site/fotos/suspensao-800.webp" alt="Garfo de suspensão desmontado para revisão na bancada" loading="lazy" width="800" height="600"><figcaption>Revisão de suspensão</figcaption></figure>
+        <figure><img src="/site/fotos/lavagem-800.webp" alt="Bike coberta de espuma sendo lavada na entrada da oficina" loading="lazy" width="800" height="600"><figcaption>Lavagem detalhada</figcaption></figure>
+        <figure><img src="/site/fotos/bikefit-800.webp" alt="Ciclista no rolo enquanto o fitter mede o ângulo do joelho" loading="lazy" width="800" height="600"><figcaption>Bike fit</figcaption></figure>
+      </div>
+    </section>
+
+    <!-- Área atendida -->
+    <section class="section section-paper" aria-labelledby="h-area">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">Onde atendemos</p>
+          <h2 class="h-section" id="h-area">Coleta e entrega <mark>em Salvador</mark></h2>
+          <p class="lede">Buscamos e devolvemos a bike em Salvador. Na hora do pedido você informa o bairro e um ponto de referência, e a gente agrupa as coletas para chegar no horário.</p>
+          <a class="note-card" href="https://wa.me/5571999490335?text=Ol%C3%A1!%20Voc%C3%AAs%20fazem%20coleta%20no%20meu%20bairro%3F" target="_blank" rel="noopener">
+            <svg class="i i-wa" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+            <div><strong>Não sabe se chegamos no seu bairro?</strong><small>Pergunte no WhatsApp, respondemos rapidinho.</small></div>
+            <span class="arrow-dot" aria-hidden="true"><svg class="i"><use href="#i-arrow"/></svg></span>
+          </a>
+        </div>
+        <div class="map" role="img" aria-label="Mapa ilustrativo de Salvador com a oficina no centro">
+          <svg viewBox="0 0 400 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <path d="M0 250 C 80 230 120 280 200 260 S 330 200 400 220 V360 H0Z" fill="#DCE6EE"/>
+            <g fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"><path d="M-10 120 C 80 140 160 90 240 120 S 360 150 410 110"/><path d="M90 -10 C 110 80 80 160 130 240 S 160 330 150 370"/><path d="M300 -10 C 280 70 320 150 290 230"/></g>
+            <g fill="none" stroke="#fff" stroke-width="3"><path d="M-10 60 H410M-10 190 C 100 180 200 200 410 170M200 -10 V250M40 -10 V250M350 -10 V230"/></g>
+            <g fill="none" stroke="#0B0B0B" stroke-width="1.5" stroke-dasharray="3 5" opacity=".5"><path d="M200 187 L 92 78M200 187 L 318 70M200 187 L 74 210M200 187 L 330 222M200 187 L 214 300"/></g>
+          </svg>
+          <span class="pin" style="left:23%;top:22%"><b></b></span>
+          <span class="pin" style="left:79%;top:20%"><b></b></span>
+          <span class="pin" style="left:18%;top:58%"><b></b></span>
+          <span class="pin" style="left:82%;top:62%"><b></b></span>
+          <span class="pin" style="left:54%;top:84%"><b></b></span>
+          <span class="map-hub"><svg class="i" aria-hidden="true"><use href="#i-wrench"/></svg></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sobre -->
+    <section class="section" id="sobre" aria-labelledby="h-sobre">
+      <div class="wrap split">
+        <div class="about-media">
+          <figure><img src="/site/fotos/atendimento-800.webp" srcset="/site/fotos/atendimento-800.webp 800w, /site/fotos/atendimento-1600.webp 1600w" sizes="(min-width: 950px) 46vw, 92vw" alt="Mecânicos conversando com uma cliente que trouxe a bike speed" loading="lazy" width="1600" height="1200"></figure>
+          <span class="seal seal-lime"><span><strong>Coleta</strong>e entrega</span></span>
+          <span class="seal seal-ink"><span><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Orçamento aprovado</span></span>
+        </div>
+        <div>
+          <p class="eyebrow">Sobre a oficina</p>
+          <h2 class="h-section" id="h-sobre">Feita para quem <mark>pedala</mark> de verdade</h2>
+          <p class="lede">A Mais Bikexpress nasceu para tirar o trabalho de levar e buscar a bike da sua rotina. Comprou pela internet e chegou na caixa? A gente busca, monta, regula e entrega prontinha para pedalar.</p>
+          <ul class="checks checks-2">
+            <li><span class="check"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span>Coleta com horário marcado</li>
+            <li><span class="check"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span>Orçamento item por item</li>
+            <li><span class="check"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span>Montagem de bike nova</li>
+            <li><span class="check"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span>Bikes elétricas</li>
+          </ul>
+          <div class="cta"><a class="btn btn-ink" href="/servicos">Conhecer os serviços</a></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contato -->
+    <section class="section" id="contato" aria-labelledby="h-contato" style="padding-top:0">
+      <div class="wrap">
+        <div class="section-head section-head-center">
+          <p class="eyebrow">Contato</p>
+          <h2 class="h-section" id="h-contato">Fale com a <mark>oficina</mark></h2>
+          <p class="lede">Peça pelo site para já entrar na fila, ou chame no WhatsApp se quiser tirar uma dúvida antes.</p>
+        </div>
+        <div class="contact">
+          <div class="contact-card on-dark">
+            <img src="/site/fotos/eletrica-800.webp" alt="" loading="lazy" width="800" height="600">
+            <h3>Contatos</h3>
+            <div class="contact-list">
+              <a class="contact-item" href="https://wa.me/5571999490335" target="_blank" rel="noopener"><span><svg class="i i-fill" aria-hidden="true"><use href="#i-whatsapp"/></svg></span><span><small>WhatsApp</small><strong>(71) 99949-0335</strong></span></a>
+              <a class="contact-item" href="https://www.instagram.com/maisbikexpress/" target="_blank" rel="noopener"><span><svg class="i" aria-hidden="true"><use href="#i-instagram"/></svg></span><span><small>Instagram</small><strong>@maisbikexpress</strong></span></a>
+              <div class="contact-item"><span><svg class="i" aria-hidden="true"><use href="#i-pin"/></svg></span><span><small>Onde</small><strong>Salvador, BA</strong></span></div>
+            </div>
+          </div>
+          <div class="order-card">
+            <p class="eyebrow">Pedido online</p>
+            <h3>Peça seu serviço em 4 passos</h3>
+            <ol class="order-steps">
+              <li>Seus dados e WhatsApp</li>
+              <li>O serviço que a bike precisa</li>
+              <li>Como é a sua bike</li>
+              <li>O melhor horário, se o serviço tiver agenda</li>
+            </ol>
+            <a class="btn" href="/pedido">Começar pedido <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dúvidas -->
+    <section class="section section-paper" id="duvidas" aria-labelledby="h-duvidas">
+      <div class="wrap faq-layout">
+        <div class="faq-photos" aria-hidden="true">
+          <img src="/site/fotos/corrente-800.webp" alt="" loading="lazy" width="800" height="600">
+          <img src="/site/fotos/viagem-800.webp" alt="" loading="lazy" width="800" height="600">
+        </div>
+        <div>
+          <p class="eyebrow">Dúvidas</p>
+          <h2 class="h-section" id="h-duvidas">Perguntas <mark>frequentes</mark></h2>
+          <div class="faq">
+            <details><summary>Como funciona a coleta?</summary><p>No pedido você escolhe o dia e o horário entre os livres e informa o endereço. Um coletor busca a bike, leva para a oficina e, quando o serviço termina, devolve no mesmo endereço ou em outro que você indicar. Se preferir, você retira na oficina.</p></details>
+            <details><summary>Quanto custa o serviço?</summary><p>Cada serviço mostra o valor inicial. O valor final sai no orçamento, depois que avaliamos a bike, e só fazemos o serviço depois que você aprova.</p></details>
+            <details><summary>Em quanto tempo a bike fica pronta?</summary><p>Regulagens costumam sair no mesmo dia. Revisões completas e serviços que dependem de peça levam mais; o prazo aparece na página de cada serviço e confirmamos no orçamento.</p></details>
+            <details><summary>Vocês atendem bike elétrica?</summary><p>Sim. Fazemos diagnóstico, freios, transmissão e rodas de bikes elétricas. Para reparo de motor e bateria, avaliamos caso a caso.</p></details>
+            <details><summary>Comprei uma bike pela internet. Vocês montam?</summary><p>Montamos. A gente busca a caixa no seu endereço, monta, regula freios e câmbio, lubrifica e entrega pronta para pedalar.</p></details>
+            <details><summary>Como acompanho o serviço?</summary><p>Avisamos cada etapa pelo WhatsApp: bike recebida, orçamento, serviço em andamento e bike pronta.</p></details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA final -->
+    <div class="wrap" style="margin-top:var(--section-y)">
+      <section class="final on-dark" aria-labelledby="h-final">
+        <img src="/site/fotos/oficina-1600.webp" alt="" loading="lazy" width="1600" height="900">
+        <p class="eyebrow">Pronto para pedalar?</p>
+        <h2 id="h-final">Sua bike <em>em dia</em>, sem dor de cabeça.</h2>
+        <p class="lede">Peça pelo site em poucos minutos. Se preferir, a gente busca a bike no seu endereço.</p>
+        <div class="cta"><a class="btn" href="/pedido">Pedir serviço</a><a class="btn btn-light" href="https://wa.me/5571999490335" target="_blank" rel="noopener"><svg class="i i-fill" aria-hidden="true"><use href="#i-whatsapp"/></svg>Chamar no WhatsApp</a></div>
+      </section>
+    </div>
   </main>
 
-  <footer class="foot">
-    <div class="wrap">© Mais Bikexpress · <a href="/painel">Acesso da equipe</a></div>
-  </footer>
+  <!--include:footer-->
 </body>
 </html>

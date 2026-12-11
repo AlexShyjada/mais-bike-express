@@ -5,8 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
-  CHOICE_TYPES, QUESTION_TYPES, QUESTION_TYPE_LABELS,
-  type Question, type QuestionType, type ServiceAdmin, type ServiceDraftInput, type ServiceVersion,
+  CHOICE_TYPES, QUESTION_TYPES, QUESTION_TYPE_LABELS, SERVICE_CATEGORIES, SITE_PHOTOS,
+  type Question, type QuestionType, type ServiceAdmin, type ServiceCategory, type ServiceDraftInput, type ServicePage, type ServiceVersion,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { centsToInput, fmtDateTime, parseMoney } from "../../lib/format";
@@ -24,7 +24,7 @@ import s from "./Services.module.css";
 const toInput = (v: ServiceVersion): ServiceDraftInput => ({
   name: v.name, description: v.description, price_from_cents: v.price_from_cents, scheduling_mode: v.scheduling_mode,
   appointment_kind: v.appointment_kind, calendar_id: v.calendar_id, duration_min: v.duration_min, slot_step_min: v.slot_step_min,
-  buffer_min: v.buffer_min, min_notice_hours: v.min_notice_hours, max_days_ahead: v.max_days_ahead, questions: v.questions,
+  buffer_min: v.buffer_min, min_notice_hours: v.min_notice_hours, max_days_ahead: v.max_days_ahead, questions: v.questions, page: v.page,
 });
 
 export function ServiceEditor() {
@@ -93,7 +93,8 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
       <PageHeader title={d.name || "Serviço"} text={!svc.published ? "Ainda não aparece no site." : svc.published.published_at ? `Versão ${svc.published.version} publicada em ${fmtDateTime(svc.published.published_at)}.` : `Versão ${svc.published.version} no ar.`} />
       <div className={s.statusRow}>
         {status}
-        {svc.published && !svc.archived && <a href={`/pedido?servico=${svc.slug}`} target="_blank" rel="noopener" className={s.preview}>Ver no site <Icon name="external" size={14} /></a>}
+        {svc.published && !svc.archived && <a href={`/servicos/${svc.slug}`} target="_blank" rel="noopener" className={s.preview}>Ver página no site <Icon name="external" size={14} /></a>}
+        {svc.published && !svc.archived && <a href={`/pedido?servico=${svc.slug}`} target="_blank" rel="noopener" className={s.preview}>Ver no formulário <Icon name="external" size={14} /></a>}
         {/* Etapas não entram nas versões: valem na hora, para os pedidos novos e os antigos */}
         <Link to={`/columns?servico=${svc.id}`} className={s.preview}>Etapas do quadro <Icon name="columns" size={14} /></Link>
       </div>
@@ -108,6 +109,8 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
           {(f) => <Input {...fieldProps(f)} inputMode="decimal" placeholder="Sob orçamento" value={price} onChange={(e) => setPrice(e.target.value)} />}
         </Field>
       </section>
+
+      <PageSection page={d.page} name={d.name} onChange={(page) => set("page", page)} />
 
       <section className={s.section} aria-labelledby="sec-agenda">
         <h2 id="sec-agenda">Horário</h2>
@@ -210,6 +213,75 @@ function NumberField({ label, help, value, min, onChange }: { label: string; hel
         onChange(n === "" ? null : Math.max(Number(n), min));
       }} />}
     </Field>
+  );
+}
+
+// ---------- Página no site (/servicos/:slug)
+
+function PageSection({ page, name, onChange }: { page: ServicePage; name: string; onChange: (p: ServicePage) => void }) {
+  const set = <K extends keyof ServicePage>(k: K, v: ServicePage[K]) => onChange({ ...page, [k]: v });
+  const [includes, setIncludes] = useState(page.includes.join("\n"));
+  const faq = page.faq;
+  return (
+    <section className={s.section} aria-labelledby="sec-pagina">
+      <h2 id="sec-pagina">Página no site</h2>
+      <p className={s.explain}>Cada serviço publicado tem uma página própria no site. O conteúdo abaixo entra nela; nome, descrição, preço e agendamento vêm do resto do cadastro.</p>
+      <div className={s.grid2}>
+        <Field label="Categoria" help="Agrupa os serviços na página de serviços.">
+          {(f) => (
+            <Select {...fieldProps(f)} value={page.category} onChange={(e) => set("category", e.target.value as ServiceCategory)}>
+              {SERVICE_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </Select>
+          )}
+        </Field>
+        <Field label="Prazo mostrado ao cliente" optional help="Ex.: Pronta no mesmo dia.">
+          {(f) => <Input {...fieldProps(f)} maxLength={80} placeholder="Ex.: 1 a 2 dias úteis" value={page.turnaround} onChange={(e) => set("turnaround", e.target.value)} />}
+        </Field>
+      </div>
+      <Field as="fieldset" label="Foto do topo">
+        {() => (
+          <div className={s.photos}>
+            {SITE_PHOTOS.map((p) => (
+              <label key={p.id} className={s.photo}>
+                <input type="radio" name="page-photo" checked={page.photo === p.id} onChange={() => set("photo", p.id)} />
+                <img src={`/site/fotos/${p.id}-800.webp`} alt="" loading="lazy" />
+                <span>{p.label}</span>
+              </label>
+            ))}
+          </div>
+        )}
+      </Field>
+      <Field label="Título da página" optional help={`Vazio = usa o nome (“${name || "Serviço"}”).`}>
+        {(f) => <Input {...fieldProps(f)} maxLength={120} value={page.headline} placeholder={name} onChange={(e) => set("headline", e.target.value)} />}
+      </Field>
+      <Field label="Texto de abertura" help="Um ou dois parágrafos (deixe uma linha em branco entre eles). Vazio = usa a descrição.">
+        {(f) => <Textarea {...fieldProps(f)} rows={4} maxLength={2000} value={page.intro} onChange={(e) => set("intro", e.target.value)} />}
+      </Field>
+      <Field label="O que está incluso" help="Um item por linha.">
+        {(f) => <Textarea {...fieldProps(f)} rows={5} value={includes} onChange={(e) => {
+          setIncludes(e.target.value);
+          set("includes", e.target.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 20));
+        }} />}
+      </Field>
+      <Field as="div" label="Perguntas frequentes" optional>
+        {() => (
+          <div className={s.faqList}>
+            {faq.map((item, i) => (
+              <div key={i} className={s.faqItem}>
+                <Input aria-label={`Pergunta ${i + 1}`} placeholder="Pergunta" maxLength={200} value={item.q}
+                  onChange={(e) => set("faq", faq.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)))} />
+                <Textarea aria-label={`Resposta ${i + 1}`} placeholder="Resposta" rows={2} maxLength={1000} value={item.a}
+                  onChange={(e) => set("faq", faq.map((x, j) => (j === i ? { ...x, a: e.target.value } : x)))} />
+                <div><Button variant="ghost" danger icon="trash" onClick={() => set("faq", faq.filter((_, j) => j !== i))}>Remover</Button></div>
+              </div>
+            ))}
+            {faq.length < 12 && <div><Button variant="outline" icon="plus" onClick={() => set("faq", [...faq, { q: "", a: "" }])}>Adicionar pergunta frequente</Button></div>}
+          </div>
+        )}
+      </Field>
+      <Switch label="Destacar na página inicial" checked={page.featured} onChange={(e) => set("featured", e.target.checked)} />
+      <p className={s.explain}>Até 6 serviços em destaque aparecem na home, na ordem da lista de serviços.</p>
+    </section>
   );
 }
 
