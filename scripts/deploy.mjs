@@ -157,10 +157,16 @@ if (!existing.includes("SESSION_SECRET")) {
   console.log("  SESSION_SECRET gerado.");
 }
 if (process.env.CLOUDINARY_URL) {
-  if (!/^cloudinary:\/\/[^:]+:[^@]+@.+$/.test(process.env.CLOUDINARY_URL.trim())) {
+  // Aceita o texto como o painel da Cloudinary mostra, com ou sem "CLOUDINARY_URL=" e aspas na frente
+  const url = process.env.CLOUDINARY_URL.trim().replace(/^CLOUDINARY_URL\s*=\s*/i, "").replace(/^["']|["']$/g, "").trim();
+  if (/<|>|\*{3}/.test(url)) {
+    fail("O secret CLOUDINARY_URL ainda tem o segredo escondido (<your_api_secret> ou ****). No painel da Cloudinary, " +
+      "em Settings → API Keys, clique no olho para mostrar o API Secret e copie a linha inteira de novo.");
+  }
+  if (!/^cloudinary:\/\/[^:]+:[^@]+@.+$/.test(url)) {
     fail("O secret CLOUDINARY_URL não está no formato cloudinary://<api_key>:<api_secret>@<cloud_name>. Copie a \"API environment variable\" do painel da Cloudinary.");
   }
-  wrangler(["secret", "put", "CLOUDINARY_URL", "--name", WORKER], { input: process.env.CLOUDINARY_URL.trim() });
+  wrangler(["secret", "put", "CLOUDINARY_URL", "--name", WORKER], { input: url });
   console.log("  CLOUDINARY_URL atualizado: as fotos novas vão para a Cloudinary.");
 }
 // E-mail pelo Brevo: a chave é secret do GitHub; remetente e destinatário são variables (não são sigilosos)
