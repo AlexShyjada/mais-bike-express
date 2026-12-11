@@ -120,8 +120,14 @@ export function useDeleteStockItem() {
 
 // ---------- Pedidos
 
-export const useOrders = () =>
-  useQuery({ queryKey: qk.orders, queryFn: () => api<OrderSummary[]>("/api/orders"), refetchInterval: 60_000 });
+/** Sem busca: o quadro (concluídos e cancelados antigos ficam de fora). Com busca: todos os pedidos. */
+export const useOrders = (q = "") =>
+  useQuery({
+    queryKey: [...qk.orders, "list", q],
+    queryFn: () => api<OrderSummary[]>(`/api/orders${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+    refetchInterval: q ? false : 60_000,
+    placeholderData: (prev) => prev,
+  });
 
 export const useOrder = (id: string | null) =>
   useQuery({ queryKey: [...qk.orders, id], queryFn: () => api<OrderDetail>(`/api/orders/${id}`), enabled: !!id });

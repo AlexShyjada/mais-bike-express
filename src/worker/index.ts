@@ -111,9 +111,20 @@ async function cleanupOrphanUploads(env: Env) {
   await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM uploads WHERE id = ?").bind(r.id)));
 }
 
+/** LGPD: o hash de IP só serve para limitar abuso; depois de 30 dias não tem por que guardar. */
+const IP_RETENTION_MS = 30 * 86_400_000;
+async function forgetOldIps(env: Env) {
+  const before = now() - IP_RETENTION_MS;
+  await env.DB.batch([
+    env.DB.prepare("UPDATE orders SET ip_hash = '' WHERE ip_hash != '' AND created_at < ?").bind(before),
+    env.DB.prepare("UPDATE uploads SET ip_hash = '' WHERE ip_hash != '' AND created_at < ?").bind(before),
+  ]);
+}
+
 export default {
   fetch: app.fetch,
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(cleanupOrphanUploads(env));
+    ctx.waitUntil(forgetOldIps(env));
   },
 } satisfies ExportedHandler<Env>;

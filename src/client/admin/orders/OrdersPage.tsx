@@ -16,12 +16,12 @@ import { OrderSheet } from "./OrderSheet";
 import s from "./Orders.module.css";
 
 export function OrdersPage() {
-  const orders = useOrders();
+  const [query, setQuery] = useState("");
+  const q = useDeferredValue(query.trim().toLowerCase());
+  const orders = useOrders(q.length >= 2 ? q : "");
   const columns = useColumns();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const [query, setQuery] = useState("");
-  const q = useDeferredValue(query.trim().toLowerCase());
 
   const openId = params.get("pedido");
   const open = (id: string) => setParams((p) => { p.set("pedido", id); return p; });
@@ -32,7 +32,7 @@ export function OrdersPage() {
 
   const cols = columns.data ?? [];
   const list = (orders.data ?? []).filter((o) =>
-    !q || [o.number, o.customer_name, o.service_name, o.district ?? "", o.customer_phone].join(" ").toLowerCase().includes(q.replace(/^#/, ""))
+    !q || q.length >= 2 || [o.number, o.customer_name, o.service_name, o.district ?? "", o.customer_phone].join(" ").toLowerCase().includes(q.replace(/^#/, ""))
   );
   const byCol = useMemo(() => {
     const m = new Map<string, OrderSummary[]>();

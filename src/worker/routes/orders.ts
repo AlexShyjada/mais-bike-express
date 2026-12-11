@@ -16,7 +16,19 @@ export const appointments = new Hono<AppEnv>();
 
 const ACTIVE = "('requested','confirmed','in_progress')";
 
+/** Pedidos concluídos ou cancelados há mais tempo que isso saem do quadro (a busca ainda encontra). */
+const FINISHED_VISIBLE_DAYS = 60;
+
 orders.get("/", async (c) => {
+  const q = (c.req.query("q") ?? "").trim().replace(/^#/, "");
+  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const digits = q.replace(/\D/g, "");
+  const search = q.length >= 2;
+  const filter = search
+    ? `WHERE (o.customer_name LIKE ?1 ESCAPE '\\' OR i.service_name LIKE ?1 ESCAPE '\\' OR i.answers LIKE ?1 ESCAPE '\\'
+         OR CAST(o.number AS TEXT) = ?2 OR (length(?2) >= 4 AND o.customer_phone LIKE '%' || ?2 || '%'))`
+    : `WHERE NOT (o.column_id IN (SELECT id FROM columns WHERE role IN ('done', 'canceled')) AND o.updated_at < ?1)`;
+  const binds: unknown[] = search ? [like, digits || "-"] : [Date.now() - FINISHED_VISIBLE_DAYS * 86_400_000];
   const { results } = await c.env.DB.prepare(
     `SELECT o.id, o.number, o.column_id, o.position, o.title, o.customer_name, o.customer_phone, o.total_cents, o.created_at, o.updated_at,
        i.service_name, i.answers,
@@ -26,9 +38,10 @@ orders.get("/", async (c) => {
      LEFT JOIN order_items i ON i.order_id = o.id AND i.position = 0
      LEFT JOIN appointments a ON a.order_item_id = i.id AND a.status IN ${ACTIVE}
      LEFT JOIN users u ON u.id = a.user_id
+     ${filter}
      ORDER BY o.position, o.created_at DESC
      LIMIT 1000`
-  ).all<Record<string, unknown>>();
+  ).bind(...binds).all<Record<string, unknown>>();
   const out: OrderSummary[] = results.map((r) => {
     const answers = JSON.parse((r.answers as string) || "[]") as Answer[];
     const addr = answers.find((a) => a.type === "address" && a.value && typeof a.value === "object");
