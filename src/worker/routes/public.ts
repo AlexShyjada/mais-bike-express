@@ -16,6 +16,7 @@ import type { AppEnv } from "../env";
 import { HttpError, isEmail, isUrl, now, parseBody, sha256, uuid } from "../http";
 import { bikeSchema, eventStmt } from "./orders";
 import { MAGIC, isImageType } from "../images";
+import { putFile, storageLimit } from "../storage";
 
 export const publicApi = new Hono<AppEnv>();
 
@@ -80,17 +81,18 @@ publicApi.post("/uploads", async (c) => {
   // Corpo = a própria imagem (o site envia com XHR para mostrar o progresso)
   const type = (c.req.header("content-type") ?? "").split(";")[0].trim();
   const size = Number(c.req.header("content-length") ?? 0);
-  if (size > MAX_UPLOAD_BYTES) throw new HttpError(413, "A imagem passa de 10 MB.");
+  const limit = storageLimit(c.env, MAX_UPLOAD_BYTES);
+  const tooBig = `A imagem passa de ${Math.floor(limit / 1e6)} MB.`;
+  if (size > limit) throw new HttpError(413, tooBig);
   if (!isImageType(type)) throw new HttpError(415, "Use JPG, PNG, WEBP ou GIF.");
   const buf = new Uint8Array(await c.req.arrayBuffer());
   if (!buf.length) throw new HttpError(400, "Imagem vazia.");
-  if (buf.length > MAX_UPLOAD_BYTES) throw new HttpError(413, "A imagem passa de 10 MB.");
+  if (buf.length > limit) throw new HttpError(413, tooBig);
   if (!MAGIC[type](buf)) throw new HttpError(415, "O arquivo não parece ser uma imagem válida.");
   let filename = "";
   try { filename = decodeURIComponent(c.req.header("x-filename") ?? ""); } catch { /* nome inválido */ }
   const id = uuid();
-  const key = `uploads/${id}`;
-  await c.env.BUCKET.put(key, buf, { httpMetadata: { contentType: type } });
+  const key = await putFile(c.env, `uploads/${id}`, buf, type);
   await c.env.DB.prepare("INSERT INTO uploads (id, r2_key, content_type, size, filename, ip_hash, created_at) VALUES (?,?,?,?,?,?,?)")
     .bind(id, key, type, buf.length, filename.slice(0, 120), hash, now()).run();
   return c.json({ id }, 201);

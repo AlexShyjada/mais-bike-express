@@ -6,7 +6,8 @@
  *
  * O que faz, sempre de forma idempotente (pode rodar quantas vezes quiser):
  *  1. Descobre a conta pelo token (ou usa CLOUDFLARE_ACCOUNT_ID, se houver mais de uma).
- *  2. Cria o banco D1 "mais-bike" e o bucket R2 "mais-bike-uploads" se ainda não existirem.
+ *  2. Cria o banco D1 "mais-bike" e o bucket R2 "mais-bike-uploads" se ainda não existirem
+ *     (sem R2 ativado na conta, segue sem ele e as fotos ficam no D1).
  *  3. Coloca o id do D1 (e o domínio, se CUSTOM_DOMAIN estiver definido) no wrangler.jsonc
  *     SÓ na cópia de trabalho do deploy: nada disso é commitado.
  *  4. Build, migrações do D1 e deploy do Worker.
@@ -42,11 +43,6 @@ function wrangler(args, { input, quiet } = {}) {
 async function cf(path) {
   const r = await fetch(`https://api.cloudflare.com/client/v4${path}`, { headers: { Authorization: `Bearer ${token}` } });
   const body = await r.json().catch(() => ({}));
-  if (body.errors?.some((e) => e.code === 10042) || /enable R2/i.test(JSON.stringify(body.errors ?? ""))) {
-    // R2 precisa ser ativado uma vez no painel (mesmo no plano gratuito); o token não consegue fazer isso
-    fail("O R2 ainda não está ativado nesta conta. No painel da Cloudflare, abra R2 Object Storage e conclua a ativação " +
-      "(é grátis até 10 GB por mês, mas a Cloudflare pede um cartão). Depois rode o deploy de novo.");
-  }
   if (!r.ok || !body.success) {
     const err = body.errors?.map((e) => e.message).join("; ") || r.statusText;
     fail(`A API da Cloudflare recusou ${path}: ${err}. Confira as permissões do token (ver README).`);
@@ -81,8 +77,19 @@ if (!db) {
 const dbId = db.uuid;
 
 step(`Bucket R2 "${BUCKET}"`);
-const buckets = (await cf(`/accounts/${account}/r2/buckets?per_page=1000`)).buckets ?? [];
-if (!buckets.some((b) => b.name === BUCKET)) {
+// O R2 precisa ser ativado uma vez no painel, e a Cloudflare pede um cartão para isso (mesmo no uso grátis).
+// Sem R2, o sistema guarda as fotos no próprio D1 (src/worker/storage.ts) e o deploy segue.
+const r2 = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/r2/buckets?per_page=1000`, {
+  headers: { Authorization: `Bearer ${token}` },
+}).then((r) => r.json()).catch(() => ({}));
+let useR2 = true;
+if (!r2.success) {
+  const disabled = r2.errors?.some((e) => e.code === 10042) || /enable R2/i.test(JSON.stringify(r2.errors ?? ""));
+  if (!disabled) fail(`A API da Cloudflare recusou o R2: ${r2.errors?.map((e) => e.message).join("; ") || "erro"}. Confira as permissões do token.`);
+  useR2 = false;
+  console.log("  R2 não está ativado nesta conta: as fotos vão ficar guardadas no D1.");
+  console.log("  (Para usar o R2 depois, ative-o no painel e rode o deploy de novo. As fotos antigas continuam funcionando.)");
+} else if (!(r2.result?.buckets ?? []).some((b) => b.name === BUCKET)) {
   console.log("  Não existe: criando.");
   wrangler(["r2", "bucket", "create", BUCKET]);
 } else console.log("  Já existe.");
@@ -91,6 +98,7 @@ if (!buckets.some((b) => b.name === BUCKET)) {
 step("Preparando o wrangler.jsonc do deploy");
 let config = readFileSync(CONFIG, "utf8");
 config = config.replace(/"database_id":\s*"[^"]*"/, `"database_id": "${dbId}"`);
+if (!useR2) config = config.replace(/^\s*"r2_buckets":.*\n/m, "");
 let domain = (process.env.CUSTOM_DOMAIN ?? "").trim().toLowerCase();
 if (domain) {
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) fail(`Domínio inválido: ${domain}`);

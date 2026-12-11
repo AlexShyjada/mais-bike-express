@@ -7,6 +7,7 @@ import type { AppEnv, Env } from "./env";
 import { HttpError, now, parseBody } from "./http";
 import { endSession, passwordMatches, requireAdmin, startSession } from "./auth";
 import { loginSchema } from "./schemas";
+import { deleteFiles, getFile } from "./storage";
 import { columns } from "./routes/columns";
 import { stock } from "./routes/stock";
 import { publicApi } from "./routes/public";
@@ -86,7 +87,7 @@ app.get("/files/:id", requireAdmin, async (c) => {
   const row = await c.env.DB.prepare("SELECT * FROM uploads WHERE id = ?").bind(c.req.param("id"))
     .first<{ r2_key: string; content_type: string; size: number; filename: string }>();
   if (!row) throw new HttpError(404, "Arquivo não encontrado.");
-  const obj = await c.env.BUCKET.get(row.r2_key);
+  const obj = await getFile(c.env, row.r2_key);
   if (!obj) throw new HttpError(404, "Arquivo não encontrado.");
   const filename = (row.filename || "imagem").replace(/[^\w.\- ]/g, "_");
   return new Response(obj.body, {
@@ -97,7 +98,7 @@ app.get("/files/:id", requireAdmin, async (c) => {
       "content-disposition": `inline; filename="${filename}"`,
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
-      etag: obj.httpEtag,
+      etag: obj.etag,
     },
   });
 });
@@ -107,7 +108,7 @@ async function cleanupOrphanUploads(env: Env) {
     "SELECT id, r2_key FROM uploads WHERE order_id IS NULL AND created_at < ? LIMIT 500"
   ).bind(now() - ORPHAN_UPLOAD_TTL_MS).all<{ id: string; r2_key: string }>();
   if (!results.length) return;
-  await env.BUCKET.delete(results.map((r) => r.r2_key));
+  await deleteFiles(env, results.map((r) => r.r2_key));
   await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM uploads WHERE id = ?").bind(r.id)));
 }
 

@@ -11,7 +11,7 @@ Um projeto, dois apps, 100% na Cloudflare (base reaproveitada do Papeloteca):
 
 - **Front-end:** React 19 + TypeScript, Vite, React Router 7, TanStack Query, CSS Modules.
 - **API:** Hono + Zod (mensagens em pt-BR) num Cloudflare Worker.
-- **Dados:** D1 (SQLite) e R2 (fotos).
+- **Dados:** D1 (SQLite) e R2 (fotos; sem R2 ativado, as fotos ficam no D1).
 
 | Pasta | O quê |
 |---|---|
@@ -93,7 +93,7 @@ Tudo roda no plano Free da Cloudflare. Os limites que importam aqui:
 | R2 | 10 GB de fotos por mês |
 | Cron | 5 por conta (usamos 1) |
 
-O **R2 precisa ser ativado uma vez no painel** (*R2 Object Storage → ativar*). A Cloudflare pede um cartão mesmo para o uso gratuito, e o token não consegue fazer isso sozinho. Se o R2 não estiver ativo, o deploy para com essa instrução.
+O **R2 é opcional.** Para ativá-lo é preciso abrir *R2 Object Storage* no painel, e a Cloudflare pede um cartão mesmo para o uso gratuito. Sem R2, o deploy segue e as fotos ficam numa tabela do D1 (`files`). O navegador comprime cada foto para ~200–400 KB, então cabem alguns milhares sem apertar os 500 MB, e o limite por foto passa a ser 1,9 MB. Se o R2 for ativado depois, as fotos novas vão para ele e as antigas continuam abrindo.
 
 Do próprio computador: `CLOUDFLARE_API_TOKEN=... ADMIN_PASSWORD=... npm run deploy:ci`.
 

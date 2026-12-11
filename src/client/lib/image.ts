@@ -1,6 +1,7 @@
-// Compressão no navegador: fotos de celular (5–12 MB) ficam com ~0,5–1,5 MB antes do upload.
-const MAX_SIDE = 2400;
-const COMPRESS_ABOVE = 1.5 * 1024 * 1024;
+// Compressão no navegador: fotos de celular (5–12 MB) ficam com ~200–400 KB antes do upload.
+// Fica pequeno de propósito: sem R2, as fotos são guardadas no D1 (limite de 2 MB por arquivo).
+const MAX_SIDE = 1600;
+const COMPRESS_ABOVE = 500 * 1024;
 
 export async function prepareImage(file: File): Promise<File> {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return file; // GIF passa direto (animação)
@@ -14,7 +15,7 @@ export async function prepareImage(file: File): Promise<File> {
     canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     bmp.close();
     const type = file.type === "image/jpeg" ? "image/jpeg" : "image/webp"; // WebP mantém transparência
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.85));
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.8));
     if (!blob || blob.size >= file.size || !["image/jpeg", "image/webp", "image/png"].includes(blob.type)) return file;
     const ext = blob.type.split("/")[1].replace("jpeg", "jpg");
     return new File([blob], `${file.name.replace(/\.\w+$/, "")}.${ext}`, { type: blob.type });
