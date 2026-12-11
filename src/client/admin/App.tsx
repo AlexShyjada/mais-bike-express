@@ -66,7 +66,7 @@ const router = createBrowserRouter([
           { path: "agenda", element: <AgendaPage />, handle: { title: "Agenda" } },
           { path: "agenda/equipe", element: <TeamPage />, handle: { title: "Equipe e escalas", back: "/agenda" } },
           { path: "servicos", element: <ServicesPage />, handle: { title: "Serviços" } },
-          { path: "servicos/:id", element: <ServiceEditor />, handle: { title: "Serviço", back: "/servicos" } },
+          { path: "servicos/:id", element: <ServiceEditor />, handle: { title: "Editar serviço", back: "/servicos" } },
           { path: "*", element: <Navigate to="/" replace /> },
         ],
       },
