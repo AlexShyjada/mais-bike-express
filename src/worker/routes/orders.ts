@@ -10,6 +10,7 @@ import { z } from "zod";
 import { BIKE_KINDS, bikeLabel, linesTotal, type Answer, type AppointmentInfo, type Bike, type OrderDetail, type OrderEvent, type OrderLine, type OrderSummary } from "../../shared/types";
 import type { AppEnv } from "../env";
 import { HttpError, now, parseBody, uuid } from "../http";
+import { notifyAppointment, notifyStage } from "../email/notify";
 
 export const orders = new Hono<AppEnv>();
 export const appointments = new Hono<AppEnv>();
@@ -144,10 +145,12 @@ orders.patch("/:id", async (c) => {
   const sets: string[] = [];
   const vals: unknown[] = [];
   const events: D1PreparedStatement[] = [];
+  let newRole: string | null = null;
   if (body.column_id !== undefined && body.column_id !== o.column_id) {
     // Só dentro do quadro do próprio serviço
-    const col = await db.prepare("SELECT id, name FROM columns WHERE id = ? AND service_id IS ?").bind(body.column_id, o.service_id).first<{ name: string }>();
+    const col = await db.prepare("SELECT id, name, role FROM columns WHERE id = ? AND service_id IS ?").bind(body.column_id, o.service_id).first<{ name: string; role: string | null }>();
     if (!col) throw new HttpError(404, "Etapa não encontrada no quadro deste serviço.");
+    newRole = col.role;
     sets.push("column_id = ?");
     vals.push(body.column_id);
     if (body.position === undefined) {
@@ -174,6 +177,8 @@ orders.patch("/:id", async (c) => {
   sets.push("updated_at = ?");
   vals.push(t);
   await db.batch([db.prepare(`UPDATE orders SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id), ...events]);
+  // E-mail para o cliente quando entra numa etapa com papel (orçamento, pronta…). Não segura a resposta.
+  if (newRole) c.executionCtx.waitUntil(notifyStage(c.env, new URL(c.req.url).origin, id, newRole));
   return c.json({ ok: true });
 });
 
@@ -291,6 +296,8 @@ appointments.patch("/:id", async (c) => {
     } catch {
       throw new HttpError(409, "Este item já tem outro compromisso ativo. Cancele o outro antes.");
     }
+    const appt = { kind: a.kind as "service" | "pickup" | "delivery", starts_at: a.starts_at, status: body.status };
+    c.executionCtx.waitUntil(notifyAppointment(c.env, new URL(c.req.url).origin, a.order_id, appt));
   }
   return c.json({ ok: true });
 });
