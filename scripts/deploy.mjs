@@ -91,9 +91,24 @@ if (!buckets.some((b) => b.name === BUCKET)) {
 step("Preparando o wrangler.jsonc do deploy");
 let config = readFileSync(CONFIG, "utf8");
 config = config.replace(/"database_id":\s*"[^"]*"/, `"database_id": "${dbId}"`);
-const domain = (process.env.CUSTOM_DOMAIN ?? "").trim().toLowerCase();
+let domain = (process.env.CUSTOM_DOMAIN ?? "").trim().toLowerCase();
 if (domain) {
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) fail(`Domínio inválido: ${domain}`);
+  // O domínio só funciona se a zona estiver nesta conta e o token puder vê-la (permissões de zona).
+  // Sem isso, publica no *.workers.dev em vez de falhar o deploy inteiro.
+  const zr = await fetch(`https://api.cloudflare.com/client/v4/zones?account.id=${account}&per_page=50`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }).then((r) => r.json()).catch(() => ({}));
+  const zones = zr.success ? zr.result : [];
+  const zone = zones.find((z) => domain === z.name || domain.endsWith(`.${z.name}`));
+  if (!zone) {
+    console.log(`  ⚠ A zona de ${domain} não está nesta conta (ou o token não tem permissões de zona).`);
+    console.log("    Publicando só no endereço *.workers.dev. Depois de adicionar o domínio na Cloudflare e as");
+    console.log("    permissões de zona no token (ver README), rode o deploy de novo.");
+    domain = "";
+  }
+}
+if (domain) {
   config = config.replace(/\n}\s*$/, `,\n  "routes": [{ "pattern": "${domain}", "custom_domain": true }]\n}\n`);
   console.log(`  Domínio: https://${domain}`);
 }
