@@ -17,6 +17,7 @@ import { HttpError, isEmail, isUrl, now, parseBody, sha256, uuid } from "../http
 import { bikeSchema, eventStmt } from "./orders";
 import { MAGIC, isImageType } from "../images";
 import { StorageFullError, putFile, storageLimit } from "../storage";
+import { notifyNewOrder } from "../email/notify";
 
 export const publicApi = new Hono<AppEnv>();
 
@@ -301,6 +302,7 @@ publicApi.post("/orders", async (c) => {
   }
 
   const number = await db.prepare("SELECT number FROM orders WHERE id = ?").bind(orderId).first<number>("number");
+  c.executionCtx.waitUntil(notifyNewOrder(c.env, new URL(c.req.url).origin, orderId));
   return c.json({
     number: number!,
     service_name: row.name,
