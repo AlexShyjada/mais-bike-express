@@ -96,7 +96,7 @@ orders.get("/:id", async (c) => {
       `SELECT b.id, b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, (SELECT COUNT(*) FROM orders x WHERE x.bike_id = b.id) AS order_count
        FROM bikes b WHERE b.customer_id = ? ORDER BY b.updated_at DESC`
     ).bind(o.customer_id),
-    db.prepare("SELECT id, kind, stock_item_id, description, quantity, unit_cents FROM order_lines WHERE order_id = ? ORDER BY position").bind(id),
+    db.prepare("SELECT id, kind, description, quantity, unit_cents FROM order_lines WHERE order_id = ? ORDER BY position").bind(id),
     db.prepare("SELECT id, type, data, actor, created_at FROM order_events WHERE order_id = ? ORDER BY created_at DESC, id DESC LIMIT 200").bind(id),
   ]);
   const customerBikes = bikes.results as Bike[];
@@ -182,11 +182,10 @@ orders.patch("/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-// ---------- Orçamento em itens: troca a lista inteira; peças do estoque dão baixa pela diferença
+// ---------- Orçamento em itens: troca a lista inteira
 const linesSchema = z.object({
   lines: z.array(z.object({
     kind: z.enum(["part", "labor", "other"]),
-    stock_item_id: z.string().min(1).nullable().default(null),
     description: z.string().trim().min(1, "Descreva o item.").max(160),
     quantity: z.number().int().min(1).max(999),
     unit_cents: z.number().int().min(0).max(10_000_000),
@@ -197,32 +196,16 @@ orders.put("/:id/lines", async (c) => {
   const { lines } = await parseBody(c, linesSchema);
   const db = c.env.DB;
   const id = c.req.param("id");
-  const [ord, old] = await db.batch([
-    db.prepare("SELECT total_cents FROM orders WHERE id = ?").bind(id),
-    db.prepare("SELECT stock_item_id, quantity FROM order_lines WHERE order_id = ? AND stock_item_id IS NOT NULL").bind(id),
-  ]);
-  if (!ord.results.length) throw new HttpError(404, "Pedido não encontrado.");
-  // Quanto de cada peça o pedido usava antes e passa a usar
-  const delta = new Map<string, number>();
-  for (const l of old.results as { stock_item_id: string; quantity: number }[]) delta.set(l.stock_item_id, (delta.get(l.stock_item_id) ?? 0) - l.quantity);
-  for (const l of lines) if (l.kind === "part" && l.stock_item_id) delta.set(l.stock_item_id, (delta.get(l.stock_item_id) ?? 0) + l.quantity);
-  const stockIds = [...delta.keys()];
-  if (stockIds.length) {
-    const found = await db.prepare(`SELECT id FROM stock_items WHERE id IN (${stockIds.map(() => "?").join(",")})`).bind(...stockIds).all<{ id: string }>();
-    const missing = lines.find((l) => l.stock_item_id && !found.results.some((f) => f.id === l.stock_item_id));
-    if (missing) throw new HttpError(422, `A peça "${missing.description}" não está mais no estoque.`);
-  }
+  const ord = await db.prepare("SELECT total_cents FROM orders WHERE id = ?").bind(id).first<{ total_cents: number | null }>();
+  if (!ord) throw new HttpError(404, "Pedido não encontrado.");
   const t = now();
   const total = lines.length ? linesTotal(lines) : null;
-  const before = (ord.results[0] as { total_cents: number | null }).total_cents;
+  const before = ord.total_cents;
   await db.batch([
     db.prepare("DELETE FROM order_lines WHERE order_id = ?").bind(id),
     ...lines.map((l, i) => db.prepare(
-      "INSERT INTO order_lines (id, order_id, kind, stock_item_id, description, quantity, unit_cents, position, created_at) VALUES (?,?,?,?,?,?,?,?,?)"
-    ).bind(uuid(), id, l.kind, l.kind === "part" ? l.stock_item_id : null, l.description, l.quantity, l.unit_cents, i, t)),
-    // Baixa (ou devolução) no estoque: "used" é o que já saiu; restante = quantity − used (pode faltar, e o estoque mostra o alerta)
-    ...[...delta].filter(([, d]) => d !== 0).map(([sid, d]) =>
-      db.prepare("UPDATE stock_items SET used = MAX(0, used + ?), updated_at = ? WHERE id = ?").bind(d, t, sid)),
+      "INSERT INTO order_lines (id, order_id, kind, description, quantity, unit_cents, position, created_at) VALUES (?,?,?,?,?,?,?,?)"
+    ).bind(uuid(), id, l.kind, l.description, l.quantity, l.unit_cents, i, t)),
     db.prepare("UPDATE orders SET total_cents = ?, updated_at = ? WHERE id = ?").bind(total, t, id),
     eventStmt(db, id, "budget", { from: before, to: total, lines: lines.length }, "painel", t),
   ]);

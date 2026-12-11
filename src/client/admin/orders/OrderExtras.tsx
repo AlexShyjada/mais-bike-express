@@ -1,8 +1,8 @@
-/** Ficha do pedido: bike, orçamento em itens (com baixa no estoque) e histórico. */
+/** Ficha do pedido: bike, orçamento em itens e histórico. */
 import { useEffect, useState } from "react";
 import {
   APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, ORDER_LINE_KIND_LABELS,
-  bikeLabel, linesTotal, stockMetrics,
+  bikeLabel, linesTotal,
   type AppointmentStatus, type Bike, type BikeKind, type OrderDetail, type OrderEvent, type OrderLineInput, type OrderLineKind,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
@@ -10,7 +10,7 @@ import { centsToInput, fmtDateTime, fmtMoney, fmtSlot, parseMoney, relTime } fro
 import { Button, IconButton } from "../../ui/Button";
 import { Field, Input, Select, Textarea, fieldProps } from "../../ui/Field";
 import { useToast } from "../../ui/Toast";
-import { useSaveOrderBike, useSaveOrderLines, useStock } from "../queries";
+import { useSaveOrderBike, useSaveOrderLines } from "../queries";
 import s from "./Orders.module.css";
 
 // ---------- Bike
@@ -93,7 +93,6 @@ let seq = 0;
 const toRows = (o: OrderDetail): Row[] => o.lines.map((l) => ({ ...l, key: l.id, price: centsToInput(l.unit_cents) || "0,00" }));
 
 export function BudgetBlock({ o }: { o: OrderDetail }) {
-  const stock = useStock();
   const save = useSaveOrderLines();
   const toast = useToast();
   const [rows, setRows] = useState<Row[]>(() => toRows(o));
@@ -101,13 +100,9 @@ export function BudgetBlock({ o }: { o: OrderDetail }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (!dirty) setRows(toRows(o)); }, [o.lines, dirty]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const supplies = (stock.data ?? []).filter((i) => i.kind === "supply");
   const change = (next: Row[]) => { setRows(next); setDirty(true); setError(null); };
-  const add = (kind: OrderLineKind, stockId?: string) => {
-    const item = supplies.find((i) => i.id === stockId);
-    const unit = item ? Math.round(item.price_cents / Math.max(item.quantity, 1)) : 0;
-    change([...rows, { key: `n${++seq}`, kind, stock_item_id: item?.id ?? null, description: item?.name ?? (kind === "labor" ? "Mão de obra" : ""), quantity: 1, unit_cents: unit, price: centsToInput(unit) || "" }]);
-  };
+  const add = (kind: OrderLineKind) =>
+    change([...rows, { key: `n${++seq}`, kind, description: kind === "labor" ? "Mão de obra" : "", quantity: 1, unit_cents: 0, price: "" }]);
   const upd = (i: number, p: Partial<Row>) => change(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const parsed = rows.map((r) => ({ ...r, unit_cents: r.price.trim() ? parseMoney(r.price) : 0 }));
   const total = linesTotal(parsed.map((r) => ({ quantity: r.quantity, unit_cents: r.unit_cents ?? 0 })));
@@ -117,7 +112,7 @@ export function BudgetBlock({ o }: { o: OrderDetail }) {
     if (bad >= 0) return setError(`Item ${bad + 1}: confira descrição, quantidade e valor.`);
     save.mutate({
       orderId: o.id,
-      lines: parsed.map(({ kind, stock_item_id, description, quantity, unit_cents }) => ({ kind, stock_item_id: kind === "part" ? stock_item_id : null, description: description.trim(), quantity, unit_cents: unit_cents! })),
+      lines: parsed.map(({ kind, description, quantity, unit_cents }) => ({ kind, description: description.trim(), quantity, unit_cents: unit_cents! })),
     }, {
       onSuccess: () => { setDirty(false); toast("Orçamento salvo."); },
       onError: (e) => setError(errorMessage(e)),
@@ -130,10 +125,7 @@ export function BudgetBlock({ o }: { o: OrderDetail }) {
       {!o.lines.length && o.total_cents != null && !dirty && <p className={s.muted}>Valor fechado anterior: {fmtMoney(o.total_cents)}. Ao salvar itens, o total passa a ser a soma deles.</p>}
       {rows.length > 0 && (
         <ul className={s.lines}>
-          {rows.map((r, i) => {
-            const item = supplies.find((x) => x.id === r.stock_item_id);
-            const left = item ? stockMetrics(item).remaining : null;
-            return (
+          {rows.map((r, i) => (
               <li key={r.key} className={s.line}>
                 <span className={s.lineKind}>{ORDER_LINE_KIND_LABELS[r.kind]}</span>
                 <Input compact aria-label={`Item ${i + 1}: descrição`} value={r.description} maxLength={160} onChange={(e) => upd(i, { description: e.target.value })} />
@@ -142,17 +134,12 @@ export function BudgetBlock({ o }: { o: OrderDetail }) {
                 <Input compact aria-label={`Item ${i + 1}: valor unitário em reais`} inputMode="decimal" className={s.price} placeholder="0,00" value={r.price} onChange={(e) => upd(i, { price: e.target.value })} />
                 <span className={s.lineTotal}>{fmtMoney(r.quantity * (parsed[i].unit_cents ?? 0))}</span>
                 <IconButton icon="trash" label={`Remover item ${i + 1}`} onClick={() => change(rows.filter((_, j) => j !== i))} />
-                {left != null && <small className={s.lineNote}>Estoque: {left} restante{left === 1 ? "" : "s"}{left < r.quantity ? " · vai faltar" : ""}</small>}
               </li>
-            );
-          })}
+          ))}
         </ul>
       )}
       <div className={s.addRow}>
-        <Select compact aria-label="Adicionar peça do estoque" value="" onChange={(e) => e.target.value && add("part", e.target.value)}>
-          <option value="">+ Peça do estoque…</option>
-          {supplies.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-        </Select>
+        <Button variant="outline" size="sm" icon="plus" onClick={() => add("part")}>Peça</Button>
         <Button variant="outline" size="sm" icon="plus" onClick={() => add("labor")}>Mão de obra</Button>
         <Button variant="outline" size="sm" icon="plus" onClick={() => add("other")}>Outro item</Button>
       </div>

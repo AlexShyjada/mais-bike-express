@@ -16,8 +16,6 @@ const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: "/", label: "Pedidos", icon: "board" },
   { to: "/agenda", label: "Agenda", icon: "calendar" },
   { to: "/servicos", label: "Serviços", icon: "form" },
-  { to: "/estoque", label: "Estoque", icon: "box" },
-  { to: "/columns", label: "Etapas", icon: "columns" },
 ];
 
 type Handle = { title?: string; back?: string };
@@ -43,7 +41,7 @@ export function Shell() {
     mainRef.current?.focus({ preventScroll: true });
   }, [location.pathname, handle.title]);
 
-  const flush = false; // nenhuma tela usa a área sem margens hoje
+  const flush = location.pathname === "/"; // quadro de pedidos ocupa a largura toda (como na Papeloteca)
 
   return (
     <div className={s.app}>

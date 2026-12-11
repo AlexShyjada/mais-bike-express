@@ -1,4 +1,4 @@
-.wrap { max-width: 760px; margin: 0 auto; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 
 /* Celular: lista M3 (itens de duas linhas, 72dp, divisórias) */
 .list { list-style: none; margin: 0 calc(-1 * var(--s-4)); padding: 0; }
@@ -22,7 +22,3 @@
 .swatch input:checked + span { box-shadow: 0 0 0 2px var(--text); }
 .swatch input:focus-visible + span { outline: 2px solid var(--m3-primary); outline-offset: 3px; }
 
-/* Qual quadro está sendo editado */
-.picker { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-3); margin-bottom: var(--s-4); }
-.picker > :first-child { flex: 1 1 240px; max-width: 360px; }
-.back { display: inline-flex; align-items: center; gap: var(--s-1); min-height: 44px; color: var(--text); font-weight: 600; font-size: var(--fs-sm); }

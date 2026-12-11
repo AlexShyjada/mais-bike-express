@@ -1,105 +1,157 @@
 /**
- * Quadro de um serviço. ≥950px: etapas lado a lado e cartões arrastáveis (mouse, toque ou
- * teclado: Espaço pega/solta, setas movem, Esc cancela; Enter continua abrindo o pedido).
- * Celular: só a etapa escolhida nos chips; mover é pela ficha do pedido.
+ * Quadro de um serviço — mesma estrutura do quadro da Papeloteca:
+ * celular: abas M3 por etapa + colunas lado a lado com rolagem por "snap" (toque longo arrasta);
+ * desktop: colunas de 300px roláveis na horizontal, arrastar com mouse ou teclado
+ * (Espaço pega/solta, setas movem, Esc cancela; Enter abre o pedido).
  */
+import { forwardRef, useEffect, useMemo, useRef, useState, type HTMLAttributes } from "react";
 import {
-  DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, useDroppable, useSensor, useSensors,
-  type Announcements, type DragEndEvent, type DragOverEvent, type DragStartEvent, type UniqueIdentifier,
+  type Announcements, type CollisionDetection, closestCorners, DndContext, type DragEndEvent, type DragOverEvent,
+  DragOverlay, type DragStartEvent, KeyboardSensor, MouseSensor, pointerWithin, TouchSensor, useDroppable, useSensor, useSensors,
 } from "@dnd-kit/core";
-import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { useMemo, useRef, useState } from "react";
-import { APPOINTMENT_KIND_LABELS, formatPhone, type Column, type OrderSummary } from "../../../shared/types";
-import { fmtSlot, relTime } from "../../lib/format";
-import { useMediaQuery } from "../../lib/pwa";
-import { Dot, colorVar } from "../../ui/Chip";
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS as DndCSS } from "@dnd-kit/utilities";
+import { APPOINTMENT_KIND_LABELS, formatPhone, type Column, type ColumnColor, type OrderSummary } from "../../../shared/types";
+import { fmtDateTime, fmtSlot, relTime } from "../../lib/format";
+import { colorVar, Dot } from "../../ui/Chip";
 import { Icon } from "../../ui/Icon";
-import s from "./Orders.module.css";
+import s from "./Board.module.css";
 
-type Lists = Record<string, string[]>;
+type Items = Record<string, string[]>;
 
-export interface BoardProps {
+interface Props {
   columns: Column[];
+  /** Pedidos do serviço já filtrados pela busca, na ordem do quadro. */
   orders: OrderSummary[];
-  /** Etapa mostrada no celular */
-  mobileCol: string | undefined;
-  searching: boolean;
+  /** Total por etapa sem filtro (para "2 de 5"). */
+  totals: Map<string, number>;
+  filtering: boolean;
   onOpen: (id: string) => void;
   /** Soltou o cartão: nova etapa (se mudou) e posição entre os vizinhos */
   onMove: (id: string, move: { column_id?: string; position: number }) => void;
 }
 
-export function Board({ columns, orders, mobileCol, searching, onOpen, onMove }: BoardProps) {
-  const desktop = useMediaQuery("(min-width: 950px)");
-  const byId = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
-  const base = useMemo<Lists>(() => {
-    const m: Lists = Object.fromEntries(columns.map((c) => [c.id, []]));
+// Colisão: primeiro onde o ponteiro está (bom para colunas vazias), senão o canto mais próximo (teclado)
+const collision: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  return hits.length ? hits : closestCorners(args);
+};
+
+export function Board({ columns, orders, totals, filtering, onOpen, onMove }: Props) {
+  const boardRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [activeCol, setActiveCol] = useState<string | undefined>(columns[0]?.id);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [dragItems, setDragItems] = useState<Items | null>(null);
+  const origin = useRef<string | null>(null);
+  const justDragged = useRef(false);
+  const keyboardDrag = useRef(false);
+
+  const baseItems = useMemo<Items>(() => {
+    const m: Items = Object.fromEntries(columns.map((c) => [c.id, []]));
     for (const o of orders) m[o.column_id]?.push(o.id);
     return m;
   }, [columns, orders]);
-
-  // Durante o arrasto o quadro mostra uma cópia local das listas; ao soltar, volta a seguir os dados
-  const [drag, setDrag] = useState<Lists | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const origin = useRef<string | null>(null);
-  const lists = drag ?? base;
-
-  const colOf = (id: UniqueIdentifier, l: Lists = lists) => (id in l ? String(id) : Object.keys(l).find((k) => l[k].includes(String(id))));
-  const colName = (id: string | undefined) => columns.find((c) => c.id === id)?.name ?? "";
-  const label = (id: UniqueIdentifier) => {
-    const o = byId.get(String(id));
-    return o ? `Pedido ${o.number}, ${o.customer_name}` : "Pedido";
-  };
+  const items = dragItems ?? baseItems;
+  const byId = useMemo(() => new Map(orders.map((x) => [x.id, x])), [orders]);
+  const colById = useMemo(() => new Map(columns.map((c) => [c.id, c])), [columns]);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), // clique curto continua abrindo o pedido
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // Toque longo levanta o cartão (gesto do Android); deslizar rápido continua rolando o quadro
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
       keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
-    }),
+    })
   );
 
-  function onDragStart({ active }: DragStartEvent) {
+  const findContainer = (id: string, from: Items = items) => (id in from ? id : Object.keys(from).find((k) => from[k].includes(id)));
+
+  // Aba ativa acompanha a coluna visível (celular)
+  useEffect(() => {
+    const board = boardRef.current;
+    if (!board) return;
+    const io = new IntersectionObserver(
+      (entries) => entries.forEach((en) => en.isIntersecting && setActiveCol((en.target as HTMLElement).dataset.col)),
+      { root: board, threshold: 0.6 }
+    );
+    board.querySelectorAll("[data-col]").forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [columns]);
+
+  useEffect(() => {
+    tabsRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [activeCol]);
+
+  const label = (id: string) => { const o = byId.get(id); return o ? `Pedido ${o.number}, ${o.customer_name}` : colById.get(id)?.name ?? ""; };
+  const where = (id?: string | number) => {
+    if (id == null) return "";
+    const col = findContainer(String(id));
+    if (!col) return "";
+    return `etapa ${colById.get(col)?.name}, posição ${items[col].indexOf(String(id)) + 1 || items[col].length} de ${items[col].length}`;
+  };
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `${label(String(active.id))} levantado. ${where(active.id)}.`,
+    onDragOver: ({ active, over }) => (over ? `${label(String(active.id))} movido para ${where(active.id)}.` : "Fora de uma etapa."),
+    onDragEnd: ({ active, over }) => (over ? `${label(String(active.id))} solto na ${where(active.id)}.` : "Movimento cancelado."),
+    onDragCancel: ({ active }) => `Movimento cancelado. ${label(String(active.id))} voltou ao lugar.`,
+  };
+
+  function onDragStart({ active, activatorEvent }: DragStartEvent) {
+    keyboardDrag.current = activatorEvent instanceof KeyboardEvent;
     setActiveId(String(active.id));
-    origin.current = colOf(active.id, base) ?? null;
-    setDrag(base);
+    origin.current = findContainer(String(active.id), baseItems) ?? null;
+    setDragItems(baseItems);
+    navigator.vibrate?.(10); // retorno tátil no Android
   }
 
-  // Passa o cartão para outra etapa enquanto ele está sobre ela
   function onDragOver({ active, over }: DragOverEvent) {
     if (!over) return;
-    setDrag((cur) => {
-      const l = cur ?? base;
-      const from = colOf(active.id, l);
-      const to = colOf(over.id, l);
-      if (!from || !to || from === to) return cur;
-      const target = l[to];
-      const overIndex = target.indexOf(String(over.id));
-      const index = overIndex < 0 ? target.length : overIndex;
-      return {
-        ...l,
-        [from]: l[from].filter((x) => x !== active.id),
-        [to]: [...target.slice(0, index), String(active.id), ...target.slice(index)],
-      };
+    setDragItems((prev) => {
+      const cur = prev ?? baseItems;
+      const from = findContainer(String(active.id), cur);
+      const to = findContainer(String(over.id), cur);
+      if (!from || !to || from === to) return prev;
+      const toList = [...cur[to]];
+      const overIndex = toList.indexOf(String(over.id));
+      toList.splice(overIndex >= 0 ? overIndex : toList.length, 0, String(active.id));
+      return { ...cur, [from]: cur[from].filter((x) => x !== active.id), [to]: toList };
     });
+  }
+
+  function finish(id?: string, to?: string) {
+    // No teclado, devolve o foco ao cartão na nova etapa (Enter abre o detalhe)
+    if (keyboardDrag.current && id) {
+      const until = performance.now() + 1000;
+      const tryFocus = () => {
+        const el = document.querySelector<HTMLElement>(`[data-sub-id="${CSS.escape(id)}"]`);
+        const inPlace = el && (!to || el.closest(`[data-col="${CSS.escape(to)}"]`));
+        const lost = document.activeElement === document.body || !document.activeElement?.isConnected;
+        if (inPlace && lost) return el.focus();
+        if (inPlace && !lost) return;
+        if (performance.now() < until) requestAnimationFrame(tryFocus);
+      };
+      requestAnimationFrame(tryFocus);
+    }
+    setActiveId(null);
+    setDragItems(null);
+    justDragged.current = true;
+    setTimeout(() => (justDragged.current = false), 150);
   }
 
   function onDragEnd({ active, over }: DragEndEvent) {
     const id = String(active.id);
-    const l = drag ?? base;
-    setActiveId(null);
-    setDrag(null);
-    if (!over) return;
-    const to = colOf(over.id, l);
-    if (!to) return;
-    let list = l[to];
+    const to = over ? findContainer(String(over.id)) : undefined;
+    if (!to) return finish(id);
+    let list = items[to];
     const from = list.indexOf(id);
-    const overIndex = list.indexOf(String(over.id));
+    const overIndex = over && !(String(over.id) in items) ? list.indexOf(String(over.id)) : list.length - 1;
     if (from >= 0 && overIndex >= 0 && from !== overIndex) list = arrayMove(list, from, overIndex);
     const index = list.indexOf(id);
     const changedCol = to !== origin.current;
-    if (!changedCol && base[to].indexOf(id) === index) return;
+    finish(id, to);
+    if (!changedCol && baseItems[to].indexOf(id) === index) return;
     // Posição: média entre os vizinhos (não renumera a etapa inteira)
     const pos = (x: string | undefined) => (x ? byId.get(x)?.position : undefined);
     const prev = pos(list[index - 1]);
@@ -108,98 +160,119 @@ export function Board({ columns, orders, mobileCol, searching, onOpen, onMove }:
     onMove(id, { ...(changedCol && { column_id: to }), position });
   }
 
-  const announcements: Announcements = {
-    onDragStart: ({ active }) => `${label(active.id)} selecionado, na etapa ${colName(origin.current ?? undefined)}.`,
-    onDragOver: ({ active, over }) => (over ? `${label(active.id)} sobre a etapa ${colName(colOf(over.id))}.` : `${label(active.id)} fora do quadro.`),
-    onDragEnd: ({ active, over }) => (over ? `${label(active.id)} solto na etapa ${colName(colOf(over.id))}.` : `${label(active.id)} voltou ao lugar.`),
-    onDragCancel: ({ active }) => `Movimento cancelado. ${label(active.id)} voltou ao lugar.`,
-  };
-
-  const active = activeId ? byId.get(activeId) : undefined;
+  const active = activeId ? byId.get(activeId) : null;
 
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCorners}
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
-      onDragEnd={onDragEnd}
-      onDragCancel={() => { setActiveId(null); setDrag(null); }}
-      accessibility={{
-        announcements,
-        screenReaderInstructions: {
-          draggable: "Para mover o pedido, aperte Espaço. Use as setas para trocar de etapa ou de posição, Espaço para soltar e Esc para cancelar. Enter abre o pedido.",
-        },
-      }}
-    >
-      <div className={s.board} data-dragging={activeId ? "" : undefined}>
+    <>
+      {/* Abas M3: atalho para cada etapa no celular */}
+      <div className={s.tabs} ref={tabsRef} role="navigation" aria-label="Ir para etapa">
         {columns.map((c) => (
-          <BoardColumn key={c.id} column={c} ids={lists[c.id] ?? []} byId={byId} draggable={desktop}
-            mobileActive={c.id === mobileCol} searching={searching} onOpen={onOpen} />
+          <button key={c.id} type="button" className={s.tab} aria-current={activeCol === c.id}
+            onClick={() => boardRef.current?.querySelector(`[data-col="${c.id}"]`)?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" })}>
+            {c.name}
+            <span className={s.tabCount}>{items[c.id]?.length ?? 0}</span>
+          </button>
         ))}
       </div>
-      <DragOverlay dropAnimation={{ duration: 180, easing: "cubic-bezier(0.2, 0, 0, 1)" }}>
-        {active ? <div className={s.overlay}><CardBody o={active} /></div> : null}
-      </DragOverlay>
-    </DndContext>
+
+      <DndContext
+        sensors={sensors}
+        collisionDetection={collision}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDragEnd={onDragEnd}
+        onDragCancel={({ active }) => finish(String(active.id))}
+        accessibility={{
+          announcements,
+          screenReaderInstructions: {
+            draggable: "Enter abre o pedido. Para mover, pressione Espaço, use as setas para mudar de posição ou de etapa e Espaço de novo para soltar. Esc cancela. No celular, toque e segure para arrastar.",
+          },
+        }}
+      >
+        <div className={s.board} ref={boardRef} data-dragging={!!activeId} aria-label="Quadro de pedidos">
+          {columns.map((c) => (
+            <BoardColumn key={c.id} column={c} ids={items[c.id] ?? []} total={totals.get(c.id) ?? 0} filtering={filtering} byId={byId}
+              onOpen={(id) => !justDragged.current && onOpen(id)} />
+          ))}
+        </div>
+        <DragOverlay dropAnimation={{ duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" }}>
+          {active ? <CardView o={active} color={colById.get(findContainer(active.id) ?? active.column_id)?.color ?? "gray"} overlay /> : null}
+        </DragOverlay>
+      </DndContext>
+    </>
   );
 }
 
-function BoardColumn({ column: c, ids, byId, draggable, mobileActive, searching, onOpen }: {
-  column: Column; ids: string[]; byId: Map<string, OrderSummary>; draggable: boolean; mobileActive: boolean; searching: boolean; onOpen: (id: string) => void;
+function BoardColumn({ column, ids, total, filtering, byId, onOpen }: {
+  column: Column; ids: string[]; total: number; filtering: boolean; byId: Map<string, OrderSummary>; onOpen: (id: string) => void;
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: c.id, disabled: !draggable });
+  const { setNodeRef, isOver } = useDroppable({ id: column.id });
+  const count = filtering ? `${ids.length} de ${total}` : String(ids.length);
+  const headingId = `col-${column.id}`;
   return (
-    <section className={s.column} data-mobile-active={mobileActive || undefined} data-over={isOver || undefined}
-      aria-labelledby={`col-${c.id}`} style={colorVar(c.color)}>
-      <h2 id={`col-${c.id}`} className={s.colHead}><Dot color={c.color} /> {c.name} <span className={s.count}>{ids.length}</span></h2>
-      <SortableContext id={c.id} items={ids} strategy={verticalListSortingStrategy} disabled={!draggable}>
-        <ul ref={setNodeRef} className={s.cards}>
+    <section className={s.column} data-col={column.id} style={colorVar(column.color)} aria-labelledby={headingId}>
+      <header className={s.columnHead}>
+        <Dot color={column.color} />
+        <h2 className={s.columnName} id={headingId}>{column.name}</h2>
+        <span className={s.columnCount}>{count}<span className="sr-only"> pedidos</span></span>
+      </header>
+      <SortableContext id={column.id} items={ids} strategy={verticalListSortingStrategy}>
+        <ul ref={setNodeRef} className={s.list} data-over={isOver} role="list">
+          {ids.length === 0 && <li className={s.empty}>{filtering ? "Nenhum resultado" : "Sem pedidos"}</li>}
           {ids.map((id) => {
             const o = byId.get(id);
-            return o ? <OrderCard key={id} o={o} draggable={draggable} onOpen={() => onOpen(id)} /> : null;
+            return o ? <SortableCard key={id} o={o} color={column.color} columnName={column.name} onOpen={onOpen} /> : null;
           })}
-          {!ids.length && <li className={s.emptyCol}>{searching ? "Nada encontrado aqui." : draggable ? "Arraste pedidos para cá." : "Nenhum pedido nesta etapa."}</li>}
         </ul>
       </SortableContext>
     </section>
   );
 }
 
-function OrderCard({ o, draggable, onOpen }: { o: OrderSummary; draggable: boolean; onOpen: () => void }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: o.id, disabled: !draggable });
-  return (
-    <li ref={setNodeRef} className={s.card} data-dragging={isDragging || undefined}
-      style={{ transform: CSS.Translate.toString(transform), transition }}>
-      <button type="button" className={s.cardBtn} onClick={onOpen} {...(draggable ? { ...attributes, ...listeners } : {})}
-        aria-roledescription={draggable ? "pedido arrastável" : undefined}>
-        <CardBody o={o} />
-      </button>
-    </li>
-  );
-}
+type ViewProps = HTMLAttributes<HTMLDivElement> & { o: OrderSummary; color: ColumnColor; overlay?: boolean };
 
-function CardBody({ o }: { o: OrderSummary }) {
+const CardView = forwardRef<HTMLDivElement, ViewProps>(function CardView({ o, color, overlay, className, ...rest }, ref) {
   return (
-    <>
-      <span className={s.cardTop}>
-        <span className={s.num}>#{o.number}</span>
-        <span className={s.when}>{relTime(o.created_at)}</span>
-      </span>
-      <span className={s.service}>{o.customer_name}</span>
-      <span className={s.customer}>{formatPhone(o.customer_phone)}</span>
-      {o.bike_label && <span className={s.customer}>{o.bike_label}</span>}
+    <div ref={ref} className={[s.card, overlay && s.overlay, className].filter(Boolean).join(" ")} style={colorVar(color)} {...rest}>
+      <span className={s.bar} aria-hidden="true" />
+      <div className={s.cardTop}><span className={s.num}>#{o.number}</span><span title={fmtDateTime(o.created_at)}>{relTime(o.created_at)}</span></div>
+      <div className={s.cardTitle}>{o.customer_name}</div>
+      <div className={s.cardClient}>{o.bike_label || formatPhone(o.customer_phone)}</div>
       {(o.appointment || o.district || o.image_count > 0) && (
-        <span className={s.meta}>
+        <div className={s.meta}>
           {o.appointment && (
             <span className={s.appt} data-status={o.appointment.status}>
-              <Icon name="calendar" size={14} /> {APPOINTMENT_KIND_LABELS[o.appointment.kind]} {fmtSlot(o.appointment.starts_at)}
+              <Icon name="calendar" size={14} />{APPOINTMENT_KIND_LABELS[o.appointment.kind]} {fmtSlot(o.appointment.starts_at)}
             </span>
           )}
           {o.district && <span>{o.district}</span>}
-          {o.image_count > 0 && <span><Icon name="image" size={14} /> {o.image_count}</span>}
-        </span>
+          {o.image_count > 0 && <span><Icon name="image" size={14} />{o.image_count}<span className="sr-only"> fotos</span></span>}
+        </div>
       )}
-    </>
+    </div>
+  );
+});
+
+function SortableCard({ o, color, columnName, onOpen }: { o: OrderSummary; color: ColumnColor; columnName: string; onOpen: (id: string) => void }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: o.id,
+    attributes: { roleDescription: "pedido arrastável" },
+  });
+  return (
+    <li ref={setNodeRef} className={isDragging ? s.placeholder : undefined} style={{ transform: DndCSS.Translate.toString(transform), transition }}>
+      <CardView
+        o={o}
+        color={color}
+        {...attributes}
+        {...listeners}
+        data-sub-id={o.id}
+        aria-label={`Pedido ${o.number}, ${o.customer_name}. Etapa ${columnName}.`}
+        onClick={() => onOpen(o.id)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") { e.preventDefault(); onOpen(o.id); return; }
+          listeners?.onKeyDown?.(e);
+        }}
+      />
+    </li>
   );
 }

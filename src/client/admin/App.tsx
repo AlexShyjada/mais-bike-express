@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { createBrowserRouter, Navigate, Outlet, RouterProvider } from "react-router";
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useSearchParams } from "react-router";
 import { ApiError, api } from "../lib/api";
 import { ToastProvider } from "../ui/Toast";
 import { ConfirmProvider } from "../ui/Confirm";
@@ -10,8 +10,6 @@ import { qk, setSession } from "./queries";
 import { LoginPage } from "./LoginPage";
 import { Shell } from "./Shell";
 import { OrdersPage } from "./orders/OrdersPage";
-import { ColumnsPage } from "./columns/ColumnsPage";
-import { StockPage } from "./stock/StockPage";
 import { ServicesPage } from "./services/ServicesPage";
 import { ServiceEditor } from "./services/ServiceEditor";
 import { AgendaPage } from "./agenda/AgendaPage";
@@ -25,6 +23,13 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+/** Links antigos para /columns: as etapas agora ficam no editor de cada serviço. */
+function StagesRedirect() {
+  const [params] = useSearchParams();
+  const id = params.get("servico");
+  return <Navigate to={id ? `/servicos/${id}#etapas` : "/servicos"} replace />;
+}
 
 function AuthGate() {
   const qc = useQueryClient();
@@ -57,12 +62,11 @@ const router = createBrowserRouter([
         element: <Shell />,
         children: [
           { index: true, element: <OrdersPage />, handle: { title: "Pedidos" } },
-          { path: "columns", element: <ColumnsPage />, handle: { title: "Etapas" } },
+          { path: "columns", element: <StagesRedirect /> },
           { path: "agenda", element: <AgendaPage />, handle: { title: "Agenda" } },
           { path: "agenda/equipe", element: <TeamPage />, handle: { title: "Equipe e escalas", back: "/agenda" } },
           { path: "servicos", element: <ServicesPage />, handle: { title: "Serviços" } },
           { path: "servicos/:id", element: <ServiceEditor />, handle: { title: "Serviço", back: "/servicos" } },
-          { path: "estoque", element: <StockPage />, handle: { title: "Estoque" } },
           { path: "*", element: <Navigate to="/" replace /> },
         ],
       },

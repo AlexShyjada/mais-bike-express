@@ -3,7 +3,7 @@
  * Pedidos antigos continuam com a versão (e as perguntas) da época.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   CHOICE_TYPES, QUESTION_TYPES, QUESTION_TYPE_LABELS, SERVICE_CATEGORIES, SITE_PHOTOS,
   type Question, type QuestionType, type ServiceAdmin, type ServiceCategory, type ServiceDraftInput, type ServicePage, type ServiceVersion,
@@ -19,7 +19,16 @@ import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
 import { PageHeader } from "../Shell";
 import { useCalendars, useService, useServiceAction } from "../queries";
+import { StagesSection } from "./Stages";
 import s from "./Services.module.css";
+
+/** As 3 frentes do cadastro do serviço. ?aba=… fica na URL (o voltar do Android respeita). */
+const TABS = [
+  { id: "pagina", label: "Página" },
+  { id: "perguntas", label: "Perguntas" },
+  { id: "config", label: "Configurações" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
 
 const toInput = (v: ServiceVersion): ServiceDraftInput => ({
   name: v.name, description: v.description, price_from_cents: v.price_from_cents, scheduling_mode: v.scheduling_mode,
@@ -45,6 +54,10 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
   const toast = useToast();
   const confirm = useConfirm();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const tab: TabId = (TABS.find((x) => x.id === params.get("aba"))?.id) ?? (location.hash === "#etapas" ? "config" : "pagina");
+  const setTab = (id: TabId) => setParams((p) => { p.set("aba", id); return p; }, { replace: true });
 
   const saved = useMemo(() => JSON.stringify(toInput(base)), [base]);
   const dirty = JSON.stringify(d) !== saved;
@@ -95,22 +108,45 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
         {status}
         {svc.published && !svc.archived && <a href={`/servicos/${svc.slug}`} target="_blank" rel="noopener" className={s.preview}>Ver página no site <Icon name="external" size={14} /></a>}
         {svc.published && !svc.archived && <a href={`/pedido?servico=${svc.slug}`} target="_blank" rel="noopener" className={s.preview}>Ver no formulário <Icon name="external" size={14} /></a>}
-        {/* Etapas não entram nas versões: valem na hora, para os pedidos novos e os antigos */}
-        <Link to={`/columns?servico=${svc.id}`} className={s.preview}>Etapas do quadro <Icon name="columns" size={14} /></Link>
       </div>
 
-      <section className={s.section} aria-labelledby="sec-basico">
-        <h2 id="sec-basico">Básico</h2>
-        <Field label="Nome" required>{(f) => <Input {...fieldProps(f)} value={d.name} maxLength={80} onChange={(e) => set("name", e.target.value)} />}</Field>
+      <div className={s.tabs} role="tablist" aria-label="Partes do cadastro">
+        {TABS.map((x) => (
+          <button key={x.id} id={`tab-${x.id}`} type="button" role="tab" className={s.tab} aria-selected={tab === x.id}
+            aria-controls={`panel-${x.id}`} onClick={() => setTab(x.id)}>{x.label}</button>
+        ))}
+      </div>
+
+      <div id="panel-pagina" role="tabpanel" aria-labelledby="tab-pagina" className={s.panel} hidden={tab !== "pagina"}>
+      <section className={s.section} aria-labelledby="sec-cartao">
+        <h2 id="sec-cartao">Cartão no formulário</h2>
         <Field label="Descrição" help="Aparece no cartão do serviço no formulário.">
           {(f) => <Textarea {...fieldProps(f)} rows={2} maxLength={400} value={d.description} onChange={(e) => set("description", e.target.value)} />}
         </Field>
+      </section>
+
+      <PageSection page={d.page} name={d.name} onChange={(page) => set("page", page)} />
+
+      </div>
+
+      <div id="panel-perguntas" role="tabpanel" aria-labelledby="tab-perguntas" className={s.panel} hidden={tab !== "perguntas"}>
+      <section className={s.section} aria-labelledby="sec-perguntas">
+        <h2 id="sec-perguntas">Perguntas deste serviço</h2>
+        <p className={s.explain}><strong>Perguntas padrão</strong> (o formulário sempre pede): nome, WhatsApp, e-mail e os dados da bike{slot ? ", além de dia e horário" : ""}. Aqui entram só as perguntas extras deste serviço.</p>
+        <QuestionsEditor questions={d.questions} onChange={(q) => set("questions", q)} />
+      </section>
+
+      </div>
+
+      <div id="panel-config" role="tabpanel" aria-labelledby="tab-config" className={s.panel} hidden={tab !== "config"}>
+      <section className={s.section} aria-labelledby="sec-basico">
+        <h2 id="sec-basico">Identificação e preço</h2>
+        <Field label="Nome" required>{(f) => <Input {...fieldProps(f)} value={d.name} maxLength={80} onChange={(e) => set("name", e.target.value)} />}</Field>
         <Field label="Preço a partir de (R$)" help="Deixe vazio para “sob orçamento”.">
           {(f) => <Input {...fieldProps(f)} inputMode="decimal" placeholder="Sob orçamento" value={price} onChange={(e) => setPrice(e.target.value)} />}
         </Field>
       </section>
 
-      <PageSection page={d.page} name={d.name} onChange={(page) => set("page", page)} />
 
       <section className={s.section} aria-labelledby="sec-agenda">
         <h2 id="sec-agenda">Horário</h2>
@@ -159,11 +195,21 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
         )}
       </section>
 
-      <section className={s.section} aria-labelledby="sec-perguntas">
-        <h2 id="sec-perguntas">Perguntas</h2>
-        <p className={s.explain}>Nome e WhatsApp o formulário já pede. {slot && "Dia e horário também."} Aqui entram só as perguntas deste serviço.</p>
-        <QuestionsEditor questions={d.questions} onChange={(q) => set("questions", q)} />
+        <StagesSection serviceId={svc.id} serviceSlug={svc.slug} />
+
+      <section className={s.section} aria-labelledby="sec-arquivo">
+        <h2 id="sec-arquivo">Arquivar</h2>
+        <p className={s.explain}>{svc.archived ? "Arquivado: não aparece no site. Os pedidos antigos continuam com ele." : "Some do formulário do site. Os pedidos já feitos continuam com as respostas de sempre."}</p>
+        <div>
+          <Button variant="outline" danger={!svc.archived} disabled={action.isPending} onClick={async () => {
+            if (svc.archived) return void run("unarchive", "Serviço de volta ao site.");
+            if (await confirm({ title: "Arquivar este serviço?", message: "Ele sai do formulário do site agora.", confirmLabel: "Arquivar", danger: true })) {
+              if (await run("archive", "Serviço arquivado.")) navigate("/servicos");
+            }
+          }}>{svc.archived ? "Voltar a oferecer no site" : "Arquivar serviço"}</Button>
+        </div>
       </section>
+      </div>
 
       {error && <p className={s.error} role="alert"><Icon name="alert" size={16} /> {error}</p>}
 
@@ -182,18 +228,6 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
         </div>
       </div>
 
-      <section className={s.section} aria-labelledby="sec-arquivo">
-        <h2 id="sec-arquivo">Arquivar</h2>
-        <p className={s.explain}>{svc.archived ? "Arquivado: não aparece no site. Os pedidos antigos continuam com ele." : "Some do formulário do site. Os pedidos já feitos continuam com as respostas de sempre."}</p>
-        <div>
-          <Button variant="outline" danger={!svc.archived} disabled={action.isPending} onClick={async () => {
-            if (svc.archived) return void run("unarchive", "Serviço de volta ao site.");
-            if (await confirm({ title: "Arquivar este serviço?", message: "Ele sai do formulário do site agora.", confirmLabel: "Arquivar", danger: true })) {
-              if (await run("archive", "Serviço arquivado.")) navigate("/servicos");
-            }
-          }}>{svc.archived ? "Voltar a oferecer no site" : "Arquivar serviço"}</Button>
-        </div>
-      </section>
     </div>
   );
 }

@@ -1,0 +1,136 @@
+/* Quadro de pedidos — mesma estrutura do quadro da Papeloteca (celular M3, desktop Airbnb), com a marca Mais Bike. */
+/* ---------- Barra de busca e filtros ---------- */
+.toolbar { display: flex; flex-direction: column; gap: var(--s-3); padding: 0 var(--s-4); margin-bottom: var(--s-3); }
+
+/* Celular: search bar M3 (56dp, pílula, superfície container-high, sem sombra) */
+.search {
+  display: flex; align-items: center; gap: var(--s-3);
+  height: 56px; padding: 0 var(--s-4); border-radius: var(--r-pill);
+  background: var(--m3-surface-container-high); color: var(--text-secondary);
+}
+.search input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; font-size: var(--fs-md); color: var(--text); }
+.search input:focus { outline: none; }
+.search:focus-within { box-shadow: 0 0 0 2px var(--m3-primary); }
+.searchGo { display: none; }
+.filters { position: relative; display: flex; gap: var(--s-2); overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.manageLink { display: none; }
+
+/* Celular: abas roláveis M3 (uma por etapa) */
+.tabs {
+  position: relative; display: flex; overflow-x: auto; scrollbar-width: none; scroll-padding: 0 var(--s-4);
+  padding: 0 var(--s-4); border-bottom: 1px solid var(--m3-outline-variant); margin-bottom: var(--s-3);
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  position: relative; isolation: isolate; flex: none;
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  height: 48px; padding: 0 var(--s-4); border: 0; background: none;
+  color: var(--text-secondary); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.tab::after { content: ""; position: absolute; inset: 0; background: currentColor; opacity: 0; z-index: -1; transition: opacity var(--dur); }
+.tab:hover::after { opacity: 0.08; }
+.tab[aria-current="true"] { color: var(--m3-primary); }
+.tab[aria-current="true"]::before {
+  content: ""; position: absolute; left: var(--s-4); right: var(--s-4); bottom: 0; height: 3px;
+  border-radius: 3px 3px 0 0; background: var(--m3-primary);
+}
+.tabCount {
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill);
+  display: inline-grid; place-items: center; font-size: 11px; font-weight: 700;
+  background: var(--m3-surface-container-high); color: var(--text-secondary);
+}
+.tab[aria-current="true"] .tabCount { background: var(--m3-primary); color: var(--m3-on-primary); }
+
+/* ---------- Quadro ---------- */
+.board {
+  display: flex; gap: var(--s-3); align-items: flex-start;
+  position: relative; /* contém os .sr-only absolutos dentro da rolagem (evita inflar o viewport no celular) */
+  overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scroll-padding: 0 var(--s-4);
+  padding: 0 var(--s-4) var(--s-4);
+}
+.board[data-dragging="true"] { scroll-snap-type: none; }
+
+.column {
+  flex: 0 0 calc(100vw - 48px); max-width: 420px; scroll-snap-align: start;
+  display: flex; flex-direction: column; min-height: 200px;
+  border-radius: var(--m3-r-md); background: var(--m3-surface-container-low);
+  max-height: calc(100dvh - 64px - var(--navbar-h) - 220px);
+}
+.columnHead { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-4) var(--s-4) var(--s-2); }
+.columnName { font-size: var(--fs-md); font-weight: 600; }
+.columnCount { color: var(--text-secondary); font-size: var(--fs-sm); }
+.list {
+  flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: var(--s-1) var(--s-3) var(--s-3);
+  display: flex; flex-direction: column; gap: var(--s-3); min-height: 96px;
+  border-radius: 0 0 var(--m3-r-md) var(--m3-r-md); transition: background-color var(--dur);
+}
+.list[data-over="true"] { background: color-mix(in srgb, var(--c, var(--text)) 10%, transparent); }
+.empty {
+  margin: 0; padding: var(--s-5) var(--s-3); text-align: center; list-style: none;
+  border: 1px dashed var(--m3-outline-variant); border-radius: var(--m3-r-sm); color: var(--text-secondary); font-size: var(--fs-sm);
+}
+
+/* ---------- Card do pedido: card M3 "elevated" (raio 12dp) ---------- */
+.card {
+  position: relative; display: block; width: 100%; text-align: left;
+  padding: var(--s-4); border-radius: var(--m3-r-md);
+  background: var(--surface); box-shadow: var(--m3-elev-1); cursor: pointer;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
+  isolation: isolate;
+}
+.card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--text); opacity: 0; z-index: -1; transition: opacity var(--dur); pointer-events: none; }
+.card:hover::after { opacity: 0.04; }
+.card:focus-visible { outline: 2px solid var(--m3-primary); outline-offset: 2px; }
+.placeholder .card { opacity: 0.35; box-shadow: none; }
+.overlay { box-shadow: var(--m3-elev-3); transform: scale(1.03); cursor: grabbing; }
+.bar { position: absolute; left: 0; top: var(--s-4); bottom: var(--s-4); width: 3px; border-radius: 0 3px 3px 0; background: var(--c); }
+.cardForm { font-size: var(--fs-xs); color: var(--text-secondary); font-weight: 500; margin-bottom: var(--s-1); }
+.cardTitle { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.cardClient { color: var(--text-secondary); font-size: var(--fs-sm); margin-top: 2px; }
+.meta { display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-3); color: var(--text-secondary); font-size: var(--fs-xs); }
+.meta span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---------- Tablet/desktop (Airbnb) ---------- */
+@media (min-width: 744px) {
+  .toolbar { flex-direction: row; align-items: center; padding: 0 var(--gutter); margin-bottom: var(--s-4); }
+  .search {
+    flex: 1; max-width: 480px; padding: 0 var(--s-2) 0 var(--s-5);
+    background: var(--surface); border: 1px solid var(--border); box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+  }
+  .search > svg { display: none; }
+  .search input { font-size: var(--fs-sm); font-weight: 500; }
+  .search:focus-within { box-shadow: 0 0 0 2px var(--text); }
+  .searchGo { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--brand-gradient); color: var(--on-accent); flex: none; }
+  .manageLink { display: inline-flex; }
+  .tabs { display: none; }
+  .board { scroll-snap-type: none; gap: var(--s-3); padding: 0 var(--gutter) var(--s-4); scroll-padding: 0 var(--gutter); }
+  .column {
+    flex: 0 0 300px; scroll-snap-align: none; border-radius: var(--r-md); background: var(--surface-subtle);
+    max-height: calc(100dvh - var(--header-h) - 180px);
+  }
+  .list { border-radius: 0 0 var(--r-md) var(--r-md); }
+  .empty { border-color: var(--border-strong); border-radius: var(--r-sm); }
+  .card { border-radius: var(--r-md); box-shadow: var(--shadow-sm); transition: box-shadow var(--dur) var(--ease); }
+  .card::after { display: none; }
+  .card:hover { box-shadow: var(--shadow-md); }
+  .card:focus-visible { outline-color: var(--text); }
+  .overlay { box-shadow: var(--shadow-lg); }
+}
+
+/* Lista de compartilhamento */
+.shareList { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.shareItem { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) 0; }
+.shareItem > div { flex: 1; min-width: 0; }
+.shareItem p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+/* Conteúdo do cartão (Mais Bike) */
+.cardTop { display: flex; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-xs); color: var(--text-secondary); margin-bottom: var(--s-1); }
+.num { font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.appt { font-weight: 600; color: var(--text); background: var(--brand-soft); border-radius: var(--r-sm); padding: 1px 6px; }
+.appt[data-status="requested"] { box-shadow: inset 0 0 0 1px var(--border-strong); background: transparent; }
+.hint { margin: 0; font-size: var(--fs-sm); color: var(--text-secondary); padding: 0 var(--s-4) var(--s-3); }
+.inlineLink { border: 0; padding: 0; background: none; color: var(--text); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.manageLink { text-decoration: none; color: var(--text); }
+@media (min-width: 744px) { .hint { padding: 0 var(--gutter) var(--s-3); } }

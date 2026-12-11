@@ -10,7 +10,6 @@ import { endSession, passwordMatches, requireAdmin, startSession } from "./auth"
 import { loginSchema } from "./schemas";
 import { deleteFiles, getFile, storageStatus } from "./storage";
 import { columns } from "./routes/columns";
-import { stock } from "./routes/stock";
 import { publicApi } from "./routes/public";
 import { appointments, orders } from "./routes/orders";
 import { calendars, services } from "./routes/services";
@@ -76,7 +75,6 @@ admin.use("*", async (c, next) => {
   if (!c.res.headers.has("cache-control")) c.header("cache-control", "no-store"); // fotos do estoque definem o próprio cache
 });
 admin.route("/columns", columns);
-admin.route("/stock", stock);
 admin.route("/orders", orders);
 admin.route("/appointments", appointments);
 admin.route("/services", services);
