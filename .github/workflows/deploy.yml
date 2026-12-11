@@ -33,4 +33,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           # Domínio próprio (o domínio precisa estar na mesma conta Cloudflare). Vazio = só *.workers.dev
-          CUSTOM_DOMAIN: ""
+          CUSTOM_DOMAIN: pedidos.maisbikexpress.com.br
