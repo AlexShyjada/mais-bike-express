@@ -1,7 +1,7 @@
 /** Ficha completa de um pedido: cliente, respostas do serviço, compromisso, fotos, etapa e anotações. */
 import { useEffect, useState } from "react";
 import {
-  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, bikeLabel, formatPhone,
+  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, bikeLabel, cityLine, formatCep, formatPhone, streetLine,
   type AddressValue, type Answer, type AppointmentStatus, type Column, type OrderDetail,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
