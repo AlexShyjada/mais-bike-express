@@ -6,7 +6,7 @@ import { z } from "zod";
 import {
   FOLLOW_UP_DEFAULTS, PAYMENT_METHODS, paymentSummary,
   type BikeVisit, type FollowUp, type FollowUpAction, type FollowUpKind, type Metrics, type PaymentEntry,
-  type PaymentRecord, type PaymentSummary, type QuoteLine, type Recommendation, type StageTime,
+  type PaymentRecord, type PaymentSummary, type QuoteLine, type Recommendation, type ReturnItem, type StageTime,
 } from "../shared/types";
 import { HttpError, now, uuid } from "./http";
 import { reportItems } from "./reports";
@@ -89,15 +89,15 @@ export async function recommendationsFor(db: D1Database, ids: string[]): Promise
     const items = await reportItems(db, id);
     for (const it of items) it.checklist.forEach((task, i) => {
       const t = it.execution?.tasks[i];
-      if (t?.status === "attention" || t?.status === "urgent") out.get(id)!.push({ text: t.note ? `${task}: ${t.note}` : task, level: t.status, source: "checklist" });
+      if (t?.status === "attention" || t?.status === "urgent") out.get(id)!.push({ text: t.note ? `${task}: ${t.note}` : task, level: t.status, source: "checklist", return_on: t.return_on || null });
     });
   }
   for (const r of declined.results as { order_id: string; description: string; optional: number }[])
-    out.get(r.order_id)?.push({ text: r.description, level: r.optional ? "attention" : "urgent", source: "declined" });
+    out.get(r.order_id)?.push({ text: r.description, level: r.optional ? "attention" : "urgent", source: "declined", return_on: null });
   for (const r of rejected.results as { order_id: string; lines: string }[]) {
     const lines = JSON.parse(r.lines) as QuoteLine[];
     const list = out.get(r.order_id)!;
-    for (const l of lines) if (!list.some((x) => x.text === l.description)) list.push({ text: l.description, level: l.optional ? "attention" : "urgent", source: "declined" });
+    for (const l of lines) if (!list.some((x) => x.text === l.description)) list.push({ text: l.description, level: l.optional ? "attention" : "urgent", source: "declined", return_on: null });
   }
   for (const list of out.values()) list.sort((a, b) => (a.level === b.level ? 0 : a.level === "urgent" ? -1 : 1));
   return out;
@@ -172,7 +172,7 @@ export async function followUps(db: D1Database, t = now()): Promise<FollowUp[]> 
   for (const r of latestDelivered) {
     const list = recs.get(r.id) ?? [];
     if (list.length) {
-      const due = r.delivered_at! + (list.some((x) => x.level === "urgent") ? FOLLOW_UP_DEFAULTS.urgent_days : FOLLOW_UP_DEFAULTS.attention_days) * DAY;
+      const due = recommendationDue(list, r.delivered_at!)!;
       if (due <= t && !hidden(r.id, "recommendation")) out.push({ ...base(r, "recommendation", r.delivered_at!, due), recommendations: list });
     }
     if (r.role === "declined") continue; // bike devolvida sem serviço: o lembrete é o das recomendações
@@ -181,6 +181,59 @@ export async function followUps(db: D1Database, t = now()): Promise<FollowUp[]> 
   }
   const order: FollowUpKind[] = ["pickup", "recommendation", "revision"];
   return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.due_at - b.due_at);
+}
+
+/** Data de retorno: a mais próxima marcada pelo técnico; sem data, o padrão a partir da entrega (null se ainda não entregue). */
+export function recommendationDue(list: Recommendation[], deliveredAt: number | null) {
+  const dated = list.map((r) => r.return_on).filter((d): d is string => !!d).sort();
+  if (dated.length) return isoToMs(dated[0]);
+  if (!deliveredAt) return null;
+  return deliveredAt + (list.some((x) => x.level === "urgent") ? FOLLOW_UP_DEFAULTS.urgent_days : FOLLOW_UP_DEFAULTS.attention_days) * DAY;
+}
+/** 'AAAA-MM-DD' → meio-dia em Salvador (UTC-3), para a data não "voltar um dia" em nenhum fuso. */
+const isoToMs = (iso: string) => Date.parse(`${iso}T12:00:00-03:00`);
+
+/**
+ * Aba Retornos: todo cliente com item em Atenção/Urgente (ou recusado) cuja bike não voltou depois daquela OS,
+ * entregue ou ainda na oficina, com a data de retorno. Descartados saem; avisados continuam, com a data do aviso.
+ */
+export async function returns(db: D1Database, t = now()): Promise<ReturnItem[]> {
+  const [orders, actions] = await db.batch([
+    db.prepare(
+      `SELECT o.id, o.number, o.customer_id, o.customer_name, o.customer_phone, o.bike_label, o.bike_id, o.created_at, o.delivered_at, c.role
+       FROM orders o JOIN columns c ON c.id = o.column_id WHERE (o.created_at > ? OR o.delivered_at IS NULL) AND c.role IS NOT 'canceled'`
+    ).bind(t - 3 * 365 * DAY),
+    db.prepare("SELECT order_id, status, until, created_at FROM follow_ups WHERE kind = 'recommendation' ORDER BY created_at"),
+  ]);
+  const rows = orders.results as (Omit<Row, "staged_at">)[];
+  const last = new Map<string, { status: FollowUpAction; until: number | null; created_at: number }>();
+  const contact = new Map<string, number>();
+  for (const a of actions.results as { order_id: string; status: FollowUpAction; until: number | null; created_at: number }[]) {
+    last.set(a.order_id, a);
+    if (a.status === "contacted") contact.set(a.order_id, a.created_at);
+  }
+  const newest = new Map<string, number>();
+  const key = (r: { bike_id: string | null; id: string }) => r.bike_id ?? `o:${r.id}`;
+  for (const r of rows) newest.set(key(r), Math.max(newest.get(key(r)) ?? 0, r.created_at));
+  const latest = rows.filter((r) => newest.get(key(r)) === r.created_at);
+  const lastService = new Map<string, number>();
+  for (const r of rows) if (r.delivered_at) lastService.set(r.customer_id, Math.max(lastService.get(r.customer_id) ?? 0, r.delivered_at));
+  const recs = await recommendationsFor(db, latest.map((r) => r.id));
+  const out: ReturnItem[] = [];
+  for (const r of latest) {
+    const list = recs.get(r.id) ?? [];
+    if (!list.length) continue;
+    const a = last.get(r.id);
+    if (a?.status === "dismissed" || (a?.status === "snoozed" && (a.until ?? 0) > t)) continue;
+    out.push({
+      kind: "recommendation", order_id: r.id, number: r.number, customer_name: r.customer_name, customer_phone: r.customer_phone, bike_label: r.bike_label,
+      since: r.delivered_at ?? r.created_at, delivered: !!r.delivered_at, due_at: recommendationDue(list, r.delivered_at),
+      dated: list.some((x) => !!x.return_on), recommendations: list, last_contact_at: contact.get(r.id) ?? null,
+      last_service_at: lastService.get(r.customer_id) ?? null,
+    });
+  }
+  // Atrasados e mais próximos primeiro; sem data por último
+  return out.sort((a, b) => (a.due_at ?? Infinity) - (b.due_at ?? Infinity));
 }
 
 const addMonths = (ms: number, n: number) => { const d = new Date(ms); d.setUTCMonth(d.getUTCMonth() + n); return d.getTime(); };

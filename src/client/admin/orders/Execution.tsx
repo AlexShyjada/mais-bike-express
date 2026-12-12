@@ -17,6 +17,7 @@ import { useSaveExecution, useSaveOrderLines, useUpdateOrder } from "../queries"
 import s from "./Orders.module.css";
 
 type Item = OrderDetail["items"][number];
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 export function ExecutionBlock({ o, columns }: { o: OrderDetail; columns: Column[] }) {
   const items = o.items.filter((i) => i.checklist.length);
@@ -34,7 +35,7 @@ export function ExecutionBlock({ o, columns }: { o: OrderDetail; columns: Column
         <h3 id="d-exec" className={s.blockTitle}>Checklist do mecânico</h3>
         <span className={s.execCount} aria-label={`${total.done} de ${total.total} tarefas marcadas`}>{total.done}/{total.total}</span>
       </div>
-      <p className={s.muted}>Marque cada item do serviço. “Atenção” e “Urgente” aparecem para o cliente no relatório e podem virar item do orçamento.</p>
+      <p className={s.muted}>Marque cada item do serviço. “Atenção” e “Urgente” aparecem para o cliente no relatório, podem virar item do orçamento e entram na aba Retornos com a data para o cliente voltar.</p>
       {items.map((it) => <ItemChecklist key={it.id} o={o} it={it} showName={o.items.length > 1} />)}
       {(canAdvance || total.done > 0) && (
         <div className={s.actions}>
@@ -116,6 +117,12 @@ function ItemChecklist({ o, it, showName }: { o: OrderDetail; it: Item; showName
                     value={t?.note ?? ""} maxLength={300}
                     onChange={(e) => setTask(i, { note: e.target.value }, false)}
                     onBlur={() => persist(tasks)} />
+                  <label className={s.returnOn}>
+                    <span>Voltar para revisar em</span>
+                    <Input compact type="date" min={todayIso()} value={t?.return_on ?? ""}
+                      aria-label={`Data para o cliente voltar e revisar ${label}`}
+                      onChange={(e) => setTask(i, { return_on: e.target.value })} />
+                  </label>
                   {inQuote(label)
                     ? <span className={s.muted}>No orçamento</span>
                     : <Button variant="outline" size="sm" icon="plus" disabled={lines.isPending} onClick={() => addToQuote(i)}>Pôr no orçamento</Button>}

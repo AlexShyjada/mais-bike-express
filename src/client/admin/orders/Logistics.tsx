@@ -6,10 +6,11 @@
  */
 import { useEffect, useRef, useState } from "react";
 import {
-  ARRIVAL_LABELS, RETURN_LABELS, addressText,
+  ARRIVAL_LABELS, RETURN_LABELS, addressText, formatCep, mapQuery,
   type AddressValue, type Arrival, type Logistics, type OrderDetail, type ReturnMode,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
+import { lookupCep, mergeCep } from "../../lib/cep";
 import { Button } from "../../ui/Button";
 import { Field, Input, Textarea, fieldProps } from "../../ui/Field";
 import { Icon } from "../../ui/Icon";
@@ -21,7 +22,7 @@ import s from "./Orders.module.css";
 const LIVE = ["requested", "confirmed", "in_progress"];
 const WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const EMPTY_ADDR: AddressValue = { street: "", district: "", reference: "" };
-const mapLink = (a: AddressValue) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${a.street}, ${a.district}, Salvador - BA`)}`;
+const mapLink = (a: AddressValue) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery(a))}`;
 
 export function LogisticsBlock({ o }: { o: OrderDetail }) {
   const [editing, setEditing] = useState(false);
@@ -230,16 +231,47 @@ export function Seg<T extends string>({ label, name, value, options, disabled, o
 }
 
 function AddressFields({ legend, value, error, onChange }: { legend: string; value: AddressValue; error?: string; onChange: (a: AddressValue) => void }) {
-  const set = (p: Partial<AddressValue>) => onChange({ ...value, ...p });
+  const latest = useRef(value);
+  latest.current = value;
+  const set = (p: Partial<AddressValue>) => onChange({ ...latest.current, ...p });
+  const cep = (value.cep ?? "").replace(/\D/g, "");
+  const [status, setStatus] = useState<string | null>(null);
+  const done = useRef("");
+  useEffect(() => {
+    if (cep.length !== 8 || done.current === cep) return;
+    const ctrl = new AbortController();
+    setStatus("Buscando endereço…");
+    lookupCep(cep, ctrl.signal)
+      .then((r) => { done.current = cep; if (!r) return setStatus("CEP não encontrado. Preencha à mão."); onChange(mergeCep(latest.current, r)); setStatus(null); })
+      .catch(() => { if (!ctrl.signal.aborted) setStatus("Não deu para buscar o CEP agora."); });
+    return () => ctrl.abort();
+  }, [cep]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <fieldset className={s.addr}>
       <legend className={s.pickerLabel}>{legend}</legend>
-      <Field label="Rua, número e complemento" error={error && !value.street.trim() ? error : undefined}>
-        {(ids) => <Input {...fieldProps(ids)} autoComplete="street-address" value={value.street} onChange={(e) => set({ street: e.target.value })} />}
+      <Field label="CEP" help={status ?? "Preenche rua, bairro e cidade."}>
+        {(ids) => <Input {...fieldProps(ids)} inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" maxLength={9} style={{ maxWidth: 160 }}
+          value={formatCep(value.cep)} onChange={(e) => set({ cep: e.target.value.replace(/\D/g, "").slice(0, 8) })} />}
       </Field>
-      <Field label="Bairro" error={error && !value.district.trim() ? error : undefined}>
-        {(ids) => <Input {...fieldProps(ids)} value={value.district} onChange={(e) => set({ district: e.target.value })} />}
+      <Field label="Rua" error={error && !value.street.trim() ? error : undefined}>
+        {(ids) => <Input {...fieldProps(ids)} autoComplete="address-line1" value={value.street} onChange={(e) => set({ street: e.target.value })} />}
       </Field>
+      <div className={s.addrPair}>
+        <Field label="Número">
+          {(ids) => <Input {...fieldProps(ids)} placeholder="ex.: 120 ou s/n" value={value.number ?? ""} onChange={(e) => set({ number: e.target.value })} />}
+        </Field>
+        <Field label="Complemento" optional>
+          {(ids) => <Input {...fieldProps(ids)} value={value.complement ?? ""} onChange={(e) => set({ complement: e.target.value })} />}
+        </Field>
+      </div>
+      <div className={s.addrPair}>
+        <Field label="Bairro" error={error && !value.district.trim() ? error : undefined}>
+          {(ids) => <Input {...fieldProps(ids)} value={value.district} onChange={(e) => set({ district: e.target.value })} />}
+        </Field>
+        <Field label="Cidade">
+          {(ids) => <Input {...fieldProps(ids)} value={[value.city, value.state].filter(Boolean).join("/")} onChange={(e) => { const [city, state] = e.target.value.split("/"); set({ city, state: state?.toUpperCase() }); }} />}
+        </Field>
+      </div>
       <Field label="Ponto de referência" optional>
         {(ids) => <Input {...fieldProps(ids)} value={value.reference} onChange={(e) => set({ reference: e.target.value })} />}
       </Field>
