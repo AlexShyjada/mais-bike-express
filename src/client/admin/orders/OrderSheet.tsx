@@ -12,7 +12,7 @@ import {
   type AddressValue, type Answer, type AppointmentStatus, type Column, type OrderDetail,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
-import { fmtDateTime, fmtSlot, fmtTime, waLink } from "../../lib/format";
+import { fmtDateTime, fmtSlot, fmtTime, relTime, waLink } from "../../lib/format";
 import { Button, buttonClass } from "../../ui/Button";
 import { Badge } from "../../ui/Chip";
 import { useConfirm } from "../../ui/Confirm";
@@ -126,6 +126,7 @@ function Detail({ o }: { o: OrderDetail }) {
   // Coluna lateral (desktop) = começo do Resumo (celular): quem, qual bike, em que etapa, quando, notas
   const side = (
     <>
+      <ContactDecision o={o} columns={cols} onMove={move} busy={update.isPending} />
       <section className={s.osCard}>
         <p className="muted small">{o.items.map((i) => i.service_name).join(" + ") || "Pedido"} · feito em {fmtDateTime(o.created_at)}</p>
         <h2 className={s.title}>{o.customer_name}</h2>
@@ -242,6 +243,36 @@ function QuoteDecision({ o, columns, onMove }: { o: OrderDetail; columns: Column
       <div className={s.decisionActions}>
         {canceled && <Button variant="outline" icon="thumbDown" onClick={reject}>Reprovou</Button>}
         {approved && <Button icon="thumbUp" onClick={() => onMove(approved.id)}>Aprovou</Button>}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Na etapa "analisar e contatar" (papel contact): o pedido veio pelo site e ninguém falou com o cliente ainda.
+ * "Já falei com o cliente" leva para "Aguardando a bike" (coleta ou cliente traz); sem ela, para a etapa seguinte.
+ */
+function ContactDecision({ o, columns, onMove, busy }: { o: OrderDetail; columns: Column[]; onMove: (id: string) => void; busy: boolean }) {
+  const current = columns.find((c) => c.id === o.column_id);
+  if (current?.role !== "contact") return null;
+  const pickup = o.logistics.arrival === "pickup";
+  const next = columns.find((c) => c.role === "awaiting_bike")
+    ?? [...columns].sort((a, b) => a.position - b.position).find((c) => c.position > current.position);
+  const first = o.customer_name.split(/\s+/)[0];
+  const msg = `Oi, ${first}! Aqui é da Mais Bikexpress. Recebemos o seu pedido #${o.number} pelo site e queremos confirmar alguns detalhes.`;
+  return (
+    <section className={`${s.osCard} ${s.decision} ${s.contact}`} aria-labelledby="contact-q">
+      <p className={s.contactEyebrow}><Icon name="form" size={14} />Pedido pelo site · chegou {relTime(o.created_at)}</p>
+      <h3 id="contact-q" className={s.decisionTitle}>Analise o pedido e fale com o cliente</h3>
+      <p className="muted small">
+        Confira as respostas e as fotos, tire dúvidas e confirme o serviço{pickup ? " e o horário da coleta" : " e quando a bike chega"}.
+        Depois do contato, o pedido vai para “{next?.name ?? "a próxima etapa"}”.
+      </p>
+      <div className={s.decisionActions}>
+        <a className={buttonClass({ variant: "outline" })} target="_blank" rel="noopener" href={waLink(o.customer_phone, msg)}>
+          <Icon name="whatsapp" size={18} />Chamar no WhatsApp
+        </a>
+        {next && <Button icon="check" loading={busy} onClick={() => onMove(next.id)}>Já falei com o cliente</Button>}
       </div>
     </section>
   );

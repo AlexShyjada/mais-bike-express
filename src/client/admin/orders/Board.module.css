@@ -32,7 +32,7 @@
 
 /* "Outros serviços": select nativo com cara de aba (acessível e com a lista do sistema no celular) */
 /* Filtro por serviço (select nativo: busca por digitação no desktop, roda de opções no celular) */
-.filterDesktop { display: none; margin-left: auto; align-self: center; }
+.filterDesktop { display: none; flex: none; align-self: center; }
 .filterMobile { margin-top: calc(-1 * var(--s-1)); }
 .filterMobile .serviceFilter { width: 100%; height: 48px; border-radius: var(--r-pill); padding: 0 var(--s-4); }
 .filterMobile .serviceFilter select { flex: 1; max-width: none; }
@@ -225,3 +225,10 @@
   .headActions .toolText { display: none; }
   .headActions .toolBadge { position: absolute; top: -6px; right: -6px; }
 }
+
+/* Etapa "analisar e contatar": aviso no topo do cartão; vira alerta sem contato há mais de 2 h */
+.cardContact {
+  display: flex; align-items: center; gap: 5px; margin: 0 0 var(--s-2);
+  font-size: var(--fs-xs); font-weight: 600; color: var(--col-blue);
+}
+.cardContact[data-late] { color: var(--error); }

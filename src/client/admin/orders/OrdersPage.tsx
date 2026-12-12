@@ -108,7 +108,7 @@ export function OrdersPage() {
 
   const total = all.length;
 
-  // Busca + Lembretes + Métricas: no cabeçalho, à esquerda de "Enviar formulário" (desktop); abaixo das abas (celular)
+  // Filtro de serviço + busca + Lembretes + Métricas: no cabeçalho, à esquerda de "Enviar formulário" (desktop); abaixo das abas (celular)
   const tools = (inputId: string) => (
     <>
       <form className={s.search} role="search" onSubmit={(e) => e.preventDefault()}>
@@ -148,13 +148,14 @@ export function OrdersPage() {
           text={`${total} ${total === 1 ? "pedido" : "pedidos"}`}
           action={
             <div className={s.headActions}>
+              {!returning && <span className={s.filterDesktop}>{serviceFilter("service-filter")}</span>}
               {tools("q")}
               <Button size="sm" icon="share" onClick={() => setSharing(true)}>Enviar formulário</Button>
             </div>
           }
         />
 
-        {/* Abas: Geral (o quadro) e Clientes; o serviço é um filtro à direita. Dashboard entra aqui no futuro. */}
+        {/* Abas: Geral (o quadro) e Clientes; o filtro de serviço fica no cabeçalho, à esquerda da busca. Dashboard entra aqui no futuro. */}
         {tabs.length > 0 && (
           <nav className={s.serviceTabs} aria-label="Visões de pedidos">
             <button type="button" className={s.serviceTab} aria-current={!returning ? "page" : undefined} onClick={() => setAba("geral")}>
@@ -168,7 +169,6 @@ export function OrdersPage() {
               Clientes
               <span className={`${s.tabBadge} ${lateReturns ? s.tabBadgeAlert : ""}`}>{returns.data?.length ?? 0}<span className="sr-only"> precisam voltar{lateReturns ? `, ${lateReturns} atrasados` : ""}</span></span>
             </button>
-            {!returning && <span className={s.filterDesktop}>{serviceFilter("service-filter")}</span>}
           </nav>
         )}
 

@@ -318,3 +318,14 @@
   .osPanelInner { padding: var(--s-6) var(--s-6) var(--s-8, 64px); }
   .osTitleName { display: inline; font-weight: 500; color: var(--text-secondary); }
 }
+
+/* Pedido pelo site ainda sem contato (etapa "analisar e contatar") */
+.contact { background: color-mix(in srgb, var(--col-blue) 10%, var(--surface)) !important; }
+@media (min-width: 744px) {
+  .contact { border: 1px solid color-mix(in srgb, var(--col-blue) 35%, var(--border)) !important; }
+}
+.contact .decisionActions { flex-wrap: wrap; margin-top: var(--s-3); }
+.contactEyebrow {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0 0 var(--s-2) !important;
+  font-size: var(--fs-xs); font-weight: 600; color: var(--col-blue);
+}

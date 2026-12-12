@@ -11,7 +11,7 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS as DndCSS } from "@dnd-kit/utilities";
-import { APPOINTMENT_KIND_LABELS, type Column, type ColumnColor, type OrderSummary } from "../../../shared/types";
+import { APPOINTMENT_KIND_LABELS, BIKE_KIND_LABELS, type Column, type ColumnColor, type OrderSummary } from "../../../shared/types";
 import { fmtDateTime, fmtSlot, relTime } from "../../lib/format";
 import { colorVar, Dot } from "../../ui/Chip";
 import { Icon } from "../../ui/Icon";
@@ -224,7 +224,7 @@ function BoardColumn({ column, ids, total, filtering, byId, onOpen, onEditStages
           {ids.length === 0 && <li className={s.empty}>{filtering ? "Nenhum resultado nesta etapa" : "Nenhum pedido nesta etapa"}</li>}
           {ids.map((id) => {
             const o = byId.get(id);
-            return o ? <SortableCard key={id} o={o} color={column.color} columnName={column.name} onOpen={onOpen} /> : null;
+            return o ? <SortableCard key={id} o={o} color={column.color} columnName={column.name} contact={column.role === "contact"} awaiting={column.role === "awaiting_bike"} onOpen={onOpen} /> : null;
           })}
         </ul>
       </SortableContext>
@@ -232,20 +232,40 @@ function BoardColumn({ column, ids, total, filtering, byId, onOpen, onEditStages
   );
 }
 
-type ViewProps = HTMLAttributes<HTMLDivElement> & { o: OrderSummary; color: ColumnColor; overlay?: boolean };
+type ViewProps = HTMLAttributes<HTMLDivElement> & { o: OrderSummary; color: ColumnColor; overlay?: boolean; contact?: boolean; awaiting?: boolean };
+
+const KIND_NAMES = new Set(Object.values(BIKE_KIND_LABELS));
+/** Bike que diz algo: marca e modelo ("MTB Caloi Explorer"). Só o tipo ("Outra", "Urbana") ou nada → "". */
+function bikeName(label: string) {
+  const name = label.split(" · ")[0].trim();
+  return !name || KIND_NAMES.has(name) ? "" : name;
+}
+/** Sem contato há mais que isso, o cartão da etapa "analisar e contatar" fica em alerta. */
+const CONTACT_LATE_MS = 2 * 3600_000;
 
 const initials = (name: string) => name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
 
 /** Cartão (Papeloteca): título, cliente com avatar, chip e data relativa. */
-const CardView = forwardRef<HTMLDivElement, ViewProps>(function CardView({ o, color, overlay, className, ...rest }, ref) {
+const CardView = forwardRef<HTMLDivElement, ViewProps>(function CardView({ o, color, overlay, contact, awaiting, className, ...rest }, ref) {
+  // Título = o que identifica o pedido: a bike (marca e modelo) ou, sem ela, o cliente
+  const bike = bikeName(o.bike_label);
+  const late = contact && Date.now() - o.created_at > CONTACT_LATE_MS;
   const chip = o.appointment
     ? <span className={s.cardChip} data-status={o.appointment.status}><Icon name={o.appointment.kind === "service" ? "calendar" : "truck"} size={12} />{APPOINTMENT_KIND_LABELS[o.appointment.kind]} {fmtSlot(o.appointment.starts_at)}</span>
+    : awaiting && o.logistics?.arrival !== "pickup" ? <span className={s.cardChip}><Icon name="bike" size={12} />Cliente traz</span>
     : o.district ? <span className={s.cardChip}>{o.district}</span> : null;
   return (
     <div ref={ref} className={[s.card, overlay && s.overlay, className].filter(Boolean).join(" ")} style={colorVar(color)} {...rest}>
-      <div className={s.cardTitle}>{o.bike_label || `Pedido #${o.number}`}</div>
+      {contact && (
+        <div className={s.cardContact} data-late={late || undefined}>
+          <Icon name={late ? "alert" : "phone"} size={12} />{late ? `Sem contato · ${relTime(o.created_at)}` : "Pelo site · falar com o cliente"}
+        </div>
+      )}
+      <div className={s.cardTitle}>{bike || o.customer_name}</div>
       {o.service_name && <div className={s.cardService}>{o.service_name}{o.extra_services > 0 && <span className={s.cardMore}> +{o.extra_services}<span className="sr-only"> {o.extra_services === 1 ? "serviço" : "serviços"}</span></span>}</div>}
-      <div className={s.cardClient}><span className={s.cardAvatar} aria-hidden="true">{initials(o.customer_name)}</span>{o.customer_name}</div>
+      {bike
+        ? <div className={s.cardClient}><span className={s.cardAvatar} aria-hidden="true">{initials(o.customer_name)}</span>{o.customer_name}</div>
+        : <div className={s.cardClient}><Icon name="bike" size={16} />{o.bike_label ? `${o.bike_label} · sem marca e modelo` : "Bike não informada"}</div>}
       <div className={s.meta}>
         <span className={s.cardNum}>#{o.number}</span>
         {chip}
@@ -297,7 +317,7 @@ function ColumnMenu({ name, onEditStages }: { name: string; onEditStages: () => 
   );
 }
 
-function SortableCard({ o, color, columnName, onOpen }: { o: OrderSummary; color: ColumnColor; columnName: string; onOpen: (id: string) => void }) {
+function SortableCard({ o, color, columnName, contact, awaiting, onOpen }: { o: OrderSummary; color: ColumnColor; columnName: string; contact: boolean; awaiting: boolean; onOpen: (id: string) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: o.id,
     attributes: { roleDescription: "pedido arrastável" },
@@ -307,10 +327,12 @@ function SortableCard({ o, color, columnName, onOpen }: { o: OrderSummary; color
       <CardView
         o={o}
         color={color}
+        contact={contact}
+        awaiting={awaiting}
         {...attributes}
         {...listeners}
         data-sub-id={o.id}
-        aria-label={`Pedido ${o.number}, ${o.customer_name}. Etapa ${columnName}.`}
+        aria-label={`Pedido ${o.number}, ${o.customer_name}${o.bike_label ? `, ${o.bike_label}` : ""}. Etapa ${columnName}.${contact ? " Falta falar com o cliente." : ""}`}
         onClick={() => onOpen(o.id)}
         onKeyDown={(e) => {
           if (e.key === "Enter") { e.preventDefault(); onOpen(o.id); return; }
