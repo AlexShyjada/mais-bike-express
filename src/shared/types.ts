@@ -116,9 +116,11 @@ export interface FormInput {
 
 /** Função da etapa no fluxo da OS. O nome e a cor são livres; o papel decide e-mails e movimentos automáticos. */
 export type ColumnRole =
-  | "received" | "quote_review" | "waiting_customer" | "scheduled" | "approved" | "waiting_parts" | "qc" | "ready" | "done" | "declined" | "canceled";
+  | "contact" | "awaiting_bike" | "received" | "quote_review" | "waiting_customer" | "scheduled" | "approved" | "waiting_parts" | "qc" | "ready" | "done" | "declined" | "canceled";
 /** O que cada papel faz, mostrado no editor de etapas. */
 export const COLUMN_ROLE_HINTS: Record<ColumnRole, string> = {
+  contact: "pedidos do site entram aqui; “Já falei com o cliente” leva para a espera da bike",
+  awaiting_bike: "esperando a coleta ou o cliente trazer; a coleta concluída ou a entrada da bike levam adiante",
   received: "a entrada da bike leva o pedido para cá",
   quote_review: "o envio do orçamento leva para cá; e-mail com o link",
   waiting_customer: "esperando resposta ou retirada do cliente",

@@ -225,3 +225,10 @@
   .headActions .toolText { display: none; }
   .headActions .toolBadge { position: absolute; top: -6px; right: -6px; }
 }
+
+/* Etapa "analisar e contatar": aviso no topo do cartão; vira alerta sem contato há mais de 2 h */
+.cardContact {
+  display: flex; align-items: center; gap: 5px; margin: 0 0 var(--s-2);
+  font-size: var(--fs-xs); font-weight: 600; color: var(--col-blue);
+}
+.cardContact[data-late] { color: var(--error); }

@@ -276,8 +276,8 @@ publicApi.post("/orders", async (c) => {
     extras.push(x);
   }
 
-  // Entra na primeira etapa do quadro da oficina
-  const firstCol = await db.prepare("SELECT id FROM columns WHERE service_id IS NULL ORDER BY position LIMIT 1").first<string>("id");
+  // Entra na etapa "analisar e contatar" (papel contact); sem ela, na primeira etapa do quadro da oficina
+  const firstCol = await db.prepare("SELECT id FROM columns WHERE service_id IS NULL ORDER BY role = 'contact' DESC, position LIMIT 1").first<string>("id");
   if (!firstCol) throw new HttpError(500, "Nenhuma etapa configurada no quadro.");
 
   // Bike: reaproveita a do cliente se for a mesma (tipo + marca + modelo); senão cadastra
