@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useId, useRef } from "react";
 import { IconButton } from "./Button";
 import s from "./Sheet.module.css";
 
-export type SheetVariant = "fullscreen" | "sheet" | "dialog";
+export type SheetVariant = "fullscreen" | "sheet" | "dialog" | "page";
 
 interface SheetProps {
   title: ReactNode;
@@ -65,7 +65,7 @@ export function Sheet({ title, onClose, children, footer, headerAction, variant 
     else setTimeout(() => ref.current && (ref.current.style.transition = ""), 200);
   };
 
-  const cls = [s.dialog, variant === "fullscreen" ? s.fullscreen : variant === "sheet" ? s.sheet : s.basic].join(" ");
+  const cls = [s.dialog, variant === "fullscreen" ? s.fullscreen : variant === "page" ? `${s.fullscreen} ${s.page}` : variant === "sheet" ? s.sheet : s.basic].join(" ");
 
   return (
     <dialog

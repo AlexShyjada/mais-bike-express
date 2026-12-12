@@ -35,7 +35,7 @@ export function ExecutionBlock({ o, columns }: { o: OrderDetail; columns: Column
         <h3 id="d-exec" className={s.blockTitle}>Checklist do mecânico</h3>
         <span className={s.execCount} aria-label={`${total.done} de ${total.total} tarefas marcadas`}>{total.done}/{total.total}</span>
       </div>
-      <p className={s.muted}>Marque cada item do serviço. “Atenção” e “Urgente” aparecem para o cliente no relatório, podem virar item do orçamento e entram na aba Retornos com a data para o cliente voltar.</p>
+      <p className={s.muted}>Marque cada item do serviço. “Atenção” e “Urgente” aparecem para o cliente no relatório, podem virar item do orçamento e entram em Clientes › Precisam voltar, com a data para o cliente voltar.</p>
       {items.map((it) => <ItemChecklist key={it.id} o={o} it={it} showName={o.items.length > 1} />)}
       {(canAdvance || total.done > 0) && (
         <div className={s.actions}>
