@@ -1,7 +1,8 @@
 /**
  * Pedidos — mesma estrutura do Quadro da Papeloteca: cabeçalho (título, contagem, "Enviar formulário"),
  * abas, busca e quadro com colunas na altura da tela (sempre visíveis, mesmo vazias). FAB no celular.
- * Um quadro só para a oficina (o fluxo é da OS); as abas filtram por serviço. URL: ?servico=<slug>&pedido=<id>&etapas.
+ * Um quadro só para a oficina (o fluxo é da OS); as abas filtram por serviço. URL: ?servico=<slug>&pedido=<id>&etapas&painel=lembretes|metricas.
+ * Ao lado da busca: Lembretes (com a contagem do dia) e Métricas.
  */
 import { useDeferredValue, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -13,7 +14,9 @@ import { chipClass } from "../../ui/Chip";
 import { EmptyState, ErrorState, Skeleton } from "../../ui/Feedback";
 import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
-import { useColumns, useOrders, useServices, useUpdateOrder } from "../queries";
+import { useColumns, useFollowUps, useOrders, useServices, useUpdateOrder } from "../queries";
+import { FollowUpsSheet } from "./FollowUps";
+import { MetricsSheet } from "./Metrics";
 import { Board } from "./Board";
 import { OrderSheet } from "./OrderSheet";
 import { ShareSheet } from "./ShareSheet";
@@ -34,6 +37,10 @@ export function OrdersPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [sharing, setSharing] = useState(false);
+  const followUps = useFollowUps();
+  const due = followUps.data?.length ?? 0;
+  const panel = params.get("painel");
+  const setPanel = (v: "lembretes" | "metricas" | null) => setParams((p) => { if (v) p.set("painel", v); else p.delete("painel"); return p; }, { replace: !v });
 
   const openId = params.get("pedido");
   const open = (id: string) => setParams((p) => { p.set("pedido", id); return p; });
@@ -127,11 +134,21 @@ export function OrdersPage() {
           </nav>
         )}
 
-        <form className={s.search} role="search" onSubmit={(e) => e.preventDefault()}>
-          <Icon name="search" size={18} />
-          <label className="sr-only" htmlFor="q">Buscar pedidos</label>
-          <input id="q" type="search" placeholder="Buscar por pedido, cliente ou bairro" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
-        </form>
+        <div className={s.searchRow}>
+          <form className={s.search} role="search" onSubmit={(e) => e.preventDefault()}>
+            <Icon name="search" size={18} />
+            <label className="sr-only" htmlFor="q">Buscar pedidos</label>
+            <input id="q" type="search" placeholder="Buscar por pedido, cliente ou bairro" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
+          </form>
+          <button type="button" className={s.toolBtn} onClick={() => setPanel("lembretes")}
+            aria-label={`Lembretes${due ? `: ${due} para hoje` : ""}`}>
+            <Icon name="bell" size={18} /><span className={s.toolText}>Lembretes</span>
+            {due > 0 && <span className={s.toolBadge} aria-hidden="true">{due}</span>}
+          </button>
+          <button type="button" className={s.toolBtn} onClick={() => setPanel("metricas")} aria-label="Métricas">
+            <Icon name="chart" size={18} /><span className={s.toolText}>Métricas</span>
+          </button>
+        </div>
       </div>
 
       {otherHits.length > 0 && (
@@ -163,6 +180,8 @@ export function OrdersPage() {
       {sharing && <ShareSheet onClose={() => setSharing(false)} />}
       {openId && <OrderSheet key={openId} id={openId} onClose={close} />}
       {editingStages && <StagesSheet onClose={() => setEditingStages(false)} />}
+      {panel === "lembretes" && <FollowUpsSheet onClose={() => setPanel(null)} />}
+      {panel === "metricas" && <MetricsSheet onClose={() => setPanel(null)} />}
     </>
   );
 }

@@ -258,6 +258,11 @@ const CardView = forwardRef<HTMLDivElement, ViewProps>(function CardView({ o, co
             <Icon name="check" size={12} />{o.checklist.done}/{o.checklist.total}<span className="sr-only"> tarefas do checklist</span>
           </span>
         )}
+        {(o.payment === "paid" || o.payment === "partial") && (
+          <span className={s.cardPhotos} data-paid={o.payment === "paid" || undefined} title={o.payment === "paid" ? "Pago" : "Pago em parte"}>
+            <Icon name="cash" size={12} />{o.payment === "paid" ? "Pago" : "Parcial"}
+          </span>
+        )}
         {o.image_count > 0 && <span className={s.cardPhotos}><Icon name="image" size={12} />{o.image_count}<span className="sr-only"> fotos</span></span>}
         <span className={s.cardDate} title={fmtDateTime(o.created_at)}>{relTime(o.created_at)}</span>
       </div>

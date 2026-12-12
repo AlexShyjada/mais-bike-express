@@ -10,6 +10,7 @@ import { endSession, passwordMatches, requireAdmin, startSession } from "./auth"
 import { loginSchema } from "./schemas";
 import { deleteFiles, getFile, storageStatus } from "./storage";
 import { columns } from "./routes/columns";
+import { followUpsApi, metricsApi } from "./routes/loyalty";
 import { publicApi } from "./routes/public";
 import { appointments, orders } from "./routes/orders";
 import { calendars, services } from "./routes/services";
@@ -83,6 +84,8 @@ admin.route("/agenda", agenda);
 admin.route("/team", team);
 admin.route("/time-off", timeOff);
 admin.route("/exceptions", exceptions);
+admin.route("/follow-ups", followUpsApi);
+admin.route("/metrics", metricsApi);
 admin.get("/storage", async (c) => c.json(await storageStatus(c.env)));
 app.route("/api", admin);
 

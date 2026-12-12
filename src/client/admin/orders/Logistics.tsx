@@ -211,7 +211,7 @@ function LogisticsForm({ o, onDone }: { o: OrderDetail; onDone: () => void }) {
   );
 }
 
-function Seg<T extends string>({ label, name, value, options, disabled, onChange }: {
+export function Seg<T extends string>({ label, name, value, options, disabled, onChange }: {
   label: string; name: string; value: T; options: [T, string][]; disabled?: boolean; onChange: (v: T) => void;
 }) {
   return (

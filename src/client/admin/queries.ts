@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { DiagnosisInput, DiagnosisRecord, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
+import type { DiagnosisInput, DiagnosisRecord, FollowUp, FollowUpAction, FollowUpKind, Metrics, PaymentEntryInput, PaymentSummary, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
 import { api } from "../lib/api";
 
 export const qk = {
@@ -327,3 +327,41 @@ export function useSaveExecution() {
     onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
   });
 }
+
+// ---------- Pagamento, lembretes e métricas (etapa 7)
+
+export function useAddPayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string } & PaymentEntryInput) => api<PaymentSummary>(`/api/orders/${orderId}/payments`, { method: "POST", body }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: qk.orders }); qc.invalidateQueries({ queryKey: ["metrics"] }); },
+  });
+}
+
+export function useRemovePayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, entryId }: { orderId: string; entryId: string }) => api<PaymentSummary>(`/api/orders/${orderId}/payments/${entryId}`, { method: "DELETE" }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: qk.orders }); qc.invalidateQueries({ queryKey: ["metrics"] }); },
+  });
+}
+
+export function useSetDiscount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, discount_cents }: { orderId: string; discount_cents: number }) => api<PaymentSummary>(`/api/orders/${orderId}/payment`, { method: "PUT", body: { discount_cents } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+export const useFollowUps = () => useQuery({ queryKey: ["follow-ups"], queryFn: () => api<FollowUp[]>("/api/follow-ups"), staleTime: 60_000 });
+
+export function useRecordFollowUp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { order_id: string; kind: FollowUpKind; action: FollowUpAction; days?: number }) => api("/api/follow-ups", { method: "POST", body }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["follow-ups"] }),
+  });
+}
+
+export const useMetrics = (days: number) => useQuery({ queryKey: ["metrics", days], queryFn: () => api<Metrics>(`/api/metrics?dias=${days}`) });

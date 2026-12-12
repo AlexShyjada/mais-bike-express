@@ -403,6 +403,8 @@ export interface OrderSummary {
   checklist: { done: number; total: number; flagged: number } | null;
   /** Só o que o cartão precisa: se tem coleta e/ou entrega. */
   logistics: { arrival: Arrival; return: ReturnMode } | null;
+  /** Situação do pagamento (null quando ainda não há valor a pagar). */
+  payment: PaymentStatus | null;
 }
 
 export interface OrderDetail {
@@ -442,6 +444,95 @@ export interface OrderDetail {
   logistics: Logistics;
   /** Null quando nenhum serviço de coleta está publicado (a logística fica só "cliente traz/retira"). */
   pickup: PickupConfig | null;
+  payment: PaymentSummary;
+  /** Outras visitas da mesma bike, a mais recente primeiro. */
+  bike_history: BikeVisit[];
+}
+
+// ---------- Pagamento da OS
+export type PaymentMethod = "pix" | "credit" | "debit" | "cash" | "other";
+export const PAYMENT_METHODS: PaymentMethod[] = ["pix", "credit", "debit", "cash", "other"];
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = { pix: "Pix", credit: "Cartão de crédito", debit: "Cartão de débito", cash: "Dinheiro", other: "Outro" };
+/** deposit = sinal (antes do serviço); payment = pagamento; refund = devolução ao cliente. */
+export type PaymentKind = "deposit" | "payment" | "refund";
+export const PAYMENT_KIND_LABELS: Record<PaymentKind, string> = { deposit: "Sinal", payment: "Pagamento", refund: "Devolução" };
+export interface PaymentEntry { id: string; kind: PaymentKind; method: PaymentMethod; amount_cents: number; note: string; at: number; actor: string }
+export interface PaymentRecord { discount_cents: number; entries: PaymentEntry[] }
+export interface PaymentEntryInput { kind: PaymentKind; method: PaymentMethod; amount_cents: number; note: string }
+/** none = nada a pagar ainda; pending = nada pago; partial = sinal ou parte; paid = quitado. */
+export type PaymentStatus = "none" | "pending" | "partial" | "paid";
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = { none: "Sem valor", pending: "A receber", partial: "Pago em parte", paid: "Pago" };
+export interface PaymentSummary {
+  /** Valor do serviço: orçamento aprovado (ou o total combinado em pedidos antigos). */
+  due_cents: number;
+  discount_cents: number;
+  paid_cents: number;
+  balance_cents: number;
+  status: PaymentStatus;
+  entries: PaymentEntry[];
+}
+export function paymentSummary(due: number, rec: PaymentRecord | null): PaymentSummary {
+  const entries = rec?.entries ?? [];
+  const discount = Math.min(rec?.discount_cents ?? 0, due);
+  const paid = entries.reduce((acc, e) => acc + (e.kind === "refund" ? -e.amount_cents : e.amount_cents), 0);
+  const balance = due - discount - paid;
+  const status: PaymentStatus = due - discount <= 0 && !paid ? "none" : balance <= 0 ? "paid" : paid > 0 ? "partial" : "pending";
+  return { due_cents: due, discount_cents: discount, paid_cents: paid, balance_cents: balance, status, entries };
+}
+
+// ---------- Histórico da bike e lembretes
+export interface BikeVisit {
+  id: string;
+  number: number;
+  created_at: number;
+  delivered_at: number | null;
+  stage: string;
+  services: string[];
+  approved_cents: number | null;
+  /** Itens sinalizados no checklist (atenção/urgente) e itens recusados no orçamento. */
+  recommendations: Recommendation[];
+}
+export interface Recommendation { text: string; level: "attention" | "urgent"; source: "checklist" | "declined" }
+
+export type FollowUpKind = "revision" | "recommendation" | "pickup";
+export const FOLLOW_UP_KIND_LABELS: Record<FollowUpKind, string> = { pickup: "Esperando retirada", recommendation: "Recomendações pendentes", revision: "Revisão periódica" };
+export type FollowUpAction = "contacted" | "snoozed" | "dismissed";
+export interface FollowUp {
+  kind: FollowUpKind;
+  order_id: string;
+  number: number;
+  customer_name: string;
+  customer_phone: string;
+  bike_label: string;
+  /** Desde quando o lembrete vale (pode ser no passado: está atrasado). */
+  due_at: number;
+  /** Data de referência: entrega (revisão, recomendações) ou quando ficou pronta (retirada). */
+  since: number;
+  recommendations: Recommendation[];
+  last_contact_at: number | null;
+}
+/** Intervalos padrão (editáveis aqui até a oficina definir os dela). */
+export const FOLLOW_UP_DEFAULTS = { revision_months: 6, urgent_days: 7, attention_days: 60, pickup_days: 7, pickup_repeat_days: 7 };
+
+// ---------- Métricas
+export interface StageTime { column_id: string; name: string; avg_hours: number; samples: number }
+export interface Metrics {
+  days: number;
+  orders_created: number;
+  orders_delivered: number;
+  quotes_sent: number;
+  quotes_approved: number;
+  quotes_partial: number;
+  quotes_declined: number;
+  /** Aprovados (inteiros ou em parte) ÷ respondidos. null sem respostas. */
+  approval_rate: number | null;
+  /** Média do aprovado nas OS entregues no período. */
+  avg_ticket_cents: number | null;
+  received_cents: number;
+  receivable_cents: number;
+  avg_turnaround_hours: number | null;
+  stage_times: StageTime[];
+  top_services: { name: string; count: number }[];
 }
 
 // ---------- Serviços (painel)
@@ -730,7 +821,7 @@ export interface PublicOs {
 }
 
 // ---------- Histórico do pedido
-export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery" | "items" | "logistics" | "execution" | "diagnosis";
+export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery" | "items" | "logistics" | "execution" | "diagnosis" | "payment";
 export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
 
 /** GET /api/storage: quanto do armazenamento de fotos já foi usado. */

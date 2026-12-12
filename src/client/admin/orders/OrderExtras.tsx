@@ -2,8 +2,8 @@
 import { useEffect, useState } from "react";
 import {
   APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, ORDER_LINE_KIND_LABELS, PART_ORIGINS, PART_ORIGIN_LABELS,
-  QUOTE_CHANNEL_LABELS, bikeLabel, linesTotal,
-  type AppointmentStatus, type Bike, type BikeKind, type OrderDetail, type OrderEvent, type OrderLineInput, type OrderLineKind, type PartOrigin, type QuoteChannel,
+  PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS, QUOTE_CHANNEL_LABELS, bikeLabel, linesTotal,
+  type AppointmentStatus, type PaymentKind, type PaymentMethod, type Bike, type BikeKind, type OrderDetail, type OrderEvent, type OrderLineInput, type OrderLineKind, type PartOrigin, type QuoteChannel,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { centsToInput, fmtDateTime, fmtMoney, fmtSlot, parseMoney, relTime } from "../../lib/format";
@@ -12,6 +12,7 @@ import { Field, Input, Select, Switch, Textarea, fieldProps } from "../../ui/Fie
 import { useToast } from "../../ui/Toast";
 import { useAddOrderItem, useRemoveOrderItem, useSaveOrderBike, useSaveOrderLines, useServices } from "../queries";
 import { useConfirm } from "../../ui/Confirm";
+import { BikeHistory } from "./Payment";
 import s from "./Orders.module.css";
 
 // ---------- Serviços da OS (uma visita da bike pode ter vários)
@@ -96,6 +97,7 @@ export function BikeBlock({ o }: { o: OrderDetail }) {
             {o.bike.notes && <p className={s.pre}>{o.bike.notes}</p>}
             {(o.bike.order_count ?? 0) > 1 && <p className={s.muted}>{o.bike.order_count} pedidos com esta bike.</p>}
             {others.length > 0 && <p className={s.muted}>O cliente tem mais {others.length === 1 ? "1 bike" : `${others.length} bikes`} cadastrada{others.length > 1 ? "s" : ""}.</p>}
+            <BikeHistory o={o} />
           </>
         ) : <p className={s.muted}>Pedido feito antes do cadastro de bikes.</p>
       ) : (
@@ -269,6 +271,11 @@ function eventText(e: OrderEvent): string {
     }
     case "execution":
       return `Checklist de ${d.service}: ${d.done} de ${d.total}${d.flagged ? ` · ${d.flagged} para o cliente ver` : ""}`;
+    case "payment": {
+      if (d.action === "discount") return d.cents ? `Desconto de ${money(d.cents)}` : "Desconto removido";
+      if (d.action === "removed") return "Lançamento de pagamento desfeito";
+      return `${PAYMENT_KIND_LABELS[d.kind as PaymentKind]} de ${money(d.cents)} · ${PAYMENT_METHOD_LABELS[d.method as PaymentMethod]}`;
+    }
     case "diagnosis": return d.action === "edited" ? "Laudo técnico corrigido" : "Laudo técnico escrito";
     default: return e.type;
   }

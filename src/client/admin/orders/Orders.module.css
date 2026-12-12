@@ -203,3 +203,57 @@
   .execRow { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .execFlag { grid-column: 1 / -1; }
 }
+
+/* ---------- Pagamento e histórico da bike (etapa 7) */
+.payRows { display: grid; gap: var(--s-1); margin: 0; }
+.payRows > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s-1) var(--s-3); min-height: 32px; }
+.payRows dt { color: var(--text-secondary); font-size: var(--fs-sm); }
+.payRows dd { margin: 0; display: inline-flex; align-items: center; gap: var(--s-2); font-variant-numeric: tabular-nums; }
+.payRows .payBalance { padding-top: var(--s-2); margin-top: var(--s-1); border-top: 1px solid var(--border); }
+.payRows .payBalance dt { color: var(--text); font-weight: 600; font-size: var(--fs-md); }
+.payRows .payBalance dd { font-size: var(--fs-xl); font-weight: 700; }
+.payList { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
+.payList li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-2); padding: var(--s-1) 0 var(--s-1) var(--s-3); border-radius: var(--m3-r-sm); background: var(--m3-surface-container-low); font-size: var(--fs-sm); }
+.payAmount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.payForm { padding: var(--s-3); border-radius: var(--m3-r-sm); background: var(--m3-surface-container-low); }
+.discount { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.discount input { width: 112px; }
+.bikeHistory { margin-top: var(--s-3); display: grid; gap: var(--s-2); }
+.subTitle { margin: 0; font-size: var(--fs-sm); font-weight: 700; }
+.visits { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.visits > li { display: grid; gap: 2px; padding: var(--s-2) var(--s-3); border-radius: var(--m3-r-sm); background: var(--m3-surface-container-low); }
+.visits p { margin: 0; }
+.visitHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); font-size: var(--fs-sm); }
+.visitHead a { font-weight: 700; color: inherit; }
+.visitHead .payAmount { margin-left: auto; }
+.recs { list-style: none; margin: var(--s-1) 0 0; padding: 0; display: grid; gap: 4px; font-size: var(--fs-sm); }
+.recs li { display: flex; align-items: baseline; gap: var(--s-2); }
+.recDot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--text); transform: translateY(1px); }
+.recDot[data-level="attention"] { background: var(--col-yellow); }
+.recDot[data-level="urgent"] { background: var(--col-red); }
+
+/* ---------- Lembretes e métricas */
+.followUps { display: grid; gap: 0; }
+.fuList { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.fuItem { display: grid; gap: var(--s-1); padding: var(--s-3); border-radius: var(--m3-r-sm); background: var(--m3-surface-container-low); }
+.fuItem p { margin: 0; }
+.fuItem .visitHead a { margin-left: auto; font-weight: 600; color: inherit; }
+.metrics { display: grid; gap: var(--s-6); }
+.kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); margin: 0; }
+.kpi { display: grid; align-content: start; gap: 2px; padding: var(--s-3); border-radius: var(--m3-r-sm); background: var(--m3-surface-container-low); min-width: 0; }
+.kpi dt { font-size: var(--fs-sm); color: var(--text-secondary); }
+.kpi dd { margin: 0; font-size: var(--fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpi .kpiNote { font-size: var(--fs-xs); font-weight: 400; color: var(--text-secondary); }
+@media (min-width: 600px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label value" "track track"; gap: 4px var(--s-2); font-size: var(--fs-sm); }
+.barLabel { grid-area: label; }
+.barValue { grid-area: value; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.barTrack { grid-area: track; height: 8px; border-radius: 4px; background: var(--m3-surface-container-low); overflow: hidden; }
+.barTrack > span { display: block; height: 100%; border-radius: 4px; background: var(--ink); }
+:global([data-theme="dark"]) .barTrack > span { background: var(--lime); }
+@media (min-width: 600px) {
+  .bars li { grid-template-columns: 180px minmax(0, 1fr) 120px; grid-template-areas: "label track value"; align-items: center; }
+  .barValue { text-align: right; }
+}
+.metrics .seg { max-width: 420px; } .metrics .seg label, .payForm .seg label { white-space: nowrap; }

@@ -21,6 +21,7 @@ import { CheckinBlock, DeliveryBlock } from "./IntakeBlocks";
 import { LogisticsBlock } from "./Logistics";
 import { ExecutionBlock } from "./Execution";
 import { DiagnosisBlock } from "./Diagnosis";
+import { PaymentBlock } from "./Payment";
 import s from "./Orders.module.css";
 
 const STATUS_CHOICES: AppointmentStatus[] = ["requested", "confirmed", "in_progress", "done", "no_show", "canceled"];
@@ -152,6 +153,7 @@ function Detail({ o }: { o: OrderDetail }) {
       <QuoteBlock o={o} />
       <ExecutionBlock o={o} columns={cols} />
       <DeliveryBlock o={o} />
+      <PaymentBlock o={o} />
 
       <section className={s.section}>
         <Field label={<span className="row">Notas internas <span className="spacer" /><span className={s.saved} aria-live="polite">{status}</span></span>} help="Visível só para a equipe.">

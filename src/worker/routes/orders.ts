@@ -12,6 +12,9 @@
  *   DELETE /api/orders/:id/photos/:fileId            apaga uma foto da equipe
  *   GET   /api/orders/:id/documento?tipo=entrada|os|relatorio|laudo  comprovante de entrada, OS, relatório (semáforo), laudo técnico
  *   PUT   /api/orders/:id/diagnosis diagnóstico da oficina (constatação, testes, causa, recomendação)
+ *   POST  /api/orders/:id/payments  lançamento de pagamento { kind: deposit|payment|refund, method, amount_cents, note }
+ *   DELETE /api/orders/:id/payments/:entryId   desfaz um lançamento
+ *   PUT   /api/orders/:id/payment   desconto { discount_cents }
  *   POST  /api/orders/:id/items     acrescenta um serviço à OS { service_id }
  *   DELETE /api/orders/:id/items/:itemId   tira um serviço acrescentado
  *   PUT   /api/orders/:id/items/:itemId/execution   checklist do mecânico (resultado de cada tarefa do "inclui")
@@ -22,7 +25,7 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { EXEC_STATUSES, execProgress, parsePage, type ExecutionRecord, ACCESSORIES, BIKE_KINDS, CHECKIN_ITEMS, MAX_UPLOAD_BYTES, PART_ORIGINS, QUOTE_CHANNELS, QUOTE_DEFAULTS, bikeLabel, linesTotal, type Answer, type AppointmentInfo, type Bike, type OrderDetail, type OrderEvent, type OrderLine, type OrderSummary } from "../../shared/types";
+import { EXEC_STATUSES, execProgress, paymentSummary, parsePage, type ExecutionRecord, ACCESSORIES, BIKE_KINDS, CHECKIN_ITEMS, MAX_UPLOAD_BYTES, PART_ORIGINS, QUOTE_CHANNELS, QUOTE_DEFAULTS, bikeLabel, linesTotal, type Answer, type AppointmentInfo, type Bike, type OrderDetail, type OrderEvent, type OrderLine, type OrderSummary } from "../../shared/types";
 import type { AppEnv } from "../env";
 import { HttpError, now, parseBody, uuid } from "../http";
 import { notifyAppointment, notifyCheckin, notifyStage } from "../email/notify";
@@ -30,6 +33,7 @@ import { applyDecision, createQuote, quotesStmt, toQuote, type QuoteRow } from "
 import { defaultWarrantyDays, deliveryOnDoneStmts, parseCheckin, parseDelivery, saveCheckin, saveDelivery } from "../intake";
 import { docKind, renderDocument } from "../documents";
 import { diagnosisSchema, parseDiagnosis, saveDiagnosis } from "../reports";
+import { DUE_SQL, addPaymentEntry, bikeHistory, discountSchema, orderPayment, parsePayment, paymentEntrySchema, removePaymentEntry, setDiscount } from "../loyalty";
 import { addDays, availability, isDate, localParts } from "../agenda";
 import { afterLogisticsDone, bookLogistics, liveLogistics, cleanLogistics, logisticsSchema, parseLogistics, pickupService, toPickupConfig } from "../logistics";
 import { MAGIC, isImageType } from "../images";
@@ -66,7 +70,7 @@ orders.get("/", async (c) => {
     : `WHERE NOT (o.column_id IN (SELECT id FROM columns WHERE role IN ('done', 'canceled')) AND o.updated_at < ?1)`;
   const binds: unknown[] = search ? [like, digits || "-"] : [Date.now() - FINISHED_VISIBLE_DAYS * 86_400_000];
   const { results } = await c.env.DB.prepare(
-    `SELECT o.id, o.number, o.service_id, o.column_id, o.position, o.title, o.customer_name, o.customer_phone, o.total_cents, o.created_at, o.updated_at, o.bike_label, o.logistics,
+    `SELECT o.id, o.number, o.service_id, o.column_id, o.position, o.title, o.customer_name, o.customer_phone, o.total_cents, o.created_at, o.updated_at, o.bike_label, o.logistics, o.payment, ${DUE_SQL} AS due_cents,
        i.service_name, i.answers,
        a.id AS appt_id, a.kind AS appt_kind, a.starts_at AS appt_starts_at, a.status AS appt_status, u.name AS appt_user_name,
        (SELECT COUNT(*) FROM uploads f WHERE f.order_id = o.id) AS image_count,
@@ -108,6 +112,7 @@ orders.get("/", async (c) => {
       bike_label: (r.bike_label as string) ?? "",
       logistics: lg && { arrival: lg.arrival, return: lg.return },
       checklist: prog.get(r.id as string) ?? null,
+      payment: ((p) => (p.status === "none" ? null : p.status))(paymentSummary((r.due_cents as number) ?? 0, parsePayment(r.payment))),
       appointment: r.appt_id
         ? { id: r.appt_id as string, kind: r.appt_kind as AppointmentInfo["kind"], starts_at: r.appt_starts_at as number, status: r.appt_status as AppointmentInfo["status"], user_name: r.appt_user_name as string }
         : null,
@@ -171,6 +176,8 @@ orders.get("/:id", async (c) => {
     checkin: parseCheckin(o.checkin),
     delivery: parseDelivery(o.delivery),
     diagnosis: parseDiagnosis(o.diagnosis),
+    payment: await orderPayment(db, id),
+    bike_history: await bikeHistory(db, id, (o.bike_id as string) ?? null),
     logistics: parseLogistics(o.logistics),
     pickup: toPickupConfig(await pickupService(db)),
   };
@@ -210,7 +217,7 @@ orders.patch("/:id", async (c) => {
       sets.push("position = (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?)");
       vals.push(body.column_id);
     }
-    events.push(eventStmt(db, id, "stage", { from: o.column_name, to: col.name }, "painel", t));
+    events.push(eventStmt(db, id, "stage", { from: o.column_name, to: col.name, to_id: body.column_id }, "painel", t));
     // Entregue pelo quadro, sem registrar a entrega: a garantia começa hoje assim mesmo
     if (col.role === "done") events.push(...(await deliveryOnDoneStmts(db, id, o.customer_name, t)));
   }
@@ -482,6 +489,18 @@ orders.put("/:id/bike", async (c) => {
 });
 
 // ---------- Diagnóstico da oficina (base do laudo técnico)
+
+// ---------- Pagamento da OS
+
+orders.post("/:id/payments", async (c) => {
+  const body = await parseBody(c, paymentEntrySchema);
+  return c.json(await addPaymentEntry(c.env.DB, c.req.param("id"), body, "painel"));
+});
+orders.delete("/:id/payments/:entryId", async (c) => c.json(await removePaymentEntry(c.env.DB, c.req.param("id"), c.req.param("entryId"), "painel")));
+orders.put("/:id/payment", async (c) => {
+  const { discount_cents } = await parseBody(c, discountSchema);
+  return c.json(await setDiscount(c.env.DB, c.req.param("id"), discount_cents, "painel"));
+});
 
 orders.put("/:id/diagnosis", async (c) => {
   const body = await parseBody(c, diagnosisSchema);

@@ -38,7 +38,7 @@ export const roleColumn = (db: D1Database, role: string) =>
 export const moveStmts = (db: D1Database, orderId: string, from: string, to: { id: string; name: string }, actor: string, t: number) => [
   db.prepare("UPDATE orders SET column_id = ?1, position = (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?1), updated_at = ?2 WHERE id = ?3")
     .bind(to.id, t, orderId),
-  eventStmt(db, orderId, "stage", { from, to: to.name }, actor, t),
+  eventStmt(db, orderId, "stage", { from, to: to.name, to_id: to.id }, actor, t),
 ];
 
 /**

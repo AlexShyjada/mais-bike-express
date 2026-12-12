@@ -8,8 +8,8 @@
  */
 import {
   addressText,
-  ACCESSORIES, CHECKIN_ITEMS, EXEC_STATUS_LABELS, execProgress, CHECK_STATUS_LABELS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS,
-  type CheckinRecord, type DeliveryRecord, type DiagnosisRecord, type QuoteLine,
+  ACCESSORIES, CHECKIN_ITEMS, EXEC_STATUS_LABELS, PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS, PAYMENT_STATUS_LABELS, execProgress, CHECK_STATUS_LABELS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS,
+  type CheckinRecord, type DeliveryRecord, type DiagnosisRecord, type PaymentSummary, type QuoteLine,
 } from "../shared/types";
 import { SHOP } from "../shared/shop";
 import { esc } from "./email/templates";
@@ -17,6 +17,7 @@ import { HttpError } from "./http";
 import { parseCheckin, parseDelivery } from "./intake";
 import { parseLogistics } from "./logistics";
 import { toQuote, type QuoteRow } from "./quotes";
+import { orderPayment } from "./loyalty";
 import { LIGHT, parseDiagnosis, reportItems, reportSummary, type ReportItem } from "./reports";
 
 export type DocKind = "entrada" | "os" | "relatorio" | "laudo";
@@ -67,7 +68,7 @@ export async function renderDocument(db: D1Database, orderId: string, kind: DocK
   let legal = "";
   if (kind === "entrada" || kind === "os") {
     body.push(checkinSection(checkin, photoIds));
-    if (kind === "os") body.push(quoteSection(approved), deliverySection(delivery));
+    if (kind === "os") body.push(quoteSection(approved), paymentSection(await orderPayment(db, orderId)), deliverySection(delivery));
     signatures = kind === "entrada"
       ? sig(["Cliente (entregou a bike)", "Mais Bikexpress (recebeu)"])
       : delivery ? sig([lg.return === "delivery" ? "Cliente (recebeu a bike)" : "Cliente (retirou a bike)", "Mais Bikexpress (entregou)"]) : "";
@@ -129,6 +130,19 @@ function quoteSection(approved: ReturnType<typeof toQuote>[]) {
       <tr class="total"><td colspan="4">Total</td><td class="r">${esc(money(q.approved_cents ?? 0))}</td></tr>
     </tfoot></table>
     ${q.payment_terms ? `<p><b>Pagamento:</b> ${esc(q.payment_terms)}</p>` : ""}
+  </section>`;
+}
+
+function paymentSection(p: PaymentSummary) {
+  if (p.status === "none" && !p.entries.length) return "";
+  const rows = p.entries.map((e) => `<tr><td>${esc(PAYMENT_KIND_LABELS[e.kind])}</td><td>${esc(PAYMENT_METHOD_LABELS[e.method])}${e.note ? ` <span class="muted">(${esc(e.note)})</span>` : ""}</td><td>${esc(d(e.at))}</td><td class="r">${e.kind === "refund" ? "− " : ""}${esc(money(e.amount_cents))}</td></tr>`).join("");
+  return `<section><h2>Pagamento · ${esc(PAYMENT_STATUS_LABELS[p.status])}</h2>
+    <table class="list">${rows ? `<thead><tr><th>Lançamento</th><th>Forma</th><th>Data</th><th class="r">Valor</th></tr></thead><tbody>${rows}</tbody>` : ""}
+    <tfoot>
+      ${p.discount_cents ? `<tr><td colspan="3">Desconto</td><td class="r">− ${esc(money(p.discount_cents))}</td></tr>` : ""}
+      <tr><td colspan="3">Pago</td><td class="r">${esc(money(p.paid_cents))}</td></tr>
+      <tr class="total"><td colspan="3">${p.balance_cents < 0 ? "Crédito do cliente" : "Falta pagar"}</td><td class="r">${esc(money(Math.abs(p.balance_cents)))}</td></tr>
+    </tfoot></table>
   </section>`;
 }
 
