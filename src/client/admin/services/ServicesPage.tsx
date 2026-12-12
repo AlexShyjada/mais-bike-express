@@ -24,7 +24,7 @@ export function ServicesPage() {
 
   return (
     <>
-      <PageHeader title="Serviços" text="Página no site, perguntas ao cliente e quadro de etapas de cada serviço." action={newBtn} />
+      <PageHeader title="Serviços" text="Página no site, perguntas ao cliente, preço e horário de cada serviço." action={newBtn} />
       {services.isPending ? (
         <div className={s.grid}>{[0, 1, 2].map((i) => <Skeleton key={i} style={{ height: 260 }} />)}</div>
       ) : services.isError ? (
@@ -93,7 +93,7 @@ function NewService({ onClose }: { onClose: () => void }) {
           onError: (err) => setError(errorMessage(err)),
         });
       }}>
-        <Field label="Nome do serviço" help="Ex.: Regulagem de freios. Página, perguntas e etapas você define em seguida." error={error}>
+        <Field label="Nome do serviço" help="Ex.: Regulagem de freios. Página, perguntas e preço você define em seguida." error={error}>
           {(ids) => <Input {...fieldProps(ids)} autoFocus value={name} onChange={(e) => setName(e.target.value)} />}
         </Field>
       </form>

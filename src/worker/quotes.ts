@@ -30,9 +30,9 @@ export const quotesStmt = (db: D1Database, orderId: string) =>
 /** Token do link do cliente: 18 bytes aleatórios (144 bits), em base64url. */
 export const newAccessToken = () => b64url(crypto.getRandomValues(new Uint8Array(18)).buffer);
 
-/** Etapa do quadro do próprio pedido que tem esse papel (orçamento em avaliação, aprovado…). */
-export const roleColumn = (db: D1Database, serviceId: string | null, role: string) =>
-  db.prepare("SELECT id, name FROM columns WHERE service_id IS ? AND role = ?").bind(serviceId, role).first<{ id: string; name: string }>();
+/** Etapa do quadro da oficina que tem esse papel (orçamento em avaliação, aprovado…). */
+export const roleColumn = (db: D1Database, role: string) =>
+  db.prepare("SELECT id, name FROM columns WHERE service_id IS NULL AND role = ?").bind(role).first<{ id: string; name: string }>();
 
 /** Statements que movem o pedido para o topo de outra etapa, com o evento no histórico. */
 export const moveStmts = (db: D1Database, orderId: string, from: string, to: { id: string; name: string }, actor: string, t: number) => [
@@ -82,10 +82,10 @@ export async function applyDecision(
       eventStmt(db, orderId, "quote", { revision, action: "approved", cents, total: q.total_cents, channel: opts.channel, ...(note && { note }) }, opts.actor, t),
     );
     // Sai de "orçamento em avaliação" para a etapa de aprovado (se o quadro tiver as duas)
-    const o = await db.prepare("SELECT o.service_id, c.role, c.name FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.id = ?")
-      .bind(orderId).first<{ service_id: string | null; role: string | null; name: string }>();
-    if (o?.role === "quote_review") {
-      const to = await roleColumn(db, o.service_id, "approved");
+    const o = await db.prepare("SELECT c.role, c.name FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.id = ?")
+      .bind(orderId).first<{ role: string | null; name: string }>();
+    if (o?.role === "quote_review" || o?.role === "waiting_customer") {
+      const to = await roleColumn(db, "approved");
       if (to) { stmts.push(...moveStmts(db, orderId, o.name, to, opts.actor, t)); movedTo = "approved"; }
     }
   } else {
@@ -95,6 +95,13 @@ export async function applyDecision(
       db.prepare("UPDATE orders SET updated_at = ? WHERE id = ?").bind(t, orderId),
       eventStmt(db, orderId, "quote", { revision, action: "rejected", channel: opts.channel, ...(note && { note }) }, opts.actor, t),
     );
+    // Recusar não é cancelar: a bike vai para "Recusado · devolver" (ainda precisa voltar ao cliente)
+    const o = await db.prepare("SELECT c.role, c.name FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.id = ?")
+      .bind(orderId).first<{ role: string | null; name: string }>();
+    if (o && !["declined", "done", "canceled"].includes(o.role ?? "")) {
+      const to = await roleColumn(db, "declined");
+      if (to) { stmts.push(...moveStmts(db, orderId, o.name, to, opts.actor, t)); movedTo = "declined"; }
+    }
   }
   await db.batch(stmts);
   const after = await db.prepare("SELECT * FROM quotes WHERE id = ?").bind(q.id).first<QuoteRow>();
@@ -107,8 +114,8 @@ export async function createQuote(
   terms: { valid_days: number; starts_on: string; ends_on: string; payment_terms: string; warranty_days: number; notes: string },
 ) {
   const o = await db.prepare(
-    "SELECT o.access_token, o.service_id, c.role, c.name AS column_name FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.id = ?"
-  ).bind(orderId).first<{ access_token: string | null; service_id: string | null; role: string | null; column_name: string }>();
+    "SELECT o.access_token, c.role, c.name AS column_name FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.id = ?"
+  ).bind(orderId).first<{ access_token: string | null; role: string | null; column_name: string }>();
   if (!o) throw new HttpError(404, "Pedido não encontrado.");
   const { results: rows } = await db.prepare(
     "SELECT id, kind, description, quantity, unit_cents, optional, part_origin FROM order_lines WHERE order_id = ? AND declined = 0 ORDER BY position"
@@ -137,7 +144,7 @@ export async function createQuote(
   ];
   // Entra em "orçamento em avaliação", se o quadro tiver essa etapa
   if (o.role !== "quote_review") {
-    const to = await roleColumn(db, o.service_id, "quote_review");
+    const to = await roleColumn(db, "quote_review");
     if (to) stmts.push(...moveStmts(db, orderId, o.column_name, to, "painel", t));
   }
   await db.batch(stmts);

@@ -5,7 +5,7 @@ import {
   type AddressValue, type Answer, type AppointmentStatus, type Column, type OrderDetail,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
-import { fmtDateTime, fmtMoney, fmtSlot, fmtTime, waLink } from "../../lib/format";
+import { fmtDateTime, fmtSlot, fmtTime, waLink } from "../../lib/format";
 import { Button, buttonClass } from "../../ui/Button";
 import { Badge } from "../../ui/Chip";
 import { useConfirm } from "../../ui/Confirm";
@@ -15,7 +15,7 @@ import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
 import { useColumns, useOrder, useUpdateAppointment, useUpdateOrder } from "../queries";
-import { BikeBlock, BudgetBlock, HistoryBlock } from "./OrderExtras";
+import { BikeBlock, BudgetBlock, HistoryBlock, ServicesBlock } from "./OrderExtras";
 import { QuoteBlock } from "./QuoteBlock";
 import { CheckinBlock, DeliveryBlock } from "./IntakeBlocks";
 import s from "./Orders.module.css";
@@ -57,7 +57,7 @@ function Detail({ o }: { o: OrderDetail }) {
   const toast = useToast();
   const [notes, setNotes] = useState(o.notes);
   const [status, setStatus] = useState("");
-  const cols = (columns.data ?? []).filter((c) => c.service_id === o.service_id);
+  const cols = columns.data ?? [];
   const move = (column_id: string) => update.mutate({ id: o.id, column_id }, {
     onSuccess: () => toast(`Movido para “${cols.find((c) => c.id === column_id)?.name}”`),
     onError: (e) => toast(errorMessage(e), { type: "error" }),
@@ -83,7 +83,7 @@ function Detail({ o }: { o: OrderDetail }) {
   return (
     <>
       <section className={s.section}>
-        <p className="muted small">{item?.service_name ?? "Pedido"} · feito em {fmtDateTime(o.created_at)}</p>
+        <p className="muted small">{o.items.map((i) => i.service_name).join(" + ") || "Pedido"} · feito em {fmtDateTime(o.created_at)}</p>
         <h2 className={s.title}>{o.customer_name}</h2>
         <div className="row row-wrap" style={{ marginTop: 8 }}>
           <Badge large href={waLink(o.customer_phone)} target="_blank" rel="noopener"><Icon name="phone" size={14} />{formatPhone(o.customer_phone)}</Badge>
@@ -133,9 +133,11 @@ function Detail({ o }: { o: OrderDetail }) {
               ))}
             </div>
           )}
-          <p className="muted xsmall" style={{ marginTop: 12 }}>Versão {item.version} do serviço · {item.price_cents ? `a partir de ${fmtMoney(item.price_cents)}` : "sob orçamento"}</p>
+          <p className="muted xsmall" style={{ marginTop: 12 }}>Respostas de {item.service_name}, versão {item.version} do serviço</p>
         </section>
       )}
+
+      <ServicesBlock o={o} />
 
       <CheckinBlock o={o} />
       <BikeBlock o={o} />

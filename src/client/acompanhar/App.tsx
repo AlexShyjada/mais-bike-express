@@ -179,11 +179,13 @@ function Overview({ os, token, quote, chosen, setChosen, headingRef, justAnswere
   const delivered = dl && (!quote || quote.state !== "sent") && (
     <>
       <div className="q-head">
-        <h1 className="title" ref={headingRef} tabIndex={-1}>Bike entregue. Garantia até {dateBr(dl.warranty_until)}</h1>
+        <h1 className="title" ref={headingRef} tabIndex={-1}>{dl.warranty_days ? `Bike entregue. Garantia até ${dateBr(dl.warranty_until)}` : "Bike devolvida"}</h1>
         <div className="stamp" aria-hidden="true">Entregue</div>
       </div>
       <p className="lead">
-        Entregue em {dateBr(dl.at)}. O serviço tem {dl.warranty_days} dias de garantia: se notar algo errado no que foi feito, traga a bike e o reparo é sem custo.
+        {dl.warranty_days
+          ? `Entregue em ${dateBr(dl.at)}. O serviço tem ${dl.warranty_days} dias de garantia: se notar algo errado no que foi feito, traga a bike e o reparo é sem custo.`
+          : `Devolvida em ${dateBr(dl.at)}, sem executar o orçamento. Quando quiser fazer o serviço, é só chamar.`}
       </p>
       <a className="cta secondary doc-link" href={`/api/public/os/${encodeURIComponent(token)}/documento?tipo=os`} target="_blank" rel="noopener">
         Ver ordem de serviço e termo de garantia

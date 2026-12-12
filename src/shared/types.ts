@@ -109,8 +109,23 @@ export interface FormInput {
   questions: Question[];
 }
 
-/** Etapas com comportamento especial no fluxo de orçamento. */
-export type ColumnRole = "quote_review" | "approved" | "scheduled" | "ready" | "done" | "canceled";
+/** Função da etapa no fluxo da OS. O nome e a cor são livres; o papel decide e-mails e movimentos automáticos. */
+export type ColumnRole =
+  | "received" | "quote_review" | "waiting_customer" | "scheduled" | "approved" | "waiting_parts" | "qc" | "ready" | "done" | "declined" | "canceled";
+/** O que cada papel faz, mostrado no editor de etapas. */
+export const COLUMN_ROLE_HINTS: Record<ColumnRole, string> = {
+  received: "a entrada da bike leva o pedido para cá",
+  quote_review: "o envio do orçamento leva para cá; e-mail com o link",
+  waiting_customer: "esperando resposta ou retirada do cliente",
+  scheduled: "e-mail de horário marcado",
+  approved: "a aprovação do orçamento leva para cá; e-mail de início",
+  waiting_parts: "e-mail avisando que a peça está a caminho",
+  qc: "teste final antes de liberar a bike",
+  ready: "e-mail de bike pronta",
+  done: "a entrega leva para cá; começa a garantia",
+  declined: "orçamento recusado: devolver a bike sem executar",
+  canceled: "e-mail de cancelamento",
+};
 
 export interface Column {
   id: string;
@@ -119,7 +134,7 @@ export interface Column {
   position: number;
   card_count: number;
   role: ColumnRole | null;
-  /** Quadro a que a etapa pertence. null = modelo copiado para serviços novos. */
+  /** Sempre null: o quadro é um só (resto do modelo antigo, um quadro por serviço). */
   service_id: string | null;
 }
 
@@ -360,8 +375,10 @@ export interface AppointmentInfo {
 export interface OrderSummary {
   id: string;
   number: number;
-  /** Quadro em que o pedido aparece (serviço do primeiro item). */
+  /** Serviço principal (o do primeiro item). */
   service_id: string | null;
+  /** Todos os serviços da OS, na ordem (filtro do quadro). */
+  service_ids: string[];
   column_id: string;
   position: number;
   title: string;
@@ -371,6 +388,8 @@ export interface OrderSummary {
   created_at: number;
   updated_at: number;
   service_name: string;
+  /** Quantos serviços além do principal. */
+  extra_services: number;
   image_count: number;
   district: string | null;
   bike_label: string;
@@ -645,7 +664,7 @@ export interface PublicOs {
 }
 
 // ---------- Histórico do pedido
-export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery";
+export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery" | "items";
 export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
 
 /** GET /api/storage: quanto do armazenamento de fotos já foi usado. */

@@ -3,7 +3,7 @@
  * Pedidos antigos continuam com a versão (e as perguntas) da época.
  */
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
   CHOICE_TYPES, QUESTION_TYPES, QUESTION_TYPE_LABELS, SERVICE_CATEGORIES, SITE_PHOTOS,
   type Question, type QuestionType, type ServiceAdmin, type ServiceCategory, type ServiceDraftInput, type ServicePage, type ServiceVersion,
@@ -19,7 +19,6 @@ import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
 import { PageHeader } from "../Shell";
 import { useCalendars, useService, useServiceAction } from "../queries";
-import { StagesSection } from "./Stages";
 import s from "./Services.module.css";
 
 /** As 3 frentes do cadastro do serviço. ?aba=… fica na URL (o voltar do Android respeita). */
@@ -54,9 +53,8 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
   const toast = useToast();
   const confirm = useConfirm();
   const navigate = useNavigate();
-  const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const tab: TabId = (TABS.find((x) => x.id === params.get("aba"))?.id) ?? (location.hash === "#etapas" ? "config" : "pagina");
+  const tab: TabId = (TABS.find((x) => x.id === params.get("aba"))?.id) ?? "pagina";
   const setTab = (id: TabId) => setParams((p) => { p.set("aba", id); return p; }, { replace: true });
 
   const saved = useMemo(() => JSON.stringify(toInput(base)), [base]);
@@ -196,7 +194,6 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
       </Card>
       </section>
 
-        <StagesSection serviceId={svc.id} serviceSlug={svc.slug} />
 
       <section className={s.block} aria-labelledby="sec-arquivo">
         <div className={s.sectionHead}><h2 id="sec-arquivo">Arquivar</h2></div>

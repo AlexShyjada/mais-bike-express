@@ -18,7 +18,6 @@ import { addDays, assertSlot, availability, bookStatements, dayStart, isDate, is
 import type { AppEnv } from "../env";
 import { HttpError, isEmail, isUrl, now, parseBody, sha256, uuid } from "../http";
 import { bikeSchema, eventStmt } from "./orders";
-import { ensureBoardsStmt } from "./columns";
 import { MAGIC, isImageType } from "../images";
 import { StorageFullError, putFile, storageLimit } from "../storage";
 import { notifyNewOrder, notifyQuoteResponse, notifyStage } from "../email/notify";
@@ -123,6 +122,8 @@ const orderSchema = z.object({
   }),
   bike: bikeSchema,
   service_version_id: z.string().min(1).max(64),
+  /** Serviços a mais na mesma visita (sem horário próprio; as perguntas deles a oficina faz na entrada). */
+  extra_service_version_ids: z.array(z.string().min(1).max(64)).max(5).default([]),
   answers: z.record(z.string(), z.unknown()).default({}),
   slot: z.object({ date: z.string(), start_min: z.number().int().min(0).max(24 * 60) }).nullable().optional(),
   website: z.string().optional(),
@@ -246,9 +247,18 @@ publicApi.post("/orders", async (c) => {
   // Cliente (um por WhatsApp; atualiza nome e e-mail)
   const existing = await db.prepare("SELECT id FROM customers WHERE phone = ?").bind(phone).first<string>("id");
   const customerId = existing ?? uuid();
-  // Entra na primeira etapa do quadro do serviço (criado a partir do modelo, se ainda não existir)
-  await ensureBoardsStmt(db, row.service_id).run();
-  const firstCol = await db.prepare("SELECT id FROM columns WHERE service_id = ? ORDER BY position LIMIT 1").bind(row.service_id).first<string>("id");
+  // Serviços a mais na mesma visita: só os que não pedem horário próprio
+  const extraIds = [...new Set(body.extra_service_version_ids)].filter((v) => v !== row.version_id);
+  const extras: VersionRow[] = [];
+  for (const vid of extraIds) {
+    const x = await db.prepare(VERSION_SELECT + " AND v.id = ?").bind(vid).first<VersionRow>();
+    if (!x) throw new HttpError(409, "Um dos serviços mudou enquanto você preenchia. Recarregue a página.", { fields: { service: "desatualizado" } });
+    if (x.scheduling_mode === "slot" || x.service_id === row.service_id) continue;
+    extras.push(x);
+  }
+
+  // Entra na primeira etapa do quadro da oficina
+  const firstCol = await db.prepare("SELECT id FROM columns WHERE service_id IS NULL ORDER BY position LIMIT 1").first<string>("id");
   if (!firstCol) throw new HttpError(500, "Nenhuma etapa configurada no quadro.");
 
   // Bike: reaproveita a do cliente se for a mesma (tipo + marca + modelo); senão cadastra
@@ -279,12 +289,16 @@ publicApi.post("/orders", async (c) => {
     db.prepare(
       `INSERT INTO orders (id, number, customer_id, customer_name, customer_phone, customer_email, service_id, column_id, position, title, bike_id, bike_label, ip_hash, created_at, updated_at)
        SELECT ?, COALESCE(MAX(number), 1000) + 1, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?), ?, ?, ?, ?, ?, ? FROM orders`
-    ).bind(orderId, customerId, name, phone, email, row.service_id, firstCol, firstCol, `${row.name} · ${firstName}`, bikeId, label, hash, t, t),
+    ).bind(orderId, customerId, name, phone, email, row.service_id, firstCol, firstCol, `${row.name}${extras.length ? ` +${extras.length}` : ""} · ${firstName}`, bikeId, label, hash, t, t),
     eventStmt(db, orderId, "created", {}, "cliente", t),
     db.prepare(
       `INSERT INTO order_items (id, order_id, service_id, service_version_id, service_name, position, answers, price_cents, created_at)
        VALUES (?,?,?,?,?,0,?,?,?)`
     ).bind(itemId, orderId, row.service_id, row.version_id, row.name, JSON.stringify(answers), row.price_from_cents, t),
+    ...extras.map((x, i) => db.prepare(
+      `INSERT INTO order_items (id, order_id, service_id, service_version_id, service_name, position, answers, price_cents, created_at)
+       VALUES (?,?,?,?,?,?,'[]',?,?)`
+    ).bind(uuid(), orderId, x.service_id, x.version_id, x.name, i + 1, x.price_from_cents, t)),
     ...(uploadIds.length
       ? [db.prepare(`UPDATE uploads SET order_id = ? WHERE order_id IS NULL AND id IN (${uploadIds.map(() => "?").join(",")})`).bind(orderId, ...uploadIds)]
       : []),
@@ -314,7 +328,7 @@ publicApi.post("/orders", async (c) => {
   c.executionCtx.waitUntil(notifyNewOrder(c.env, new URL(c.req.url).origin, orderId));
   return c.json({
     number: number!,
-    service_name: row.name,
+    service_name: [row.name, ...extras.map((x) => x.name)].join(" + "),
     slot: slot && { date: slot.date, start_min: slot.start_min, label: minToLabel(slot.start_min) },
   } satisfies PublicOrderResult, 201);
 });

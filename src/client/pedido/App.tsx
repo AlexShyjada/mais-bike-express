@@ -16,11 +16,11 @@ import { QuestionField, answerText, isEmpty } from "./Questions";
 type Step = "dados" | "servico" | "bike" | "horario" | "revisao" | "feito";
 type Customer = { name: string; phone: string; email: string };
 type Slot = { date: string; start_min: number };
-interface Draft { customer: Customer; bike: BikeInput; serviceId: string | null; answers: Record<string, AnswerValue>; slot: Slot | null }
+interface Draft { customer: Customer; bike: BikeInput; serviceId: string | null; extraIds: string[]; answers: Record<string, AnswerValue>; slot: Slot | null }
 
 const DRAFT_KEY = "maisbike:pedido";
 const EMPTY_BIKE: BikeInput = { kind: "" as BikeKind, brand: "", model: "", rim: "", color: "" };
-const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, bike: EMPTY_BIKE, serviceId: null, answers: {}, slot: null };
+const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, bike: EMPTY_BIKE, serviceId: null, extraIds: [], answers: {}, slot: null };
 const WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const WEEKDAYS_LONG = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
@@ -54,6 +54,10 @@ export function App() {
 
   const service = services?.find((s) => s.id === draft.serviceId) ?? null;
   const hasSchedule = service?.scheduling_mode === "slot";
+  // Serviços a mais na mesma visita: os que não pedem horário próprio
+  const extraOptions = services?.filter((s) => s.id !== draft.serviceId && s.scheduling_mode !== "slot") ?? [];
+  const extras = extraOptions.filter((s) => draft.extraIds.includes(s.id));
+  const [showExtras, setShowExtras] = useState(() => draft.extraIds.length > 0);
   const steps: Step[] = ["dados", "servico", "bike", ...(hasSchedule || !service ? (["horario"] as Step[]) : []), "revisao"];
   const stepIndex = steps.indexOf(step);
 
@@ -68,6 +72,7 @@ export function App() {
         if (pre) setDraft((x) => (x.serviceId ? x : { ...x, serviceId: pre.id }));
         // Serviço removido/alterado desde o rascunho: volta a pedir a escolha
         setDraft((x) => (x.serviceId && !d.services.some((s) => s.id === x.serviceId) ? { ...x, serviceId: null, answers: {}, slot: null } : x));
+        setDraft((x) => ({ ...x, extraIds: (x.extraIds ?? []).filter((id) => d.services.some((s) => s.id === id)) }));
       })
       .catch((e) => setLoadError(errorMessage(e)));
   }, []);
@@ -156,6 +161,7 @@ export function App() {
           customer: { name: draft.customer.name.trim(), phone: draft.customer.phone, email: draft.customer.email.trim() },
           bike: { ...draft.bike, brand: draft.bike.brand.trim(), model: draft.bike.model.trim(), color: draft.bike.color.trim() },
           service_version_id: service.version_id,
+          extra_service_version_ids: extras.map((x) => x.version_id),
           answers: Object.fromEntries(visible.map((q) => [q.id, draft.answers[q.id] ?? null])),
           slot: hasSchedule ? draft.slot : null,
           website: (document.getElementById("website") as HTMLInputElement | null)?.value || "",
@@ -176,7 +182,7 @@ export function App() {
   };
 
   const newOrder = () => {
-    setDraft({ ...EMPTY, customer: draft.customer, bike: draft.bike });
+    setDraft({ ...EMPTY, customer: draft.customer, bike: draft.bike, extraIds: [] });
     setResult(null);
     history.replaceState({ step: "servico" }, "");
     setStepState("servico");
@@ -257,7 +263,7 @@ export function App() {
                     const on = s.id === draft.serviceId;
                     return (
                       <button type="button" role="radio" aria-checked={on} key={s.id} className="choice service"
-                        onClick={() => setDraft((d) => (d.serviceId === s.id ? d : { ...d, serviceId: s.id, answers: {}, slot: null }))}>
+                        onClick={() => setDraft((d) => (d.serviceId === s.id ? d : { ...d, serviceId: s.id, extraIds: d.extraIds.filter((x) => x !== s.id), answers: {}, slot: null }))}>
                         <span className="choice-name">{s.name}</span>
                         {s.description && <span className="choice-desc">{s.description}</span>}
                         <span className="choice-meta">
@@ -269,6 +275,31 @@ export function App() {
                   })}
                   {errors.service && <p className="error" role="alert">{errors.service}</p>}
                 </div>
+              )}
+              {service && extraOptions.length > 0 && (
+                <>
+                  <h2 className="section">Mais algum serviço na mesma visita?</h2>
+                  <p className="note">Opcional. A oficina avalia tudo junto, confirma os detalhes na entrada da bike e manda um orçamento só.</p>
+                  {!showExtras ? (
+                    <button type="button" className="cta secondary" aria-expanded={false} onClick={() => setShowExtras(true)}>
+                      Escolher mais serviços
+                    </button>
+                  ) : (
+                  <div className="choices compact" role="group" aria-label="Serviços a mais">
+                    {extraOptions.map((s) => {
+                      const on = draft.extraIds.includes(s.id);
+                      return (
+                        <button type="button" role="checkbox" aria-checked={on} key={s.id} className="choice row"
+                          onClick={() => setDraft((d) => ({ ...d, extraIds: on ? d.extraIds.filter((x) => x !== s.id) : [...d.extraIds, s.id].slice(0, 5) }))}>
+                          <span className="box" aria-hidden="true" />
+                          <span className="choice-name extra-name">{s.name}</span>
+                          <span className="extra-price">{s.price_from_cents ? `a partir de ${money(s.price_from_cents)}` : "sob orçamento"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  )}
+                </>
               )}
             </>
           )}
@@ -298,7 +329,7 @@ export function App() {
                 <ReviewRow label="Cliente" value={draft.customer.name} onEdit={() => goTo("dados")} />
                 <ReviewRow label="WhatsApp" value={normalizePhone(draft.customer.phone) ? formatPhone(normalizePhone(draft.customer.phone)!) : draft.customer.phone} onEdit={() => goTo("dados")} />
                 {draft.customer.email && <ReviewRow label="E-mail" value={draft.customer.email} onEdit={() => goTo("dados")} />}
-                <ReviewRow label="Serviço" value={service.name} onEdit={() => goTo("servico")} />
+                <ReviewRow label={extras.length ? "Serviços" : "Serviço"} value={[service.name, ...extras.map((x) => x.name)].join(" + ")} onEdit={() => goTo("servico")} />
                 <ReviewRow label="Bike" value={bikeLabel(draft.bike)} onEdit={() => goTo("bike")} />
                 {hasSchedule && draft.slot && (
                   <ReviewRow label={apptLabel(service)} value={`${WEEKDAYS_LONG[new Date(draft.slot.date + "T12:00:00Z").getUTCDay()]}, ${dateLabel(draft.slot.date).slice(4)} · ${minToLabel(draft.slot.start_min)}`} onEdit={() => goTo("horario")} />

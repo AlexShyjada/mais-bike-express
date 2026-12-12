@@ -110,10 +110,10 @@ function deliverySection(dl: DeliveryRecord | null) {
   return `<section><h2>Entrega e garantia</h2>
     <table class="kv">
       <tr><th>Entregue em</th><td>${esc(dt(dl.at))}</td><th>Retirada por</th><td>${esc(dl.received_by || "—")}</td></tr>
-      <tr><th>Garantia</th><td colspan="3"><b>${dl.warranty_days} dias, até ${esc(d(dl.warranty_until))}</b></td></tr>
+      <tr><th>Garantia</th><td colspan="3"><b>${dl.warranty_days ? `${dl.warranty_days} dias, até ${esc(d(dl.warranty_until))}` : "Sem garantia de serviço: a bike foi devolvida sem executar o orçamento."}</b></td></tr>
     </table>
     ${dl.notes ? `<p class="pre">${esc(dl.notes)}</p>` : ""}
-    <p class="small">Termo de garantia: o serviço executado tem garantia de ${dl.warranty_days} dias a partir da entrega (CDC, art. 26). Se notar algo errado no que foi feito, traga a bike: o reparo do próprio serviço é sem custo dentro do prazo. Peças novas seguem também a garantia do fabricante. Peças trazidas pelo cliente não têm garantia da oficina sobre a peça. A garantia não cobre queda, acidente ou desgaste natural de uso.</p>
+    ${dl.warranty_days ? `<p class="small">Termo de garantia: o serviço executado tem garantia de ${dl.warranty_days} dias a partir da entrega (CDC, art. 26). Se notar algo errado no que foi feito, traga a bike: o reparo do próprio serviço é sem custo dentro do prazo. Peças novas seguem também a garantia do fabricante. Peças trazidas pelo cliente não têm garantia da oficina sobre a peça. A garantia não cobre queda, acidente ou desgaste natural de uso.</p>` : ""}
   </section>`;
 }
 

@@ -11,6 +11,8 @@
  *   POST  /api/orders/:id/photos?kind=entrada|saida   foto tirada pela equipe (corpo = a imagem)
  *   DELETE /api/orders/:id/photos/:fileId            apaga uma foto da equipe
  *   GET   /api/orders/:id/documento?tipo=entrada|os  comprovante de entrada / OS para imprimir
+ *   POST  /api/orders/:id/items     acrescenta um serviço à OS { service_id }
+ *   DELETE /api/orders/:id/items/:itemId   tira um serviço acrescentado
  *   PATCH /api/appointments/:id     status do compromisso e profissional responsável
  */
 import { Hono } from "hono";
@@ -51,7 +53,7 @@ orders.get("/", async (c) => {
   const digits = q.replace(/\D/g, "");
   const search = q.length >= 2;
   const filter = search
-    ? `WHERE (o.customer_name LIKE ?1 ESCAPE '\\' OR i.service_name LIKE ?1 ESCAPE '\\' OR i.answers LIKE ?1 ESCAPE '\\' OR o.bike_label LIKE ?1 ESCAPE '\\'
+    ? `WHERE (o.customer_name LIKE ?1 ESCAPE '\\' OR EXISTS (SELECT 1 FROM order_items x WHERE x.order_id = o.id AND x.service_name LIKE ?1 ESCAPE '\\') OR i.answers LIKE ?1 ESCAPE '\\' OR o.bike_label LIKE ?1 ESCAPE '\\'
          OR CAST(o.number AS TEXT) = ?2 OR (length(?2) >= 4 AND o.customer_phone LIKE '%' || ?2 || '%'))`
     : `WHERE NOT (o.column_id IN (SELECT id FROM columns WHERE role IN ('done', 'canceled')) AND o.updated_at < ?1)`;
   const binds: unknown[] = search ? [like, digits || "-"] : [Date.now() - FINISHED_VISIBLE_DAYS * 86_400_000];
@@ -59,7 +61,8 @@ orders.get("/", async (c) => {
     `SELECT o.id, o.number, o.service_id, o.column_id, o.position, o.title, o.customer_name, o.customer_phone, o.total_cents, o.created_at, o.updated_at, o.bike_label,
        i.service_name, i.answers,
        a.id AS appt_id, a.kind AS appt_kind, a.starts_at AS appt_starts_at, a.status AS appt_status, u.name AS appt_user_name,
-       (SELECT COUNT(*) FROM uploads f WHERE f.order_id = o.id) AS image_count
+       (SELECT COUNT(*) FROM uploads f WHERE f.order_id = o.id) AS image_count,
+       (SELECT group_concat(x.service_id) FROM (SELECT service_id FROM order_items WHERE order_id = o.id ORDER BY position) x) AS service_ids
      FROM orders o
      LEFT JOIN order_items i ON i.order_id = o.id AND i.position = 0
      LEFT JOIN appointments a ON a.order_item_id = i.id AND a.status IN ${ACTIVE}
@@ -76,6 +79,8 @@ orders.get("/", async (c) => {
       title: r.title as string, customer_name: r.customer_name as string, customer_phone: r.customer_phone as string,
       total_cents: r.total_cents as number | null, created_at: r.created_at as number, updated_at: r.updated_at as number,
       service_name: (r.service_name as string) ?? "", image_count: r.image_count as number,
+      service_ids: ((r.service_ids as string) ?? "").split(",").filter(Boolean),
+      extra_services: Math.max(0, ((r.service_ids as string) ?? "").split(",").filter(Boolean).length - 1),
       district: addr ? (addr.value as { district: string }).district : null,
       bike_label: (r.bike_label as string) ?? "",
       appointment: r.appt_id
@@ -166,9 +171,8 @@ orders.patch("/:id", async (c) => {
   const events: D1PreparedStatement[] = [];
   let newRole: string | null = null;
   if (body.column_id !== undefined && body.column_id !== o.column_id) {
-    // Só dentro do quadro do próprio serviço
-    const col = await db.prepare("SELECT id, name, role FROM columns WHERE id = ? AND service_id IS ?").bind(body.column_id, o.service_id).first<{ name: string; role: string | null }>();
-    if (!col) throw new HttpError(404, "Etapa não encontrada no quadro deste serviço.");
+    const col = await db.prepare("SELECT id, name, role FROM columns WHERE id = ? AND service_id IS NULL").bind(body.column_id).first<{ name: string; role: string | null }>();
+    if (!col) throw new HttpError(404, "Etapa não encontrada no quadro.");
     newRole = col.role;
     sets.push("column_id = ?");
     vals.push(body.column_id);
@@ -296,7 +300,7 @@ const checkinSchema = z.object({
 orders.put("/:id/checkin", async (c) => {
   const body = await parseBody(c, checkinSchema);
   const id = c.req.param("id");
-  const first = await saveCheckin(c.env.DB, id, body);
+  const { first } = await saveCheckin(c.env.DB, id, body);
   // Primeira vez: o cliente recebe o comprovante de entrada por e-mail
   if (first) c.executionCtx.waitUntil(notifyCheckin(c.env, new URL(c.req.url).origin, id));
   return c.json({ ok: true });
@@ -369,6 +373,51 @@ orders.get("/:id/documento", async (c) => {
   const tipo = c.req.query("tipo") === "os" ? "os" : "entrada";
   const html = await renderDocument(c.env.DB, c.req.param("id"), tipo, { photos: true });
   return c.html(html);
+});
+
+// ---------- Serviços da OS: a oficina acrescenta (ou tira) serviços na mesma visita da bike
+orders.post("/:id/items", async (c) => {
+  const { service_id } = await parseBody(c, z.object({ service_id: z.string().min(1).max(64) }));
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  if (!(await db.prepare("SELECT 1 FROM orders WHERE id = ?").bind(id).first())) throw new HttpError(404, "Pedido não encontrado.");
+  // Versão em uso do serviço (a publicada mais recente)
+  const v = await db.prepare(
+    `SELECT v.id, v.name, v.price_from_cents FROM services s JOIN service_versions v ON v.id = s.current_version_id
+     WHERE s.id = ? AND v.published_at IS NOT NULL`
+  ).bind(service_id).first<{ id: string; name: string; price_from_cents: number | null }>();
+  if (!v) throw new HttpError(404, "Serviço não encontrado ou ainda não publicado.");
+  const dup = await db.prepare("SELECT 1 FROM order_items WHERE order_id = ? AND service_id = ?").bind(id, service_id).first();
+  if (dup) throw new HttpError(409, "Este serviço já está na OS.");
+  const t = now();
+  await db.batch([
+    db.prepare(
+      `INSERT INTO order_items (id, order_id, service_id, service_version_id, service_name, position, answers, price_cents, created_at)
+       VALUES (?,?,?,?,?,(SELECT COALESCE(MAX(position), -1) + 1 FROM order_items WHERE order_id = ?),'[]',?,?)`
+    ).bind(uuid(), id, service_id, v.id, v.name, id, v.price_from_cents, t),
+    db.prepare("UPDATE orders SET updated_at = ? WHERE id = ?").bind(t, id),
+    eventStmt(db, id, "items", { action: "added", name: v.name }, "painel", t),
+  ]);
+  return c.json({ ok: true }, 201);
+});
+
+orders.delete("/:id/items/:itemId", async (c) => {
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const it = await db.prepare("SELECT id, service_name, position, answers FROM order_items WHERE id = ? AND order_id = ?")
+    .bind(c.req.param("itemId"), id).first<{ id: string; service_name: string; position: number; answers: string }>();
+  if (!it) throw new HttpError(404, "Serviço não encontrado nesta OS.");
+  // O serviço principal guarda as respostas do cliente e o horário: esse não sai
+  if (it.position === 0) throw new HttpError(409, "O serviço principal do pedido não pode ser tirado.");
+  const appt = await db.prepare("SELECT 1 FROM appointments WHERE order_item_id = ?").bind(it.id).first();
+  if (appt) throw new HttpError(409, "Este serviço tem horário na agenda. Cancele o horário antes.");
+  const t = now();
+  await db.batch([
+    db.prepare("DELETE FROM order_items WHERE id = ?").bind(it.id),
+    db.prepare("UPDATE orders SET updated_at = ? WHERE id = ?").bind(t, id),
+    eventStmt(db, id, "items", { action: "removed", name: it.service_name }, "painel", t),
+  ]);
+  return c.json({ ok: true });
 });
 
 // ---------- Bike do pedido: edita a bike atual, troca por outra do cliente ou cria uma nova

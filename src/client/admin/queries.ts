@@ -23,7 +23,7 @@ export const useColumns = () => useQuery({ queryKey: qk.columns, queryFn: () => 
 export function useSaveColumn() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id?: string; name: string; color: ColumnColor; service_id?: string | null }) =>
+    mutationFn: ({ id, ...body }: { id?: string; name: string; color: ColumnColor }) =>
       api(id ? `/api/columns/${id}` : "/api/columns", { method: id ? "PUT" : "POST", body }),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.columns }),
   });
@@ -254,4 +254,22 @@ export function useDeleteOrderPhoto() {
 export function useRefreshOrder() {
   const qc = useQueryClient();
   return (id: string) => qc.invalidateQueries({ queryKey: [...qk.orders, id] });
+}
+
+// ---------- Serviços da OS
+
+export function useAddOrderItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, service_id }: { orderId: string; service_id: string }) => api(`/api/orders/${orderId}/items`, { method: "POST", body: { service_id } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+export function useRemoveOrderItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, itemId }: { orderId: string; itemId: string }) => api(`/api/orders/${orderId}/items/${itemId}`, { method: "DELETE" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
 }

@@ -42,7 +42,11 @@ async function load(env: Env, orderId: string) {
   const db = env.DB;
   const [order, item, appt] = await Promise.all([
     db.prepare("SELECT id, number, customer_name, customer_phone, customer_email, bike_label, total_cents, notes FROM orders WHERE id = ?").bind(orderId).first<OrderRow>(),
-    db.prepare("SELECT service_name, answers FROM order_items WHERE order_id = ? ORDER BY position LIMIT 1").bind(orderId).first<ItemRow>(),
+    // Todos os serviços da OS no nome ("Revisão + Troca de pneu"); respostas do principal
+    db.prepare(
+      `SELECT (SELECT group_concat(service_name, ' + ') FROM (SELECT service_name FROM order_items WHERE order_id = ?1 ORDER BY position)) AS service_name, answers
+       FROM order_items WHERE order_id = ?1 ORDER BY position LIMIT 1`
+    ).bind(orderId).first<ItemRow>(),
     db.prepare(
       `SELECT a.kind, a.starts_at, a.status FROM appointments a JOIN order_items i ON i.id = a.order_item_id
        WHERE i.order_id = ? AND a.status NOT IN ('canceled', 'rescheduled') ORDER BY a.starts_at DESC LIMIT 1`
@@ -158,6 +162,18 @@ const STAGES: Record<string, StageCopy> = {
     title: (n) => `Mãos à obra, ${n}!`,
     intro: "Sua bike já está na bancada. A gente avisa quando ficar pronta.",
   },
+  waiting_parts: {
+    badge: "AGUARDANDO PEÇA",
+    subject: "Estamos esperando uma peça",
+    title: (n) => `${n}, falta só uma peça`,
+    intro: "Uma peça da sua bike está a caminho. Assim que chegar, a gente continua o serviço e avisa.",
+  },
+  declined: {
+    badge: "SEM SERVIÇO",
+    subject: "Combinado: sua bike volta sem o serviço",
+    title: (n) => `Tudo certo, ${n}`,
+    intro: "Registramos que você não quer seguir com o orçamento. Combine com a gente a retirada da bike pelo WhatsApp ou respondendo este e-mail.",
+  },
   ready: {
     badge: "BIKE PRONTA",
     subject: "Sua bike está pronta",
@@ -214,7 +230,7 @@ export async function notifyStage(env: Env, origin: string, orderId: string, rol
   if (role === "done") {
     const r = await env.DB.prepare("SELECT delivery, access_token FROM orders WHERE id = ?").bind(orderId).first<{ delivery: string | null; access_token: string | null }>();
     const dl = parseDelivery(r?.delivery);
-    if (dl) rows.push(["Entregue em", dateOnly(dl.at)], ["Garantia do serviço", `${dl.warranty_days} dias, até ${dateOnly(dl.warranty_until)}`]);
+    if (dl) rows.push(["Entregue em", dateOnly(dl.at)], ...(dl.warranty_days ? [["Garantia do serviço", `${dl.warranty_days} dias, até ${dateOnly(dl.warranty_until)}`] as Row] : []));
     if (r?.access_token) cta = { label: "Ver ordem de serviço e garantia", href: `${origin}/acompanhar?c=${r.access_token}` };
   }
   // Só mostra o horário se ele ainda vai acontecer (ex.: coleta ou entrega marcada)
@@ -268,7 +284,7 @@ export async function notifyQuoteResponse(env: Env, origin: string, orderId: str
     title: `${o.customer_name} ${verb} o orçamento`,
     intro: [
       !approved
-        ? "A bike não vai para cancelados sozinha: combine a devolução com o cliente e mova o pedido no painel."
+        ? "O pedido foi para a etapa de recusados: combine a devolução da bike com o cliente e registre a entrega no painel."
         : partial ? "Os itens recomendados que o cliente não marcou ficaram fora do total." : "Pode começar o serviço.",
     ],
     number: o.number,

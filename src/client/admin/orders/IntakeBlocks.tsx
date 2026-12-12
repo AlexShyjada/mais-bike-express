@@ -17,7 +17,7 @@ import { Choice, Field, Input, Textarea, choicesClass, fieldProps } from "../../
 import { Icon } from "../../ui/Icon";
 import { useConfirm } from "../../ui/Confirm";
 import { useToast } from "../../ui/Toast";
-import { useDeleteOrderPhoto, useRefreshOrder, useSaveCheckin, useSaveDelivery } from "../queries";
+import { useColumns, useDeleteOrderPhoto, useRefreshOrder, useSaveCheckin, useSaveDelivery } from "../queries";
 import s from "./Orders.module.css";
 
 const STATUSES: CheckStatus[] = ["ok", "damage", "na"];
@@ -229,7 +229,9 @@ function Photos({ o, kind, photos, label }: { o: OrderDetail; kind: Exclude<Uplo
 export function DeliveryBlock({ o }: { o: OrderDetail }) {
   const dl = o.delivery;
   const approvedQuote = o.quotes.find((q) => q.status === "approved");
-  const defaultDays = approvedQuote?.warranty_days ?? WARRANTY_DEFAULT_DAYS;
+  const declined = useColumns().data?.find((c) => c.id === o.column_id)?.role === "declined";
+  // Recusado sem nada aprovado: a bike volta sem serviço, então não há garantia de serviço
+  const defaultDays = approvedQuote?.warranty_days ?? (declined ? 0 : WARRANTY_DEFAULT_DAYS);
   const [editing, setEditing] = useState(false);
   const [f, setF] = useState({ received_by: "", notes: "", warranty_days: String(defaultDays) });
   useEffect(() => {
@@ -255,7 +257,7 @@ export function DeliveryBlock({ o }: { o: OrderDetail }) {
               {(ids) => <Input {...fieldProps(ids)} maxLength={120} value={f.received_by} onChange={(e) => setF({ ...f, received_by: e.target.value })} />}
             </Field>
             <Field label="Garantia do serviço (dias)" help={`Mínimo legal: 90 dias (CDC art. 26).${approvedQuote ? ` O orçamento aprovado diz ${approvedQuote.warranty_days}.` : ""}`}
-              error={!daysOk ? "Use um número de 0 a 3650." : days < 90 ? "Menos que os 90 dias da lei: o cliente ainda tem direito aos 90." : undefined}>
+              error={!daysOk ? "Use um número de 0 a 3650." : days > 0 && days < 90 ? "Menos que os 90 dias da lei: o cliente ainda tem direito aos 90." : undefined}>
               {(ids) => <Input {...fieldProps(ids)} inputMode="numeric" value={f.warranty_days} onChange={(e) => setF({ ...f, warranty_days: e.target.value.replace(/\D/g, "") })} />}
             </Field>
           </div>
@@ -266,7 +268,7 @@ export function DeliveryBlock({ o }: { o: OrderDetail }) {
             <Button variant="link" onClick={() => setEditing(false)}>Cancelar</Button>
             <Button loading={save.isPending} disabled={!daysOk || f.received_by.trim().length < 2}
               onClick={() => save.mutate({ orderId: o.id, received_by: f.received_by, notes: f.notes, warranty_days: days }, {
-                onSuccess: (r) => { toast(`Entrega registrada. Garantia até ${fmtDate(r.delivery.warranty_until)}.`); setEditing(false); },
+                onSuccess: (r) => { toast(r.delivery.warranty_days ? `Entrega registrada. Garantia até ${fmtDate(r.delivery.warranty_until)}.` : "Devolução registrada."); setEditing(false); },
                 onError: (e) => toast(errorMessage(e), { type: "error" }),
               })}>
               {dl ? "Salvar correção" : "Registrar entrega"}
@@ -275,15 +277,17 @@ export function DeliveryBlock({ o }: { o: OrderDetail }) {
         </div>
       ) : dl ? (
         <>
-          <p className={s.big}>Garantia até {fmtDate(dl.warranty_until)}</p>
-          <p className={s.muted}>Entregue em {fmtDateTime(dl.at)} para {dl.received_by} · {dl.warranty_days} dias de garantia</p>
+          <p className={s.big}>{dl.warranty_days ? `Garantia até ${fmtDate(dl.warranty_until)}` : "Devolvida sem serviço"}</p>
+          <p className={s.muted}>Entregue em {fmtDateTime(dl.at)} para {dl.received_by}{dl.warranty_days ? ` · ${dl.warranty_days} dias de garantia` : ""}</p>
           {dl.notes && <p className={s.pre}>{dl.notes}</p>}
         </>
       ) : (
         <>
-          <p className={s.muted}>Ao entregar, registre quem retirou. A garantia de {defaultDays} dias começa a contar daí e vai na ordem de serviço do cliente.</p>
+          <p className={s.muted}>{defaultDays
+            ? `Ao entregar, registre quem retirou. A garantia de ${defaultDays} dias começa a contar daí e vai na ordem de serviço do cliente.`
+            : "Orçamento recusado: ao devolver a bike, registre quem retirou. Sem garantia de serviço, porque nada foi feito."}</p>
           <div className={s.actions}>
-            <Button icon="check" onClick={() => setEditing(true)}>Registrar entrega</Button>
+            <Button icon="check" onClick={() => setEditing(true)}>{defaultDays ? "Registrar entrega" : "Registrar devolução"}</Button>
           </div>
         </>
       )}

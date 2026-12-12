@@ -10,8 +10,61 @@ import { centsToInput, fmtDateTime, fmtMoney, fmtSlot, parseMoney, relTime } fro
 import { Button, IconButton } from "../../ui/Button";
 import { Field, Input, Select, Switch, Textarea, fieldProps } from "../../ui/Field";
 import { useToast } from "../../ui/Toast";
-import { useSaveOrderBike, useSaveOrderLines } from "../queries";
+import { useAddOrderItem, useRemoveOrderItem, useSaveOrderBike, useSaveOrderLines, useServices } from "../queries";
+import { useConfirm } from "../../ui/Confirm";
 import s from "./Orders.module.css";
+
+// ---------- Serviços da OS (uma visita da bike pode ter vários)
+
+export function ServicesBlock({ o }: { o: OrderDetail }) {
+  const services = useServices();
+  const add = useAddOrderItem();
+  const remove = useRemoveOrderItem();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [adding, setAdding] = useState("");
+  const inOs = new Set(o.items.map((i) => i.service_id));
+  const options = (services.data ?? []).filter((v) => !v.archived && v.published_version != null && !inOs.has(v.id));
+
+  async function drop(item: OrderDetail["items"][number]) {
+    const ok = await confirm({ title: `Tirar “${item.service_name}” da OS?`, message: "Os itens do orçamento não mudam: ajuste-os se precisar.", confirmLabel: "Tirar serviço", danger: true });
+    if (ok) remove.mutate({ orderId: o.id, itemId: item.id }, { onSuccess: () => toast("Serviço tirado da OS."), onError: (e) => toast(errorMessage(e), { type: "error" }) });
+  }
+
+  return (
+    <section className={s.block} aria-labelledby="d-servicos">
+      <h3 id="d-servicos" className={s.blockTitle}>Serviços desta OS</h3>
+      <ul className={s.items}>
+        {o.items.map((i, n) => (
+          <li key={i.id}>
+            <div>
+              <strong>{i.service_name}</strong>
+              <span className={s.muted}>{n === 0 ? " · principal" : ""} · {i.price_cents ? `a partir de ${fmtMoney(i.price_cents)}` : "sob orçamento"}</span>
+            </div>
+            {n > 0 && <IconButton icon="trash" label={`Tirar ${i.service_name} da OS`} onClick={() => drop(i)} />}
+          </li>
+        ))}
+      </ul>
+      {options.length > 0 && (
+        <div className={s.addItem}>
+          <Field label="Acrescentar serviço" help="Encontrou mais coisa para fazer na mesma visita? Acrescente aqui e inclua os itens no orçamento.">
+            {(ids) => (
+              <Select {...fieldProps(ids)} value={adding} onChange={(e) => setAdding(e.target.value)}>
+                <option value="">Escolha um serviço</option>
+                {options.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </Select>
+            )}
+          </Field>
+          <Button variant="outline" icon="plus" disabled={!adding} loading={add.isPending}
+            onClick={() => add.mutate({ orderId: o.id, service_id: adding }, {
+              onSuccess: () => { toast("Serviço acrescentado."); setAdding(""); },
+              onError: (e) => toast(errorMessage(e), { type: "error" }),
+            })}>Acrescentar</Button>
+        </div>
+      )}
+    </section>
+  );
+}
 
 // ---------- Bike
 
@@ -202,6 +255,7 @@ function eventText(e: OrderEvent): string {
       return `Entrada registrada: ${d.damages ? `${d.damages} ${d.damages === 1 ? "avaria" : "avarias"}` : "sem avarias"}, ${d.accessories ? `${d.accessories} ${d.accessories === 1 ? "acessório" : "acessórios"}` : "sem acessórios"}`;
     case "delivery":
       return `${d.action === "edited" ? "Entrega corrigida" : "Entregue"} a ${d.received_by} · garantia de ${d.warranty_days} dias`;
+    case "items": return `${d.action === "removed" ? "Serviço tirado" : "Serviço acrescentado"}: ${d.name}`;
     case "appointment": {
       const what = `${APPOINTMENT_KIND_LABELS[d.kind as keyof typeof APPOINTMENT_KIND_LABELS] ?? "Horário"} de ${fmtSlot(d.starts_at as number)}`;
       if (d.status_to) return `${what}: ${APPOINTMENT_STATUS_LABELS[d.status_to as AppointmentStatus].toLowerCase()}`;
