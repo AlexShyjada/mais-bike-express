@@ -264,7 +264,7 @@ export function App() {
     : steps[stepIndex + 1] === "revisao" ? "Revisar pedido" : steps[stepIndex + 1] === "horario" && pickupOn ? "Escolher horário da coleta" : "Continuar";
   const footer: [string, string] =
     step === "dados" ? ["Cliente", "Novo pedido"]
-    : step === "logistica" ? ["Coleta", !draft.answered.arrival ? "a responder" : `${pickupOn ? "Coleta" : "Na oficina"} · ${!draft.answered.return ? "volta a responder" : logisticsOut().return === "delivery" ? "entrega" : "retirada"}`]
+    : step === "logistica" ? ["Coleta", !draft.answered.arrival ? "a responder" : `${pickupOn ? "Buscar" : "Eu levo"} · ${!draft.answered.return ? "volta a responder" : logisticsOut().return === "delivery" ? "entrega" : "retirada"}`]
     : step === "horario" ? [apptLabel(slotService), draft.slot ? `${dateLabel(draft.slot.date)} · ${minToLabel(draft.slot.start_min)}` : "a escolher"]
     : step === "revisao" ? ["Total", service?.price_from_cents ? `a partir de ${money(service.price_from_cents)}` : "sob orçamento"]
     : ["Cliente", draft.customer.name.trim() || "—"];
@@ -553,7 +553,7 @@ function LogisticsStep({ lg, answered, sameAddress, pickupSvc, errors, limits, h
   const seg = <T extends string>(id: string, label: string, value: T | null, options: [T, string, string][], set: (v: T) => void) => (
     <div className="field" data-field={id} role="group" aria-labelledby={`${id}-label`}>
       <div className="label" id={`${id}-label`}>{label}</div>
-      <div className="choices grid" role="radiogroup" aria-labelledby={`${id}-label`} aria-required="true" aria-invalid={!!errors[id]} aria-describedby={errors[id] ? `${id}-err` : undefined}>
+      <div className="choices seg-list" role="radiogroup" aria-labelledby={`${id}-label`} aria-required="true" aria-invalid={!!errors[id]} aria-describedby={errors[id] ? `${id}-err` : undefined}>
         {options.map(([v, name, desc]) => (
           <button type="button" key={v} role="radio" aria-checked={value === v} className="choice row seg-choice" onClick={() => set(v)}>
             <span className="dot" aria-hidden="true" />
@@ -568,12 +568,12 @@ function LogisticsStep({ lg, answered, sameAddress, pickupSvc, errors, limits, h
     <>
       <h1 className="title" ref={headingRef} tabIndex={-1}>Coleta da bike</h1>
       <p className="lead">A gente pode buscar e levar a bike para você. {fee}</p>
-      {seg<Arrival>("arrival", "Deseja contratar a coleta da bike?", answered.arrival ? lg.arrival : null, [["pickup", "Sim, quero a coleta", "a gente busca no seu endereço, em horário marcado"], ["shop", "Não, eu levo", "na oficina, no horário de funcionamento"]], (v) => onChange({ arrival: v }))}
+      {seg<Arrival>("arrival", "Deseja contratar a coleta da bike?", answered.arrival ? lg.arrival : null, [["pickup", "Sim, buscar a bike", "No seu endereço, em horário marcado"], ["shop", "Não, eu levo na oficina", "No horário de funcionamento"]], (v) => onChange({ arrival: v }))}
       {pickupOn && (
         <QuestionField q={addrQ("pickup_address", "Endereço para buscar")} value={lg.pickup_address ?? EMPTY_ADDRESS} error={errors.pickup_address} limits={limits}
           onChange={(v) => onChange({ pickup_address: v as AddressValue })} onUploading={() => {}} />
       )}
-      {seg<ReturnMode>("return", "E quando ficar pronta?", answered.return ? lg.return : null, [["delivery", "Vocês entregam", "a gente combina o horário quando ficar pronta"], ["shop", "Eu retiro", "na oficina, quando ficar pronta"]], (v) => onChange({ return: v }))}
+      {seg<ReturnMode>("return", "E quando ficar pronta?", answered.return ? lg.return : null, [["delivery", "Entregar no meu endereço", "Combinamos o horário com você"], ["shop", "Eu retiro na oficina", "Avisamos quando ficar pronta"]], (v) => onChange({ return: v }))}
       {deliveryOn && pickupOn && (
         <label className="check-line">
           <input type="checkbox" checked={sameAddress} onChange={(e) => onSameAddress(e.target.checked)} />
