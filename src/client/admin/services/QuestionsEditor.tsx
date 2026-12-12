@@ -272,7 +272,7 @@ function QuestionCard({ q, index, all, problems, onChange, onMove, onDuplicate, 
           <Options q={q} error={choicesErr} onChange={(choices) => onChange({ ...q, config: { choices } })} />
         )}
         {q.type === "images" && <MaxFiles value={q.config.max_files ?? DEFAULT_MAX_FILES} onChange={(v) => onChange({ ...q, config: { max_files: v } })} />}
-        {q.type === "address" && <p className={s.muted}>O cliente preenche rua com número e complemento, bairro e um ponto de referência.</p>}
+        {q.type === "address" && <p className={s.muted}>O cliente informa o CEP, número e complemento; rua, bairro e cidade vêm do CEP. Para a coleta não precisa: ela já é uma pergunta fixa.</p>}
 
         {refs.length > 0 && (
           <Field as="fieldset" label="Mostrar só quando…" optional>

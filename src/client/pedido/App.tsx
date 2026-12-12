@@ -1,5 +1,5 @@
 /**
- * Formulário de pedido público (/pedido), na linha "Ficha de oficina".
+ * Formulário de pedido público (/pedido), na linguagem visual do site público.
  * Etapas: Seus dados → Serviço → Sobre a bike (perguntas do serviço) → Chegada e volta (se a oficina faz coleta)
  * → Horário (o da coleta, ou o do serviço com agenda) → Revisão → Confirmação.
  * Coleta e entrega não são serviços: são a logística de toda OS. O serviço "Coleta" só configura agenda e taxa. Cada etapa vira uma entrada no histórico, então o voltar do celular funciona.
@@ -22,11 +22,13 @@ interface Draft {
   logistics: Logistics;
   /** Entregar no mesmo endereço da coleta. */
   sameAddress: boolean;
+  /** Perguntas fixas da coleta já respondidas (nenhuma opção vem marcada: a resposta é obrigatória). */
+  answered: { arrival: boolean; return: boolean };
 }
 
 const DRAFT_KEY = "maisbike:pedido";
 const EMPTY_BIKE: BikeInput = { kind: "" as BikeKind, brand: "", model: "", rim: "", color: "" };
-const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, bike: EMPTY_BIKE, serviceId: null, extraIds: [], answers: {}, slot: null, logistics: DEFAULT_LOGISTICS, sameAddress: true };
+const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, bike: EMPTY_BIKE, serviceId: null, extraIds: [], answers: {}, slot: null, logistics: DEFAULT_LOGISTICS, sameAddress: true, answered: { arrival: false, return: false } };
 const EMPTY_ADDRESS: AddressValue = { street: "", district: "", reference: "" };
 const addrQ = (id: string, label: string): Question => ({ id, type: "address", label, help: "", required: true, config: {} });
 const isPickupSvc = (s: PublicService) => s.appointment_kind === "pickup" && s.scheduling_mode === "slot";
@@ -36,7 +38,7 @@ const WEEKDAYS_LONG = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sext
 const loadDraft = (): Draft => {
   try {
     const d = { ...EMPTY, ...JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "{}") };
-    return { ...d, bike: { ...EMPTY_BIKE, ...d.bike }, logistics: { ...DEFAULT_LOGISTICS, ...d.logistics } };
+    return { ...d, bike: { ...EMPTY_BIKE, ...d.bike }, logistics: { ...DEFAULT_LOGISTICS, ...d.logistics }, answered: { ...EMPTY.answered, ...d.answered } };
   } catch {
     return EMPTY;
   }
@@ -46,7 +48,15 @@ export const dateLabel = (date: string) => {
   return `${WEEKDAYS[d.getUTCDay()]} ${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 };
 const apptLabel = (s: PublicService | null) => (s?.appointment_kind === "pickup" ? "Coleta" : "Horário");
-const addrFilled = (a: AddressValue | null) => !!a && !!a.street.trim() && !!a.district.trim();
+/** O que falta no endereço (CEP, rua, número e bairro são obrigatórios; "s/n" vale como número). */
+const addrProblem = (a: AddressValue | null): string | null => {
+  if (!a) return "Informe o CEP.";
+  if ((a.cep ?? "").replace(/\D/g, "").length !== 8) return "Informe o CEP com 8 números.";
+  if (!a.street.trim()) return "Informe a rua.";
+  if (!a.number?.trim()) return "Informe o número (ou s/n).";
+  if (!a.district.trim()) return "Informe o bairro.";
+  return null;
+};
 const money = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 
 export function App() {
@@ -88,7 +98,7 @@ export function App() {
         // ?servico=troca-de-pneu (links do site) já escolhe o serviço; ?servico=coleta-de-bike já marca "Vocês buscam"
         const slug = new URLSearchParams(location.search).get("servico");
         const pre = slug && d.services.find((s) => s.slug === slug);
-        if (pre && isPickupSvc(pre)) setDraft((x) => ({ ...x, logistics: { ...x.logistics, arrival: "pickup" }, slot: x.logistics.arrival === "pickup" ? x.slot : null }));
+        if (pre && isPickupSvc(pre)) setDraft((x) => ({ ...x, logistics: { ...x.logistics, arrival: "pickup" }, answered: { ...x.answered, arrival: true }, slot: x.logistics.arrival === "pickup" ? x.slot : null }));
         else if (pre) setDraft((x) => (x.serviceId ? x : { ...x, serviceId: pre.id }));
         // Serviço removido/alterado desde o rascunho (ou o rascunho antigo escolheu a Coleta): volta a pedir a escolha
         setDraft((x) => (x.serviceId && !d.services.some((s) => s.id === x.serviceId && !isPickupSvc(s)) ? { ...x, serviceId: null, answers: {}, slot: null } : x));
@@ -133,7 +143,10 @@ export function App() {
   const setAnswer = (id: string, v: AnswerValue) => { setDraft((d) => ({ ...d, answers: { ...d.answers, [id]: v } })); clearError(id); };
   // Trocar como a bike chega muda qual agenda vale: o horário escolhido deixa de servir
   const setLogistics = (patch: Partial<Logistics>) => {
-    setDraft((d) => ({ ...d, logistics: { ...d.logistics, ...patch }, slot: patch.arrival && patch.arrival !== d.logistics.arrival ? null : d.slot }));
+    setDraft((d) => ({
+      ...d, logistics: { ...d.logistics, ...patch }, slot: patch.arrival && patch.arrival !== d.logistics.arrival ? null : d.slot,
+      answered: { arrival: d.answered.arrival || "arrival" in patch, return: d.answered.return || "return" in patch },
+    }));
     Object.keys(patch).forEach(clearError);
   };
   /** O que vai para a API: endereços só do que se aplica; "mesmo endereço" copia o da coleta. */
@@ -164,8 +177,10 @@ export function App() {
     if (s === "servico" && !service) e.service = "Escolha um serviço.";
     if (s === "logistica") {
       const out = logisticsOut();
-      if (out.arrival === "pickup" && !addrFilled(out.pickup_address)) e.pickup_address = "Informe rua, número e bairro.";
-      if (out.return === "delivery" && !addrFilled(out.delivery_address)) e.delivery_address = "Informe rua, número e bairro.";
+      if (!draft.answered.arrival) e.arrival = "Responda se quer a coleta da bike.";
+      else if (out.arrival === "pickup") { const m = addrProblem(out.pickup_address); if (m) e.pickup_address = m; }
+      if (!draft.answered.return) e.return = "Escolha como a bike volta.";
+      else if (out.return === "delivery") { const m = addrProblem(out.delivery_address); if (m) e.delivery_address = m; }
     }
     if (s === "bike") {
       if (!draft.bike.kind) e.bike_kind = "Escolha o tipo de bike.";
@@ -173,9 +188,8 @@ export function App() {
         const v = draft.answers[q.id];
         if (q.required && isEmpty(v)) e[q.id] = "Resposta obrigatória.";
         else if (q.type === "address" && !isEmpty(v)) {
-          const a = v as AddressValue;
-          if (!a.street?.trim()) e[q.id] = "Informe rua, número e complemento.";
-          else if (!a.district?.trim()) e[q.id] = "Informe o bairro.";
+          const m = addrProblem(v as AddressValue);
+          if (m) e[q.id] = m;
         }
       }
       if (uploading) e._uploading = "Espere as fotos terminarem de enviar.";
@@ -215,7 +229,7 @@ export function App() {
       const fields = e instanceof ApiError ? e.details?.fields ?? {} : {};
       setSendError(errorMessage(e));
       if (fields.slot) setDraft((d) => ({ ...d, slot: null }));
-      if (fields.arrival) setDraft((d) => ({ ...d, logistics: DEFAULT_LOGISTICS }));
+      if (fields.arrival) setDraft((d) => ({ ...d, logistics: DEFAULT_LOGISTICS, answered: EMPTY.answered }));
       if (fields.service) location.reload();
     } finally {
       setSending(false);
@@ -224,7 +238,7 @@ export function App() {
 
   const newOrder = () => {
     // Outro pedido: mesmo cliente, bike e logística (endereços); serviço e horário de novo
-    setDraft({ ...EMPTY, customer: draft.customer, bike: draft.bike, extraIds: [], logistics: draft.logistics, sameAddress: draft.sameAddress });
+    setDraft({ ...EMPTY, customer: draft.customer, bike: draft.bike, extraIds: [], logistics: draft.logistics, sameAddress: draft.sameAddress, answered: draft.answered });
     setResult(null);
     history.replaceState({ step: "servico" }, "");
     setStepState("servico");
@@ -250,7 +264,7 @@ export function App() {
     : steps[stepIndex + 1] === "revisao" ? "Revisar pedido" : steps[stepIndex + 1] === "horario" && pickupOn ? "Escolher horário da coleta" : "Continuar";
   const footer: [string, string] =
     step === "dados" ? ["Cliente", "Novo pedido"]
-    : step === "logistica" ? ["Chegada e volta", `${pickupOn ? "Coleta" : "Na oficina"} · ${logisticsOut().return === "delivery" ? "entrega" : "retirada"}`]
+    : step === "logistica" ? ["Coleta", !draft.answered.arrival ? "a responder" : `${pickupOn ? "Coleta" : "Na oficina"} · ${!draft.answered.return ? "volta a responder" : logisticsOut().return === "delivery" ? "entrega" : "retirada"}`]
     : step === "horario" ? [apptLabel(slotService), draft.slot ? `${dateLabel(draft.slot.date)} · ${minToLabel(draft.slot.start_min)}` : "a escolher"]
     : step === "revisao" ? ["Total", service?.price_from_cents ? `a partir de ${money(service.price_from_cents)}` : "sob orçamento"]
     : ["Cliente", draft.customer.name.trim() || "—"];
@@ -362,7 +376,7 @@ export function App() {
           )}
 
           {step === "logistica" && pickupSvc && (
-            <LogisticsStep lg={lg} sameAddress={draft.sameAddress} pickupSvc={pickupSvc} errors={errors} limits={limits} headingRef={headingRef}
+            <LogisticsStep lg={lg} answered={draft.answered} sameAddress={draft.sameAddress} pickupSvc={pickupSvc} errors={errors} limits={limits} headingRef={headingRef}
               onChange={setLogistics} onSameAddress={(v) => { setDraft((d) => ({ ...d, sameAddress: v })); clearError("delivery_address"); }} />
           )}
 
@@ -429,9 +443,9 @@ function Page({ children, onBack }: { children: React.ReactNode; onBack?: () => 
           </button>
         ) : <span />}
         <a href="/" className="brand" aria-label={`${SHOP.name} — início`}>
-          <svg viewBox={LOGO_VIEWBOX} aria-hidden="true"><path fill="currentColor" d={LOGO_MAIS} /><path fill="#C4EF3B" d={LOGO_BAR} /><path fill="currentColor" d={LOGO_BIKEXPRESS} /></svg>
-          <span>Ordem de serviço</span>
+          <svg viewBox={LOGO_VIEWBOX} aria-hidden="true"><path fill="currentColor" d={LOGO_MAIS} /><path fill="#C4EF3B" d={LOGO_BAR} /><path fill="#0B0B0B" d={LOGO_BIKEXPRESS} /></svg>
         </a>
+        <span className="top-chip">Pedido de serviço</span>
       </header>
       <main>{children}</main>
     </div>
@@ -527,16 +541,19 @@ function SlotPicker({ service, slot, error, onPick, headingRef }: {
 }
 
 /** Como a bike chega e como volta (HIG/M3: escolha única em botões grandes, endereço só quando precisa). */
-function LogisticsStep({ lg, sameAddress, pickupSvc, errors, limits, headingRef, onChange, onSameAddress }: {
-  lg: Logistics; sameAddress: boolean; pickupSvc: PublicService; errors: Record<string, string>; limits: PublicLimits | null;
+function LogisticsStep({ lg, answered, sameAddress, pickupSvc, errors, limits, headingRef, onChange, onSameAddress }: {
+  lg: Logistics; answered: { arrival: boolean; return: boolean }; sameAddress: boolean; pickupSvc: PublicService; errors: Record<string, string>; limits: PublicLimits | null;
   headingRef: React.RefObject<HTMLHeadingElement | null>; onChange: (p: Partial<Logistics>) => void; onSameAddress: (v: boolean) => void;
 }) {
   const fee = pickupSvc.price_from_cents ? `Taxa a partir de ${money(pickupSvc.price_from_cents)} por trajeto, que entra no orçamento.` : "A taxa de coleta e entrega entra no orçamento.";
-  const courier = lg.arrival === "pickup" || lg.return === "delivery";
-  const seg = <T extends string>(id: string, label: string, value: T, options: [T, string, string][], set: (v: T) => void) => (
+  const pickupOn = answered.arrival && lg.arrival === "pickup";
+  const deliveryOn = answered.return && lg.return === "delivery";
+  const courier = pickupOn || deliveryOn;
+  // Pergunta fixa e obrigatória: nada vem marcado; o erro aparece embaixo das opções
+  const seg = <T extends string>(id: string, label: string, value: T | null, options: [T, string, string][], set: (v: T) => void) => (
     <div className="field" data-field={id} role="group" aria-labelledby={`${id}-label`}>
       <div className="label" id={`${id}-label`}>{label}</div>
-      <div className="choices grid" role="radiogroup" aria-labelledby={`${id}-label`}>
+      <div className="choices grid" role="radiogroup" aria-labelledby={`${id}-label`} aria-required="true" aria-invalid={!!errors[id]} aria-describedby={errors[id] ? `${id}-err` : undefined}>
         {options.map(([v, name, desc]) => (
           <button type="button" key={v} role="radio" aria-checked={value === v} className="choice row seg-choice" onClick={() => set(v)}>
             <span className="dot" aria-hidden="true" />
@@ -544,25 +561,26 @@ function LogisticsStep({ lg, sameAddress, pickupSvc, errors, limits, headingRef,
           </button>
         ))}
       </div>
+      {errors[id] && <p className="error" id={`${id}-err`} role="alert">{errors[id]}</p>}
     </div>
   );
   return (
     <>
-      <h1 className="title" ref={headingRef} tabIndex={-1}>Como a bike chega e volta?</h1>
+      <h1 className="title" ref={headingRef} tabIndex={-1}>Coleta da bike</h1>
       <p className="lead">A gente pode buscar e levar a bike para você. {fee}</p>
-      {seg<Arrival>("arrival", "Como a bike chega", lg.arrival, [["shop", "Eu levo", "na oficina, no horário de funcionamento"], ["pickup", "Vocês buscam", "no meu endereço, em horário marcado"]], (v) => onChange({ arrival: v }))}
-      {lg.arrival === "pickup" && (
+      {seg<Arrival>("arrival", "Deseja contratar a coleta da bike?", answered.arrival ? lg.arrival : null, [["pickup", "Sim, quero a coleta", "a gente busca no seu endereço, em horário marcado"], ["shop", "Não, eu levo", "na oficina, no horário de funcionamento"]], (v) => onChange({ arrival: v }))}
+      {pickupOn && (
         <QuestionField q={addrQ("pickup_address", "Endereço para buscar")} value={lg.pickup_address ?? EMPTY_ADDRESS} error={errors.pickup_address} limits={limits}
           onChange={(v) => onChange({ pickup_address: v as AddressValue })} onUploading={() => {}} />
       )}
-      {seg<ReturnMode>("return", "Como a bike volta", lg.return, [["shop", "Eu retiro", "na oficina, quando ficar pronta"], ["delivery", "Vocês entregam", "a gente combina o horário quando ficar pronta"]], (v) => onChange({ return: v }))}
-      {lg.return === "delivery" && lg.arrival === "pickup" && (
+      {seg<ReturnMode>("return", "E quando ficar pronta?", answered.return ? lg.return : null, [["delivery", "Vocês entregam", "a gente combina o horário quando ficar pronta"], ["shop", "Eu retiro", "na oficina, quando ficar pronta"]], (v) => onChange({ return: v }))}
+      {deliveryOn && pickupOn && (
         <label className="check-line">
           <input type="checkbox" checked={sameAddress} onChange={(e) => onSameAddress(e.target.checked)} />
           <span>Entregar no mesmo endereço da coleta</span>
         </label>
       )}
-      {lg.return === "delivery" && (lg.arrival !== "pickup" || !sameAddress) && (
+      {deliveryOn && (!pickupOn || !sameAddress) && (
         <QuestionField q={addrQ("delivery_address", "Endereço para entregar")} value={lg.delivery_address ?? EMPTY_ADDRESS} error={errors.delivery_address} limits={limits}
           onChange={(v) => onChange({ delivery_address: v as AddressValue })} onUploading={() => {}} />
       )}

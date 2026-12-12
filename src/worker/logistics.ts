@@ -13,9 +13,14 @@ import { moveStmts } from "./quotes";
 import { defaultWarrantyDays, saveDelivery } from "./intake";
 
 export const addressSchema = z.object({
-  street: z.string().trim().min(1, "informe rua, número e complemento.").max(200),
+  street: z.string().trim().min(1, "informe a rua.").max(200),
   district: z.string().trim().min(1, "informe o bairro.").max(100),
   reference: z.string().trim().max(200).default(""),
+  cep: z.string().trim().transform((s) => s.replace(/\D/g, "")).pipe(z.string().regex(/^(\d{8})?$/, "CEP inválido.")).optional(),
+  number: z.string().trim().max(20).optional(),
+  complement: z.string().trim().max(100).optional(),
+  city: z.string().trim().max(100).optional(),
+  state: z.string().trim().max(2).optional(),
 });
 
 export const logisticsSchema = z.object({

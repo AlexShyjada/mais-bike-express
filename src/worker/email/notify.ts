@@ -9,7 +9,7 @@
  *   Bike recebida (checklist de entrada salvo pela 1ª vez) → cliente, com o comprovante
  *   Entregue               → cliente, com a garantia e a OS
  */
-import { APPOINTMENT_KIND_LABELS, ARRIVAL_LABELS, RETURN_LABELS, addressText, CHECKIN_ITEMS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS, type Answer, type AddressValue, type Quote, type QuoteLine } from "../../shared/types";
+import { APPOINTMENT_KIND_LABELS, ARRIVAL_LABELS, RETURN_LABELS, addressText, cityLine, formatCep, streetLine, CHECKIN_ITEMS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS, type Answer, type AddressValue, type Quote, type QuoteLine } from "../../shared/types";
 import { isEmail } from "../http";
 import { parseCheckin, parseDelivery } from "../intake";
 import { parseLogistics } from "../logistics";
@@ -77,7 +77,7 @@ const answerText = (a: Answer): string => {
   if (Array.isArray(v)) return v.join(", ");
   if (typeof v === "object") {
     const ad = v as AddressValue;
-    return [ad.street, ad.district, ad.reference && `Ref.: ${ad.reference}`].filter(Boolean).join("\n");
+    return [streetLine(ad), ad.district, cityLine(ad), ad.cep && `CEP ${formatCep(ad.cep)}`, ad.reference && `Ref.: ${ad.reference}`].filter(Boolean).join("\n");
   }
   if (a.type === "phone") return phoneLabel(String(v));
   return String(v);

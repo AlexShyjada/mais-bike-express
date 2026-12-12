@@ -1,7 +1,7 @@
 /** Ficha completa de um pedido: cliente, respostas do serviço, compromisso, fotos, etapa e anotações. */
 import { useEffect, useState } from "react";
 import {
-  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, bikeLabel, formatPhone,
+  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, bikeLabel, cityLine, formatCep, formatPhone, mapQuery, streetLine,
   type AddressValue, type Answer, type AppointmentStatus, type Column, type OrderDetail,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
@@ -135,7 +135,7 @@ function Detail({ o }: { o: OrderDetail }) {
             <div className={s.gallery}>
               {customerFiles.map((f) => (
                 <a key={f.id} href={`/files/${f.id}`} target="_blank" rel="noopener" aria-label={`Abrir foto ${f.filename} em nova aba`}>
-                  <img src={`/files/${f.id}`} alt={f.filename || "Foto da bike"} loading="lazy" />
+                  <img src={`/files/${f.id}?w=480`} srcSet={`/files/${f.id}?w=480 1x, /files/${f.id}?w=960 2x`} alt={f.filename || "Foto da bike"} loading="lazy" decoding="async" />
                 </a>
               ))}
             </div>
@@ -225,10 +225,10 @@ function AnswerView({ a }: { a: Answer }) {
   if (v == null || v === "" || (Array.isArray(v) && !v.length)) return <span className={s.muted}>Sem resposta</span>;
   if (a.type === "address") {
     const ad = v as AddressValue;
-    const q = encodeURIComponent(`${ad.street}, ${ad.district}, Salvador - BA`);
+    const q = encodeURIComponent(mapQuery(ad));
     return (
       <>
-        {ad.street}<br />{ad.district}{ad.reference && <><br /><span className={s.muted}>Ref.: {ad.reference}</span></>}
+        {streetLine(ad)}<br />{[ad.district, cityLine(ad)].filter(Boolean).join(" · ")}{ad.cep && <><br />CEP {formatCep(ad.cep)}</>}{ad.reference && <><br /><span className={s.muted}>Ref.: {ad.reference}</span></>}
         <br /><a href={`https://www.google.com/maps/search/?api=1&query=${q}`} target="_blank" rel="noopener">Abrir no mapa</a>
       </>
     );
