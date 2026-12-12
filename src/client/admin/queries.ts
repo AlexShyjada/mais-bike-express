@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { StorageStatus, BikeInput, OrderLineInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
+import type { StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
 import { api } from "../lib/api";
 
 export const qk = {
@@ -196,6 +196,26 @@ export function useSaveOrderLines() {
   return useMutation({
     mutationFn: ({ orderId, lines }: { orderId: string; lines: OrderLineInput[] }) =>
       api<{ total_cents: number | null }>(`/api/orders/${orderId}/lines`, { method: "PUT", body: { lines } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+/** Envia o orçamento ao cliente: nova revisão + e-mail com o link para aprovar. */
+export function useSendQuote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...terms }: { orderId: string } & QuoteTermsInput) =>
+      api<{ revision: number; token: string }>(`/api/orders/${orderId}/quotes`, { method: "POST", body: terms }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+/** Registra a resposta que o cliente deu fora do link (WhatsApp, telefone, na oficina). */
+export function useQuoteDecision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, revision, ...body }: { orderId: string; revision: number; channel: Exclude<QuoteChannel, "link"> } & QuoteDecisionInput) =>
+      api<{ quote: Quote }>(`/api/orders/${orderId}/quotes/${revision}/decision`, { method: "POST", body }),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
   });
 }

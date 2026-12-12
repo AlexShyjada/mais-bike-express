@@ -4,12 +4,14 @@
  *   GET  /api/public/services/:id/days        horários livres dos próximos dias (só serviços com agenda)
  *   POST /api/public/uploads                  foto da bike (fica órfã até o pedido ser enviado)
  *   POST /api/public/orders                   envia o pedido (e marca o horário, se houver)
+ *   GET  /api/public/os/:token                página do cliente (/acompanhar?c=token): etapa e orçamentos
+ *   POST /api/public/os/:token/quotes/:rev    o cliente aprova (tudo ou parte) ou recusa o orçamento
  */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
   IMAGE_TYPES, MAX_UPLOAD_BYTES, bikeLabel, parsePage, minToLabel, normalizePhone, visibleQuestions,
-  type Answer, type AnswerValue, type PublicDay, type PublicOrderResult, type PublicService, type Question,
+  type Answer, type AnswerValue, type ColumnRole, type PublicDay, type PublicOrderResult, type PublicOs, type PublicService, type Question,
 } from "../../shared/types";
 import { addDays, assertSlot, availability, bookStatements, dayStart, isDate, isSlotTaken, localParts, type SlotService } from "../agenda";
 import type { AppEnv } from "../env";
@@ -18,7 +20,8 @@ import { bikeSchema, eventStmt } from "./orders";
 import { ensureBoardsStmt } from "./columns";
 import { MAGIC, isImageType } from "../images";
 import { StorageFullError, putFile, storageLimit } from "../storage";
-import { notifyNewOrder } from "../email/notify";
+import { notifyNewOrder, notifyQuoteResponse, notifyStage } from "../email/notify";
+import { applyDecision, quotesStmt, toQuote, type QuoteRow } from "../quotes";
 
 export const publicApi = new Hono<AppEnv>();
 
@@ -311,4 +314,57 @@ publicApi.post("/orders", async (c) => {
     service_name: row.name,
     slot: slot && { date: slot.date, start_min: slot.start_min, label: minToLabel(slot.start_min) },
   } satisfies PublicOrderResult, 201);
+});
+
+// ---------- Página do cliente: acompanhar a OS e responder ao orçamento
+
+const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
+
+async function orderByToken(db: D1Database, token: string) {
+  if (!TOKEN_RE.test(token)) throw new HttpError(404, "Link inválido ou expirado. Fale com a oficina pelo WhatsApp.");
+  const o = await db.prepare(
+    `SELECT o.id, o.number, o.customer_name, o.bike_label, o.created_at, c.name AS stage, c.role AS stage_role
+     FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.access_token = ?`
+  ).bind(token).first<{ id: string; number: number; customer_name: string; bike_label: string; created_at: number; stage: string; stage_role: ColumnRole | null }>();
+  if (!o) throw new HttpError(404, "Link inválido ou expirado. Fale com a oficina pelo WhatsApp.");
+  return o;
+}
+
+publicApi.get("/os/:token", async (c) => {
+  const db = c.env.DB;
+  const o = await orderByToken(db, c.req.param("token"));
+  const [items, quotes] = await db.batch([
+    db.prepare("SELECT service_name FROM order_items WHERE order_id = ? ORDER BY position").bind(o.id),
+    quotesStmt(db, o.id),
+  ]);
+  const out: PublicOs = {
+    number: o.number,
+    first_name: o.customer_name.trim().split(/\s+/)[0] ?? "",
+    bike_label: o.bike_label,
+    services: (items.results as { service_name: string }[]).map((i) => i.service_name),
+    stage: o.stage,
+    stage_role: o.stage_role,
+    created_at: o.created_at,
+    quotes: (quotes.results as QuoteRow[]).filter((q) => q.status !== "superseded").map((q) => toQuote(q)),
+  };
+  return c.json(out);
+});
+
+const publicDecisionSchema = z.object({
+  decision: z.enum(["approve", "reject"]),
+  optional_ids: z.array(z.string().min(1).max(64)).max(60).default([]),
+  note: z.string().trim().max(500).default(""),
+});
+
+publicApi.post("/os/:token/quotes/:revision", async (c) => {
+  const body = await parseBody(c, publicDecisionSchema);
+  const db = c.env.DB;
+  const o = await orderByToken(db, c.req.param("token"));
+  const revision = Number(c.req.param("revision"));
+  if (!Number.isInteger(revision) || revision < 1) throw new HttpError(404, "Orçamento não encontrado.");
+  const r = await applyDecision(db, o.id, revision, body, { channel: "link", actor: "cliente", enforceValidity: true });
+  const origin = new URL(c.req.url).origin;
+  c.executionCtx.waitUntil(notifyQuoteResponse(c.env, origin, o.id, r.quote));
+  if (r.movedTo) c.executionCtx.waitUntil(notifyStage(c.env, origin, o.id, r.movedTo));
+  return c.json({ ok: true, quote: r.quote });
 });

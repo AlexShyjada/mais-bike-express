@@ -3,14 +3,18 @@
  *   GET   /api/orders               lista (com etapa, serviço, próximo compromisso)
  *   GET   /api/orders/:id           detalhe (respostas, fotos, compromissos)
  *   PATCH /api/orders/:id           etapa, anotações internas, orçamento
+ *   PUT   /api/orders/:id/lines     itens do orçamento (troca a lista inteira)
+ *   POST  /api/orders/:id/quotes    envia o orçamento ao cliente (nova revisão, com link para aprovar)
+ *   POST  /api/orders/:id/quotes/:revision/decision   registra a resposta dada fora do link (WhatsApp, telefone…)
  *   PATCH /api/appointments/:id     status do compromisso e profissional responsável
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { BIKE_KINDS, bikeLabel, linesTotal, type Answer, type AppointmentInfo, type Bike, type OrderDetail, type OrderEvent, type OrderLine, type OrderSummary } from "../../shared/types";
+import { BIKE_KINDS, PART_ORIGINS, QUOTE_CHANNELS, QUOTE_DEFAULTS, bikeLabel, linesTotal, type Answer, type AppointmentInfo, type Bike, type OrderDetail, type OrderEvent, type OrderLine, type OrderSummary } from "../../shared/types";
 import type { AppEnv } from "../env";
 import { HttpError, now, parseBody, uuid } from "../http";
 import { notifyAppointment, notifyStage } from "../email/notify";
+import { applyDecision, createQuote, quotesStmt, toQuote, type QuoteRow } from "../quotes";
 
 export const orders = new Hono<AppEnv>();
 export const appointments = new Hono<AppEnv>();
@@ -78,7 +82,7 @@ orders.get("/:id", async (c) => {
   const id = c.req.param("id");
   const o = await db.prepare("SELECT * FROM orders WHERE id = ?").bind(id).first<Record<string, unknown>>();
   if (!o) throw new HttpError(404, "Pedido não encontrado.");
-  const [items, appts, files, staff, bikes, lines, events] = await db.batch([
+  const [items, appts, files, staff, bikes, lines, events, quotes] = await db.batch([
     db.prepare(
       `SELECT i.*, v.version, v.duration_min, v.buffer_min FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
        WHERE i.order_id = ? ORDER BY i.position`
@@ -96,8 +100,9 @@ orders.get("/:id", async (c) => {
       `SELECT b.id, b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, (SELECT COUNT(*) FROM orders x WHERE x.bike_id = b.id) AS order_count
        FROM bikes b WHERE b.customer_id = ? ORDER BY b.updated_at DESC`
     ).bind(o.customer_id),
-    db.prepare("SELECT id, kind, description, quantity, unit_cents FROM order_lines WHERE order_id = ? ORDER BY position").bind(id),
+    db.prepare("SELECT id, kind, description, quantity, unit_cents, optional, part_origin, declined FROM order_lines WHERE order_id = ? ORDER BY position").bind(id),
     db.prepare("SELECT id, type, data, actor, created_at FROM order_events WHERE order_id = ? ORDER BY created_at DESC, id DESC LIMIT 200").bind(id),
+    quotesStmt(db, id),
   ]);
   const customerBikes = bikes.results as Bike[];
   type I = Record<string, unknown>;
@@ -118,8 +123,11 @@ orders.get("/:id", async (c) => {
     staff: staff.results as OrderDetail["staff"],
     bike: customerBikes.find((b) => b.id === o.bike_id) ?? null,
     customer_bikes: customerBikes,
-    lines: lines.results as OrderLine[],
+    lines: (lines.results as (Omit<OrderLine, "optional" | "declined"> & { optional: number; declined: number })[])
+      .map((l) => ({ ...l, optional: !!l.optional, declined: !!l.declined })),
     events: (events.results as (Omit<OrderEvent, "data"> & { data: string })[]).map((e) => ({ ...e, data: JSON.parse(e.data || "{}") })),
+    quotes: (quotes.results as QuoteRow[]).map((q) => toQuote(q)),
+    access_token: (o.access_token as string) ?? null,
   };
   return c.json(detail);
 });
@@ -189,6 +197,10 @@ const linesSchema = z.object({
     description: z.string().trim().min(1, "Descreva o item.").max(160),
     quantity: z.number().int().min(1).max(999),
     unit_cents: z.number().int().min(0).max(10_000_000),
+    id: z.string().min(1).max(64).optional(),
+    optional: z.boolean().default(false),
+    part_origin: z.enum(["", ...PART_ORIGINS]).default(""),
+    declined: z.boolean().default(false),
   })).max(60),
 });
 
@@ -201,15 +213,58 @@ orders.put("/:id/lines", async (c) => {
   const t = now();
   const total = lines.length ? linesTotal(lines) : null;
   const before = ord.total_cents;
+  // Ids de itens que já existiam se mantêm (as revisões enviadas ao cliente apontam para eles); o resto ganha id novo
+  const { results: existing } = await db.prepare("SELECT id FROM order_lines WHERE order_id = ?").bind(id).all<{ id: string }>();
+  const own = new Set(existing.map((r) => r.id));
+  const seen = new Set<string>();
+  const ids = lines.map((l) => (l.id && own.has(l.id) && !seen.has(l.id) ? (seen.add(l.id), l.id) : uuid()));
   await db.batch([
     db.prepare("DELETE FROM order_lines WHERE order_id = ?").bind(id),
     ...lines.map((l, i) => db.prepare(
-      "INSERT INTO order_lines (id, order_id, kind, description, quantity, unit_cents, position, created_at) VALUES (?,?,?,?,?,?,?,?)"
-    ).bind(uuid(), id, l.kind, l.description, l.quantity, l.unit_cents, i, t)),
+      "INSERT INTO order_lines (id, order_id, kind, description, quantity, unit_cents, position, optional, part_origin, declined, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(ids[i], id, l.kind, l.description, l.quantity, l.unit_cents, i, l.optional ? 1 : 0, l.kind === "part" ? l.part_origin : "", l.declined ? 1 : 0, t)),
     db.prepare("UPDATE orders SET total_cents = ?, updated_at = ? WHERE id = ?").bind(total, t, id),
     eventStmt(db, id, "budget", { from: before, to: total, lines: lines.length }, "painel", t),
   ]);
   return c.json({ ok: true, total_cents: total });
+});
+
+// ---------- Orçamento enviado ao cliente
+const isoDate = z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.")]);
+const sendQuoteSchema = z.object({
+  valid_days: z.number().int().min(1).max(90).default(QUOTE_DEFAULTS.valid_days),
+  starts_on: isoDate.default(""),
+  ends_on: isoDate.default(""),
+  payment_terms: z.string().trim().max(300).default(QUOTE_DEFAULTS.payment_terms),
+  warranty_days: z.number().int().min(0).max(3650).default(QUOTE_DEFAULTS.warranty_days),
+  notes: z.string().trim().max(1000).default(""),
+});
+
+orders.post("/:id/quotes", async (c) => {
+  const terms = await parseBody(c, sendQuoteSchema);
+  const id = c.req.param("id");
+  const r = await createQuote(c.env.DB, id, terms);
+  // E-mail "orçamento pronto" com os itens e o link para aprovar
+  c.executionCtx.waitUntil(notifyStage(c.env, new URL(c.req.url).origin, id, "quote_review"));
+  return c.json({ ok: true, ...r }, 201);
+});
+
+const decisionSchema = z.object({
+  decision: z.enum(["approve", "reject"]),
+  optional_ids: z.array(z.string().min(1).max(64)).max(60).default([]),
+  note: z.string().trim().max(500).default(""),
+  channel: z.enum(QUOTE_CHANNELS).exclude(["link"]),
+});
+
+orders.post("/:id/quotes/:revision/decision", async (c) => {
+  const body = await parseBody(c, decisionSchema);
+  const id = c.req.param("id");
+  const revision = Number(c.req.param("revision"));
+  if (!Number.isInteger(revision) || revision < 1) throw new HttpError(404, "Orçamento não encontrado.");
+  // Resposta dada por telefone ou na oficina vale mesmo depois da validade: a oficina decide se aceita
+  const r = await applyDecision(c.env.DB, id, revision, body, { channel: body.channel, actor: "painel", enforceValidity: false });
+  if (r.movedTo) c.executionCtx.waitUntil(notifyStage(c.env, new URL(c.req.url).origin, id, r.movedTo));
+  return c.json({ ok: true, quote: r.quote });
 });
 
 // ---------- Bike do pedido: edita a bike atual, troca por outra do cliente ou cria uma nova

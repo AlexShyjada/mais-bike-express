@@ -1,14 +1,14 @@
 /** Ficha do pedido: bike, orçamento em itens e histórico. */
 import { useEffect, useState } from "react";
 import {
-  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, ORDER_LINE_KIND_LABELS,
-  bikeLabel, linesTotal,
-  type AppointmentStatus, type Bike, type BikeKind, type OrderDetail, type OrderEvent, type OrderLineInput, type OrderLineKind,
+  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, ORDER_LINE_KIND_LABELS, PART_ORIGINS, PART_ORIGIN_LABELS,
+  QUOTE_CHANNEL_LABELS, bikeLabel, linesTotal,
+  type AppointmentStatus, type Bike, type BikeKind, type OrderDetail, type OrderEvent, type OrderLineInput, type OrderLineKind, type PartOrigin, type QuoteChannel,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { centsToInput, fmtDateTime, fmtMoney, fmtSlot, parseMoney, relTime } from "../../lib/format";
 import { Button, IconButton } from "../../ui/Button";
-import { Field, Input, Select, Textarea, fieldProps } from "../../ui/Field";
+import { Field, Input, Select, Switch, Textarea, fieldProps } from "../../ui/Field";
 import { useToast } from "../../ui/Toast";
 import { useSaveOrderBike, useSaveOrderLines } from "../queries";
 import s from "./Orders.module.css";
@@ -88,7 +88,7 @@ export function BikeBlock({ o }: { o: OrderDetail }) {
 
 // ---------- Orçamento em itens
 
-type Row = OrderLineInput & { key: string; price: string };
+type Row = OrderLineInput & { key: string; price: string; optional: boolean; part_origin: PartOrigin; declined: boolean };
 let seq = 0;
 const toRows = (o: OrderDetail): Row[] => o.lines.map((l) => ({ ...l, key: l.id, price: centsToInput(l.unit_cents) || "0,00" }));
 
@@ -102,17 +102,23 @@ export function BudgetBlock({ o }: { o: OrderDetail }) {
 
   const change = (next: Row[]) => { setRows(next); setDirty(true); setError(null); };
   const add = (kind: OrderLineKind) =>
-    change([...rows, { key: `n${++seq}`, kind, description: kind === "labor" ? "Mão de obra" : "", quantity: 1, unit_cents: 0, price: "" }]);
+    change([...rows, {
+      key: `n${++seq}`, kind, description: kind === "labor" ? "Mão de obra" : "", quantity: 1, unit_cents: 0, price: "",
+      optional: false, part_origin: kind === "part" ? "original" : "", declined: false,
+    }]);
   const upd = (i: number, p: Partial<Row>) => change(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const parsed = rows.map((r) => ({ ...r, unit_cents: r.price.trim() ? parseMoney(r.price) : 0 }));
-  const total = linesTotal(parsed.map((r) => ({ quantity: r.quantity, unit_cents: r.unit_cents ?? 0 })));
+  const total = linesTotal(parsed.map((r) => ({ quantity: r.quantity, unit_cents: r.unit_cents ?? 0, declined: r.declined })));
 
   const submit = () => {
     const bad = parsed.findIndex((r) => r.unit_cents == null || !r.description.trim() || !(r.quantity >= 1));
     if (bad >= 0) return setError(`Item ${bad + 1}: confira descrição, quantidade e valor.`);
     save.mutate({
       orderId: o.id,
-      lines: parsed.map(({ kind, description, quantity, unit_cents }) => ({ kind, description: description.trim(), quantity, unit_cents: unit_cents! })),
+      lines: parsed.map(({ key, kind, description, quantity, unit_cents, optional, part_origin, declined }) => ({
+        id: key.startsWith("n") ? undefined : key, kind, description: description.trim(), quantity, unit_cents: unit_cents!,
+        optional, part_origin: kind === "part" ? part_origin : "", declined,
+      })),
     }, {
       onSuccess: () => { setDirty(false); toast("Orçamento salvo."); },
       onError: (e) => setError(errorMessage(e)),
@@ -126,7 +132,7 @@ export function BudgetBlock({ o }: { o: OrderDetail }) {
       {rows.length > 0 && (
         <ul className={s.lines}>
           {rows.map((r, i) => (
-              <li key={r.key} className={s.line}>
+              <li key={r.key} className={s.line} data-declined={r.declined || undefined}>
                 <span className={s.lineKind}>{ORDER_LINE_KIND_LABELS[r.kind]}</span>
                 <Input compact aria-label={`Item ${i + 1}: descrição`} value={r.description} maxLength={160} onChange={(e) => upd(i, { description: e.target.value })} />
                 <Input compact aria-label={`Item ${i + 1}: quantidade`} type="number" min={1} max={999} inputMode="numeric" className={s.qty} value={r.quantity}
@@ -134,6 +140,23 @@ export function BudgetBlock({ o }: { o: OrderDetail }) {
                 <Input compact aria-label={`Item ${i + 1}: valor unitário em reais`} inputMode="decimal" className={s.price} placeholder="0,00" value={r.price} onChange={(e) => upd(i, { price: e.target.value })} />
                 <span className={s.lineTotal}>{fmtMoney(r.quantity * (parsed[i].unit_cents ?? 0))}</span>
                 <IconButton icon="trash" label={`Remover item ${i + 1}`} onClick={() => change(rows.filter((_, j) => j !== i))} />
+                <div className={s.lineOpts}>
+                  {r.declined ? (
+                    <>
+                      <span className={s.declined}>Recusado pelo cliente · fora do total</span>
+                      <Button variant="link" size="sm" onClick={() => upd(i, { declined: false })}>Oferecer de novo</Button>
+                    </>
+                  ) : (
+                    <>
+                      <Switch label="Recomendado (o cliente escolhe)" checked={r.optional} onChange={(e) => upd(i, { optional: e.target.checked })} />
+                      {r.kind === "part" && (
+                        <Select compact aria-label={`Item ${i + 1}: procedência da peça`} value={r.part_origin || "original"} onChange={(e) => upd(i, { part_origin: e.target.value as PartOrigin })}>
+                          {PART_ORIGINS.map((po) => <option key={po} value={po}>{PART_ORIGIN_LABELS[po]}</option>)}
+                        </Select>
+                      )}
+                    </>
+                  )}
+                </div>
               </li>
           ))}
         </ul>
@@ -168,6 +191,12 @@ function eventText(e: OrderEvent): string {
     case "notes": return "Anotações editadas";
     case "budget": return `Orçamento: ${money(d.from)} → ${money(d.to)}${d.lines ? ` (${d.lines} ${d.lines === 1 ? "item" : "itens"})` : ""}`;
     case "bike": return `Bike: ${d.to || "—"}`;
+    case "quote": {
+      const ch = d.channel ? ` ${QUOTE_CHANNEL_LABELS[d.channel as QuoteChannel]}` : "";
+      if (d.action === "sent") return `Orçamento enviado ao cliente (revisão ${d.revision}, ${money(d.cents)})`;
+      if (d.action === "approved") return `Orçamento aprovado${ch}: ${money(d.cents)}${d.total != null && (d.cents as number) < (d.total as number) ? ` de ${money(d.total)}` : ""} (revisão ${d.revision})`;
+      return `Orçamento recusado${ch} (revisão ${d.revision})${d.note ? `: ${d.note}` : ""}`;
+    }
     case "appointment": {
       const what = `${APPOINTMENT_KIND_LABELS[d.kind as keyof typeof APPOINTMENT_KIND_LABELS] ?? "Horário"} de ${fmtSlot(d.starts_at as number)}`;
       if (d.status_to) return `${what}: ${APPOINTMENT_STATUS_LABELS[d.status_to as AppointmentStatus].toLowerCase()}`;

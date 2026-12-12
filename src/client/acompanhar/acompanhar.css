@@ -1,0 +1,22 @@
+/* Página do cliente (/acompanhar): orçamento na mesma "ficha de oficina" do formulário (ficha.css). */
+.q-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.q-head .stamp { flex: none; margin-top: 4px; }
+.q-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.q-line { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 4px 0 10px; border-bottom: 1.5px dashed var(--line); }
+.q-line[data-out] .q-name, .q-line[data-out] .q-price { text-decoration: line-through; color: var(--muted); }
+.q-choice { width: 100%; align-items: flex-start; }
+.q-choice .box { margin-top: 2px; }
+.q-desc { flex: 1; min-width: 0; display: grid; gap: 4px; text-align: left; }
+.q-name { font-size: 17px; overflow-wrap: anywhere; }
+.q-tags { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 12px/1.6 var(--mono); }
+.q-origin { color: var(--muted); }
+.q-price { flex: none; font: 700 16px/1.45 var(--mono); font-variant-numeric: tabular-nums; }
+.q-summary { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.q-summary li { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1.5px dashed var(--line); }
+.q-summary li span:last-child { font-family: var(--mono); font-weight: 700; white-space: nowrap; }
+.review .pre { white-space: pre-line; }
+.cta.danger { background: var(--card); color: var(--err); border-color: var(--err); box-shadow: 4px 4px 0 var(--err); }
+.cta.danger:hover { background: #FFF1EF; }
+.link.center { align-self: center; justify-self: center; display: inline-flex; align-items: center; }
+section > .section:first-child { margin-top: 4px; }
+.q-lines > li:last-child.q-line { border-bottom: 0; padding-bottom: 0; }

@@ -16,6 +16,7 @@ import { Sheet } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
 import { useColumns, useOrder, useUpdateAppointment, useUpdateOrder } from "../queries";
 import { BikeBlock, BudgetBlock, HistoryBlock } from "./OrderExtras";
+import { QuoteBlock } from "./QuoteBlock";
 import s from "./Orders.module.css";
 
 const STATUS_CHOICES: AppointmentStatus[] = ["requested", "confirmed", "in_progress", "done", "no_show", "canceled"];
@@ -89,7 +90,8 @@ function Detail({ o }: { o: OrderDetail }) {
         </div>
       </section>
 
-      <QuoteDecision o={o} columns={cols} onMove={move} />
+      {/* Pedidos antigos, de antes do orçamento com link: a equipe ainda decide pelo cliente */}
+      {!o.quotes.length && <QuoteDecision o={o} columns={cols} onMove={move} />}
 
       <section className={s.section}>
         <Field label="Etapa">
@@ -135,6 +137,7 @@ function Detail({ o }: { o: OrderDetail }) {
 
       <BikeBlock o={o} />
       <BudgetBlock o={o} />
+      <QuoteBlock o={o} />
 
       <section className={s.section}>
         <Field label={<span className="row">Notas internas <span className="spacer" /><span className={s.saved} aria-live="polite">{status}</span></span>} help="Visível só para a equipe.">

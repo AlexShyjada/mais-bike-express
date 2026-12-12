@@ -4,8 +4,10 @@
  *   Pedido novo            → cliente (se deixou e-mail) + oficina (SHOP_NOTIFY_EMAIL)
  *   Pedido muda de etapa   → cliente, só nas etapas com papel definido (orçamento, em execução, pronta, entregue, cancelado)
  *   Horário confirmado/cancelado na agenda → cliente
+ *   Orçamento enviado      → cliente, com o link para aprovar (etapa "orçamento em avaliação")
+ *   Cliente respondeu ao orçamento pelo link → oficina
  */
-import { APPOINTMENT_KIND_LABELS, type Answer, type AddressValue } from "../../shared/types";
+import { APPOINTMENT_KIND_LABELS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS, type Answer, type AddressValue, type Quote, type QuoteLine } from "../../shared/types";
 import { isEmail } from "../http";
 import type { Env } from "../env";
 import { mailEnabled, sendMail } from "./brevo";
@@ -17,6 +19,8 @@ const when = (ms: number) => {
   const h = new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(ms);
   return `${d}, às ${h}`;
 };
+const dateOnly = (ms: number) => new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" }).format(ms);
+const isoBr = (iso: string) => (iso ? iso.split("-").reverse().join("/") : "");
 const money = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const phoneLabel = (p: string) => {
@@ -143,7 +147,7 @@ const STAGES: Record<string, StageCopy> = {
     badge: "ORÇAMENTO PRONTO",
     subject: "Seu orçamento está pronto",
     title: (n) => `${n}, seu orçamento está pronto`,
-    intro: "Confira os itens abaixo e responda aprovando, ou chame a gente para tirar dúvidas. Só começamos o serviço depois do seu ok.",
+    intro: "Confira os itens e aprove pelo link, ou chame a gente para tirar dúvidas. Só começamos o serviço depois do seu ok.",
   },
   approved: {
     badge: "EM EXECUÇÃO",
@@ -183,12 +187,26 @@ export async function notifyStage(env: Env, origin: string, orderId: string, rol
   if (!to.length) return;
 
   const rows: Row[] = [["Serviço", item?.service_name ?? ""], ["Bike", o.bike_label]];
+  let cta: { label: string; href: string } | undefined;
   if (role === "quote_review") {
-    const { results: lines } = await env.DB.prepare(
-      "SELECT description, quantity, unit_cents FROM order_lines WHERE order_id = ? ORDER BY position"
-    ).bind(orderId).all<{ description: string; quantity: number; unit_cents: number }>();
-    for (const l of lines) rows.push([l.quantity > 1 ? `${l.quantity}× ${l.description}` : l.description, money(l.quantity * l.unit_cents), true]);
-    if (o.total_cents != null) rows.push(["Total", money(o.total_cents), "total"]);
+    // Com orçamento enviado pelo painel: os itens daquela revisão, prazos, validade e o link para aprovar
+    const q = await env.DB.prepare(
+      "SELECT q.lines, q.required_cents, q.total_cents, q.valid_until, q.starts_on, q.ends_on, q.payment_terms, q.warranty_days, o.access_token FROM quotes q JOIN orders o ON o.id = q.order_id WHERE q.order_id = ? AND q.status = 'sent' ORDER BY q.revision DESC LIMIT 1"
+    ).bind(orderId).first<Pick<Quote, "required_cents" | "total_cents" | "valid_until" | "starts_on" | "ends_on" | "payment_terms" | "warranty_days"> & { lines: string; access_token: string }>();
+    if (q) {
+      const lines = JSON.parse(q.lines) as QuoteLine[];
+      rows.push(...quoteRows(lines));
+      rows.push([q.required_cents < q.total_cents ? "Total (sem os recomendados)" : "Total", money(q.required_cents), "total"]);
+      if (q.starts_on || q.ends_on) rows.push(["Previsão", [q.starts_on && `início ${isoBr(q.starts_on)}`, q.ends_on && `pronta ${isoBr(q.ends_on)}`].filter(Boolean).join(" · ")]);
+      rows.push(["Pagamento", q.payment_terms], ["Garantia", `${q.warranty_days} dias a partir da entrega`], ["Válido até", dateOnly(q.valid_until)]);
+      cta = { label: "Ver e aprovar orçamento", href: `${origin}/acompanhar?c=${q.access_token}` };
+    } else {
+      const { results: lines } = await env.DB.prepare(
+        "SELECT description, quantity, unit_cents FROM order_lines WHERE order_id = ? AND declined = 0 ORDER BY position"
+      ).bind(orderId).all<{ description: string; quantity: number; unit_cents: number }>();
+      for (const l of lines) rows.push([l.quantity > 1 ? `${l.quantity}× ${l.description}` : l.description, money(l.quantity * l.unit_cents), true]);
+      if (o.total_cents != null) rows.push(["Total", money(o.total_cents), "total"]);
+    }
   }
   // Só mostra o horário se ele ainda vai acontecer (ex.: coleta ou entrega marcada)
   const ap = role !== "canceled" && appt && appt.starts_at > Date.now() ? apptRow(appt) : null;
@@ -202,9 +220,65 @@ export async function notifyStage(env: Env, origin: string, orderId: string, rol
     intro: [copy.intro],
     number: o.number,
     rows,
+    cta,
     outro: [talkOutro(o.number)],
   });
   await sendMail(env, { to, replyTo: replyToShop(env), subject: `${copy.subject} · pedido nº ${o.number}`, tag: `etapa-${role}`, ...m });
+}
+
+/** Itens do orçamento agrupados como pede o art. 40 (peças, mão de obra, outros), recomendados marcados. */
+function quoteRows(lines: QuoteLine[]): Row[] {
+  const out: Row[] = [];
+  for (const kind of ["part", "labor", "other"] as const) {
+    for (const l of lines.filter((x) => x.kind === kind)) {
+      const origin = l.kind === "part" && l.part_origin ? ` (${PART_ORIGIN_LABELS[l.part_origin].toLowerCase()})` : "";
+      const label = `${ORDER_LINE_KIND_LABELS[kind]}: ${l.quantity > 1 ? `${l.quantity}× ` : ""}${l.description}${origin}${l.optional ? " · recomendado, opcional" : ""}`;
+      out.push([label, money(l.quantity * l.unit_cents), true]);
+    }
+  }
+  return out;
+}
+
+// ---------- O cliente respondeu ao orçamento pelo link → oficina
+
+export async function notifyQuoteResponse(env: Env, origin: string, orderId: string, q: Quote) {
+  if (!mailEnabled(env)) return;
+  const toShop = shopTo(env);
+  if (!toShop.length) return;
+  const data = await load(env, orderId);
+  if (!data) return;
+  const o = data.order;
+  const approved = q.status === "approved";
+  const partial = approved && q.approved_cents != null && q.approved_cents < q.total_cents;
+  const refused = approved ? q.lines.filter((l) => !(q.approved_line_ids ?? []).includes(l.id)) : [];
+  const verb = !approved ? "recusou" : partial ? "aprovou em parte" : "aprovou";
+  const m = render({
+    origin,
+    preheader: `${o.customer_name} ${verb} o orçamento (revisão ${q.revision}).`,
+    badge: !approved ? "ORÇAMENTO RECUSADO" : "ORÇAMENTO APROVADO",
+    title: `${o.customer_name} ${verb} o orçamento`,
+    intro: [
+      !approved
+        ? "A bike não vai para cancelados sozinha: combine a devolução com o cliente e mova o pedido no painel."
+        : partial ? "Os itens recomendados que o cliente não marcou ficaram fora do total." : "Pode começar o serviço.",
+    ],
+    number: o.number,
+    rows: [
+      ["Bike", o.bike_label],
+      ["Revisão", String(q.revision)],
+      ...(approved ? [["Aprovado", money(q.approved_cents ?? 0)] as Row] : []),
+      ...(refused.length ? [["Não aprovados", refused.map((l) => l.description).join("\n")] as Row] : []),
+      ["Motivo / observação", q.response_note],
+    ],
+    cta: { label: "Abrir no painel", href: `${origin}/painel/` },
+  });
+  await sendMail(env, {
+    to: toShop,
+    replyTo: o.customer_email && isEmail(o.customer_email) ? { email: o.customer_email, name: o.customer_name } : undefined,
+    subject: `Pedido nº ${o.number}: orçamento ${!approved ? "recusado" : partial ? "aprovado em parte" : "aprovado"} · ${o.customer_name}`,
+    tag: approved ? "orcamento-aprovado-oficina" : "orcamento-recusado-oficina",
+    ...m,
+  });
 }
 
 // ---------- Horário confirmado ou cancelado pela equipe

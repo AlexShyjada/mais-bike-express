@@ -397,6 +397,9 @@ export interface OrderDetail {
   customer_bikes: Bike[];
   lines: OrderLine[];
   events: OrderEvent[];
+  quotes: Quote[];
+  /** Link do cliente (acompanhar e aprovar). null até o primeiro orçamento ser enviado. */
+  access_token: string | null;
 }
 
 // ---------- Serviços (painel)
@@ -508,14 +511,102 @@ export function bikeLabel(b: Partial<BikeInput> | null | undefined) {
 // ---------- Orçamento em itens
 export type OrderLineKind = "part" | "labor" | "other";
 export const ORDER_LINE_KIND_LABELS: Record<OrderLineKind, string> = { part: "Peça", labor: "Mão de obra", other: "Outro" };
+/** Procedência da peça (CDC art. 21: sem autorização do cliente, a peça é original e nova). "" = não se aplica. */
+export const PART_ORIGINS = ["original", "compatible", "customer"] as const;
+export type PartOrigin = (typeof PART_ORIGINS)[number] | "";
+export const PART_ORIGIN_LABELS: Record<(typeof PART_ORIGINS)[number], string> = {
+  original: "Original, nova", compatible: "Compatível, nova", customer: "Trazida pelo cliente",
+};
 export interface OrderLineInput {
   kind: OrderLineKind; description: string; quantity: number; unit_cents: number;
+  /** Mantém o id de um item que já existia (a aprovação do cliente aponta para ele). */
+  id?: string;
+  /** Recomendado: o cliente escolhe se aprova ou não. */
+  optional?: boolean;
+  part_origin?: PartOrigin;
+  /** Opcional que o cliente recusou: fica no histórico, fora do total. */
+  declined?: boolean;
 }
-export interface OrderLine extends OrderLineInput { id: string }
-export const linesTotal = (lines: Pick<OrderLineInput, "quantity" | "unit_cents">[]) => lines.reduce((s, l) => s + l.quantity * l.unit_cents, 0);
+export interface OrderLine extends OrderLineInput { id: string; optional: boolean; part_origin: PartOrigin; declined: boolean }
+/** Total do que vai ser cobrado: itens recusados pelo cliente não entram. */
+export const linesTotal = (lines: (Pick<OrderLineInput, "quantity" | "unit_cents"> & { declined?: boolean })[]) =>
+  lines.reduce((s, l) => s + (l.declined ? 0 : l.quantity * l.unit_cents), 0);
+
+// ---------- Orçamento enviado ao cliente (CDC art. 40): retrato do que o cliente viu e aprovou
+export type QuoteStatus = "sent" | "approved" | "rejected" | "superseded";
+/** Situação mostrada: "expired" e "partial" são calculadas (validade vencida / aprovou só parte). */
+export type QuoteState = QuoteStatus | "expired" | "partial";
+export const QUOTE_STATE_LABELS: Record<QuoteState, string> = {
+  sent: "Aguardando o cliente", approved: "Aprovado", partial: "Aprovado em parte", rejected: "Recusado",
+  expired: "Vencido", superseded: "Substituído",
+};
+export const QUOTE_CHANNELS = ["link", "whatsapp", "telefone", "presencial", "email"] as const;
+export type QuoteChannel = (typeof QUOTE_CHANNELS)[number];
+export const QUOTE_CHANNEL_LABELS: Record<QuoteChannel, string> = {
+  link: "pelo link", whatsapp: "pelo WhatsApp", telefone: "por telefone", presencial: "na oficina", email: "por e-mail",
+};
+export const QUOTE_DEFAULTS = { valid_days: 10, warranty_days: 90, payment_terms: "Pix, cartão ou dinheiro na retirada da bike." } as const;
+export interface QuoteLine {
+  id: string; kind: OrderLineKind; description: string; quantity: number; unit_cents: number; optional: boolean; part_origin: PartOrigin;
+}
+export interface QuoteTermsInput {
+  valid_days: number;
+  /** Previsão de início e de término ('AAAA-MM-DD'). */
+  starts_on: string;
+  ends_on: string;
+  payment_terms: string;
+  warranty_days: number;
+  notes: string;
+}
+export interface Quote {
+  id: string;
+  revision: number;
+  lines: QuoteLine[];
+  /** Soma dos itens obrigatórios. */
+  required_cents: number;
+  /** Soma de tudo (obrigatórios + opcionais). */
+  total_cents: number;
+  valid_until: number;
+  starts_on: string;
+  ends_on: string;
+  payment_terms: string;
+  warranty_days: number;
+  notes: string;
+  status: QuoteStatus;
+  state: QuoteState;
+  sent_at: number;
+  responded_at: number | null;
+  response_channel: QuoteChannel | null;
+  approved_line_ids: string[] | null;
+  approved_cents: number | null;
+  response_note: string;
+}
+export const quoteState = (q: Pick<Quote, "status" | "valid_until" | "approved_cents" | "total_cents">, at = Date.now()): QuoteState =>
+  q.status === "sent" && q.valid_until < at ? "expired"
+  : q.status === "approved" && q.approved_cents != null && q.approved_cents < q.total_cents ? "partial"
+  : q.status;
+export interface QuoteDecisionInput {
+  decision: "approve" | "reject";
+  /** Itens opcionais aprovados (os obrigatórios entram sempre). */
+  optional_ids?: string[];
+  note?: string;
+}
+
+/** GET /api/public/os/:token — página do cliente (/acompanhar?c=token). */
+export interface PublicOs {
+  number: number;
+  first_name: string;
+  bike_label: string;
+  services: string[];
+  stage: string;
+  stage_role: ColumnRole | null;
+  created_at: number;
+  /** Orçamentos que o cliente pode ver (sem os substituídos), o mais recente primeiro. */
+  quotes: Quote[];
+}
 
 // ---------- Histórico do pedido
-export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes";
+export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote";
 export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
 
 /** GET /api/storage: quanto do armazenamento de fotos já foi usado. */
