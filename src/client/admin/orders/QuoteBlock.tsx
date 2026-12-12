@@ -55,6 +55,8 @@ export function QuoteBlock({ o }: { o: OrderDetail }) {
 
       {composing ? (
         <SendForm o={o} revision={nextRevision} onDone={() => setComposing(false)} />
+      ) : o.delivery ? (
+        <p className={s.muted}>Bike entregue: o orçamento está fechado.</p>
       ) : (
         <div className={s.actions}>
           <Button variant={pending ? "outline" : "primary"} icon="share" disabled={!savedLines.length} onClick={() => setComposing(true)}>

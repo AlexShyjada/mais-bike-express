@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
+import type { CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
 import { api } from "../lib/api";
 
 export const qk = {
@@ -218,4 +218,40 @@ export function useQuoteDecision() {
       api<{ quote: Quote }>(`/api/orders/${orderId}/quotes/${revision}/decision`, { method: "POST", body }),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
   });
+}
+
+// ---------- Entrada e entrega da bike
+
+export function useSaveCheckin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string } & CheckinInput) => api(`/api/orders/${orderId}/checkin`, { method: "PUT", body }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+export function useSaveDelivery() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string; received_by: string; notes: string; warranty_days: number }) =>
+      api<{ delivery: DeliveryRecord }>(`/api/orders/${orderId}/delivery`, { method: "PUT", body }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: qk.columns });
+    },
+  });
+}
+
+export function useDeleteOrderPhoto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, fileId }: { orderId: string; fileId: string }) => api(`/api/orders/${orderId}/photos/${fileId}`, { method: "DELETE" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+/** Depois de um upload feito fora do react-query (XHR com progresso). */
+export function useRefreshOrder() {
+  const qc = useQueryClient();
+  return (id: string) => qc.invalidateQueries({ queryKey: [...qk.orders, id] });
 }

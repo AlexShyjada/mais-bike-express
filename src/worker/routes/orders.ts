@@ -6,15 +6,24 @@
  *   PUT   /api/orders/:id/lines     itens do orçamento (troca a lista inteira)
  *   POST  /api/orders/:id/quotes    envia o orçamento ao cliente (nova revisão, com link para aprovar)
  *   POST  /api/orders/:id/quotes/:revision/decision   registra a resposta dada fora do link (WhatsApp, telefone…)
+ *   PUT   /api/orders/:id/checkin   checklist de entrada (como a bike chegou, acessórios, relato do cliente)
+ *   PUT   /api/orders/:id/delivery  entrega: quem retirou, garantia (move para "entregue")
+ *   POST  /api/orders/:id/photos?kind=entrada|saida   foto tirada pela equipe (corpo = a imagem)
+ *   DELETE /api/orders/:id/photos/:fileId            apaga uma foto da equipe
+ *   GET   /api/orders/:id/documento?tipo=entrada|os  comprovante de entrada / OS para imprimir
  *   PATCH /api/appointments/:id     status do compromisso e profissional responsável
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { BIKE_KINDS, PART_ORIGINS, QUOTE_CHANNELS, QUOTE_DEFAULTS, bikeLabel, linesTotal, type Answer, type AppointmentInfo, type Bike, type OrderDetail, type OrderEvent, type OrderLine, type OrderSummary } from "../../shared/types";
+import { ACCESSORIES, BIKE_KINDS, CHECKIN_ITEMS, MAX_UPLOAD_BYTES, PART_ORIGINS, QUOTE_CHANNELS, QUOTE_DEFAULTS, bikeLabel, linesTotal, type Answer, type AppointmentInfo, type Bike, type OrderDetail, type OrderEvent, type OrderLine, type OrderSummary } from "../../shared/types";
 import type { AppEnv } from "../env";
 import { HttpError, now, parseBody, uuid } from "../http";
-import { notifyAppointment, notifyStage } from "../email/notify";
+import { notifyAppointment, notifyCheckin, notifyStage } from "../email/notify";
 import { applyDecision, createQuote, quotesStmt, toQuote, type QuoteRow } from "../quotes";
+import { defaultWarrantyDays, deliveryOnDoneStmts, parseCheckin, parseDelivery, saveCheckin, saveDelivery } from "../intake";
+import { renderDocument } from "../documents";
+import { MAGIC, isImageType } from "../images";
+import { StorageFullError, deleteFiles, putFile, storageLimit } from "../storage";
 
 export const orders = new Hono<AppEnv>();
 export const appointments = new Hono<AppEnv>();
@@ -92,7 +101,7 @@ orders.get("/:id", async (c) => {
        FROM appointments a JOIN order_items i ON i.id = a.order_item_id JOIN users u ON u.id = a.user_id
        WHERE i.order_id = ? ORDER BY a.starts_at DESC`
     ).bind(id),
-    db.prepare("SELECT id, content_type, size, filename FROM uploads WHERE order_id = ? ORDER BY created_at").bind(id),
+    db.prepare("SELECT id, content_type, size, filename, kind FROM uploads WHERE order_id = ? ORDER BY created_at").bind(id),
     db.prepare(
       `SELECT DISTINCT u.id, u.name, s.calendar_id FROM users u JOIN staff_schedules s ON s.user_id = u.id WHERE u.active = 1 ORDER BY u.name`
     ),
@@ -128,6 +137,8 @@ orders.get("/:id", async (c) => {
     events: (events.results as (Omit<OrderEvent, "data"> & { data: string })[]).map((e) => ({ ...e, data: JSON.parse(e.data || "{}") })),
     quotes: (quotes.results as QuoteRow[]).map((q) => toQuote(q)),
     access_token: (o.access_token as string) ?? null,
+    checkin: parseCheckin(o.checkin),
+    delivery: parseDelivery(o.delivery),
   };
   return c.json(detail);
 });
@@ -145,9 +156,9 @@ orders.patch("/:id", async (c) => {
   const db = c.env.DB;
   const id = c.req.param("id");
   const o = await db.prepare(
-    `SELECT o.column_id, o.service_id, o.position, o.notes, o.total_cents, c.name AS column_name, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id) AS line_count
+    `SELECT o.column_id, o.service_id, o.position, o.notes, o.total_cents, o.customer_name, c.name AS column_name, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id) AS line_count
      FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.id = ?`
-  ).bind(id).first<{ column_id: string; service_id: string | null; position: number; notes: string; total_cents: number | null; column_name: string; line_count: number }>();
+  ).bind(id).first<{ column_id: string; service_id: string | null; position: number; notes: string; total_cents: number | null; customer_name: string; column_name: string; line_count: number }>();
   if (!o) throw new HttpError(404, "Pedido não encontrado.");
   const t = now();
   const sets: string[] = [];
@@ -167,6 +178,8 @@ orders.patch("/:id", async (c) => {
       vals.push(body.column_id);
     }
     events.push(eventStmt(db, id, "stage", { from: o.column_name, to: col.name }, "painel", t));
+    // Entregue pelo quadro, sem registrar a entrega: a garantia começa hoje assim mesmo
+    if (col.role === "done") events.push(...(await deliveryOnDoneStmts(db, id, o.customer_name, t)));
   }
   if (body.position !== undefined && body.position !== o.position) {
     sets.push("position = ?");
@@ -265,6 +278,97 @@ orders.post("/:id/quotes/:revision/decision", async (c) => {
   const r = await applyDecision(c.env.DB, id, revision, body, { channel: body.channel, actor: "painel", enforceValidity: false });
   if (r.movedTo) c.executionCtx.waitUntil(notifyStage(c.env, new URL(c.req.url).origin, id, r.movedTo));
   return c.json({ ok: true, quote: r.quote });
+});
+
+// ---------- Entrada da bike
+const itemIds = CHECKIN_ITEMS.map((i) => i.id) as [string, ...string[]];
+const checkinSchema = z.object({
+  items: z.partialRecord(z.enum(itemIds), z.object({
+    status: z.enum(["ok", "damage", "na"]),
+    note: z.string().trim().max(200).default(""),
+  })).default({}),
+  accessories: z.array(z.enum(ACCESSORIES)).max(ACCESSORIES.length).default([]),
+  other_accessories: z.string().trim().max(200).default(""),
+  customer_report: z.string().trim().max(2000).default(""),
+  notes: z.string().trim().max(2000).default(""),
+});
+
+orders.put("/:id/checkin", async (c) => {
+  const body = await parseBody(c, checkinSchema);
+  const id = c.req.param("id");
+  const first = await saveCheckin(c.env.DB, id, body);
+  // Primeira vez: o cliente recebe o comprovante de entrada por e-mail
+  if (first) c.executionCtx.waitUntil(notifyCheckin(c.env, new URL(c.req.url).origin, id));
+  return c.json({ ok: true });
+});
+
+// ---------- Entrega e garantia
+const deliverySchema = z.object({
+  received_by: z.string().trim().min(2, "Informe quem retirou a bike.").max(120),
+  notes: z.string().trim().max(1000).default(""),
+  warranty_days: z.number().int().min(0).max(3650).optional(),
+});
+
+orders.put("/:id/delivery", async (c) => {
+  const body = await parseBody(c, deliverySchema);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const warranty_days = body.warranty_days ?? (await defaultWarrantyDays(db, id));
+  const r = await saveDelivery(db, id, { received_by: body.received_by, notes: body.notes, warranty_days });
+  if (r.movedTo) c.executionCtx.waitUntil(notifyStage(c.env, new URL(c.req.url).origin, id, r.movedTo));
+  return c.json({ ok: true, delivery: r.delivery });
+});
+
+// ---------- Fotos da equipe (entrada e saída)
+const STAFF_PHOTO_KINDS = ["entrada", "saida"] as const;
+const MAX_STAFF_PHOTOS = 30;
+
+orders.post("/:id/photos", async (c) => {
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const kind = c.req.query("kind") ?? "";
+  if (!(STAFF_PHOTO_KINDS as readonly string[]).includes(kind)) throw new HttpError(400, "Tipo de foto inválido.");
+  const n = await db.prepare("SELECT COUNT(*) AS n FROM uploads WHERE order_id = ? AND kind = ?").bind(id, kind).first<number>("n");
+  const exists = await db.prepare("SELECT 1 FROM orders WHERE id = ?").bind(id).first();
+  if (!exists) throw new HttpError(404, "Pedido não encontrado.");
+  if ((n ?? 0) >= MAX_STAFF_PHOTOS) throw new HttpError(422, `Até ${MAX_STAFF_PHOTOS} fotos por etapa.`);
+  const type = (c.req.header("content-type") ?? "").split(";")[0].trim();
+  const limit = storageLimit(c.env, MAX_UPLOAD_BYTES);
+  const tooBig = `A imagem passa de ${Math.floor(limit / 1e6)} MB.`;
+  if (Number(c.req.header("content-length") ?? 0) > limit) throw new HttpError(413, tooBig);
+  if (!isImageType(type)) throw new HttpError(415, "Use JPG, PNG, WEBP ou GIF.");
+  const buf = new Uint8Array(await c.req.arrayBuffer());
+  if (!buf.length) throw new HttpError(400, "Imagem vazia.");
+  if (buf.length > limit) throw new HttpError(413, tooBig);
+  if (!MAGIC[type](buf)) throw new HttpError(415, "O arquivo não parece ser uma imagem válida.");
+  let filename = "";
+  try { filename = decodeURIComponent(c.req.header("x-filename") ?? ""); } catch { /* nome inválido */ }
+  const fid = uuid();
+  const key = await putFile(c.env, `uploads/${fid}`, buf, type).catch((e) => {
+    if (e instanceof StorageFullError) throw new HttpError(507, "O armazenamento de fotos está cheio.");
+    throw e;
+  });
+  await db.prepare("INSERT INTO uploads (id, order_id, r2_key, content_type, size, filename, kind, created_at) VALUES (?,?,?,?,?,?,?,?)")
+    .bind(fid, id, key, type, buf.length, filename.slice(0, 120), kind, now()).run();
+  return c.json({ id: fid }, 201);
+});
+
+orders.delete("/:id/photos/:fileId", async (c) => {
+  const db = c.env.DB;
+  // Só as fotos da equipe: as do cliente fazem parte do pedido que ele mandou
+  const f = await db.prepare("SELECT id, r2_key FROM uploads WHERE id = ? AND order_id = ? AND kind != 'cliente'")
+    .bind(c.req.param("fileId"), c.req.param("id")).first<{ id: string; r2_key: string }>();
+  if (!f) throw new HttpError(404, "Foto não encontrada.");
+  await deleteFiles(c.env, [f.r2_key]);
+  await db.prepare("DELETE FROM uploads WHERE id = ?").bind(f.id).run();
+  return c.json({ ok: true });
+});
+
+// ---------- Documentos para imprimir
+orders.get("/:id/documento", async (c) => {
+  const tipo = c.req.query("tipo") === "os" ? "os" : "entrada";
+  const html = await renderDocument(c.env.DB, c.req.param("id"), tipo, { photos: true });
+  return c.html(html);
 });
 
 // ---------- Bike do pedido: edita a bike atual, troca por outra do cliente ou cria uma nova

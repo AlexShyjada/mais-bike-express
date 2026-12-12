@@ -6,9 +6,12 @@
  *   Horário confirmado/cancelado na agenda → cliente
  *   Orçamento enviado      → cliente, com o link para aprovar (etapa "orçamento em avaliação")
  *   Cliente respondeu ao orçamento pelo link → oficina
+ *   Bike recebida (checklist de entrada salvo pela 1ª vez) → cliente, com o comprovante
+ *   Entregue               → cliente, com a garantia e a OS
  */
-import { APPOINTMENT_KIND_LABELS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS, type Answer, type AddressValue, type Quote, type QuoteLine } from "../../shared/types";
+import { APPOINTMENT_KIND_LABELS, CHECKIN_ITEMS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS, type Answer, type AddressValue, type Quote, type QuoteLine } from "../../shared/types";
 import { isEmail } from "../http";
+import { parseCheckin, parseDelivery } from "../intake";
 import type { Env } from "../env";
 import { mailEnabled, sendMail } from "./brevo";
 import { render, whatsappLink, type Row } from "./templates";
@@ -208,6 +211,12 @@ export async function notifyStage(env: Env, origin: string, orderId: string, rol
       if (o.total_cents != null) rows.push(["Total", money(o.total_cents), "total"]);
     }
   }
+  if (role === "done") {
+    const r = await env.DB.prepare("SELECT delivery, access_token FROM orders WHERE id = ?").bind(orderId).first<{ delivery: string | null; access_token: string | null }>();
+    const dl = parseDelivery(r?.delivery);
+    if (dl) rows.push(["Entregue em", dateOnly(dl.at)], ["Garantia do serviço", `${dl.warranty_days} dias, até ${dateOnly(dl.warranty_until)}`]);
+    if (r?.access_token) cta = { label: "Ver ordem de serviço e garantia", href: `${origin}/acompanhar?c=${r.access_token}` };
+  }
   // Só mostra o horário se ele ainda vai acontecer (ex.: coleta ou entrega marcada)
   const ap = role !== "canceled" && appt && appt.starts_at > Date.now() ? apptRow(appt) : null;
   if (ap) rows.push(ap);
@@ -279,6 +288,43 @@ export async function notifyQuoteResponse(env: Env, origin: string, orderId: str
     tag: approved ? "orcamento-aprovado-oficina" : "orcamento-recusado-oficina",
     ...m,
   });
+}
+
+// ---------- Bike recebida na oficina → cliente (comprovante de entrada)
+
+export async function notifyCheckin(env: Env, origin: string, orderId: string) {
+  if (!mailEnabled(env)) return;
+  const data = await load(env, orderId);
+  if (!data) return;
+  const { order: o, item } = data;
+  const to = customerTo(o);
+  if (!to.length) return;
+  const r = await env.DB.prepare("SELECT checkin, access_token FROM orders WHERE id = ?").bind(orderId).first<{ checkin: string | null; access_token: string | null }>();
+  const ck = parseCheckin(r?.checkin);
+  if (!ck) return;
+  const damages = CHECKIN_ITEMS.filter((i) => ck.items[i.id]?.status === "damage")
+    .map((i) => [i.label, ck.items[i.id]?.note].filter(Boolean).join(": "));
+  const acc = [...ck.accessories, ...(ck.other_accessories ? [ck.other_accessories] : [])];
+  const intro = "Sua bike chegou à oficina. Anotamos como ela chegou e o que ficou com ela. Confira e, se algo estiver diferente, fale com a gente.";
+  const m = render({
+    origin,
+    preheader: intro,
+    badge: "BIKE RECEBIDA",
+    title: `${firstName(o.customer_name)}, recebemos sua bike`,
+    intro: [intro, "Nenhum serviço é feito sem o seu ok no orçamento."],
+    number: o.number,
+    rows: [
+      ["Serviço", item?.service_name ?? ""],
+      ["Bike", o.bike_label],
+      ["Recebida em", when(ck.at)],
+      ["Avarias que já existiam", damages.join("\n") || "Nenhuma anotada"],
+      ["Ficou com a bike", acc.join(", ") || "Nenhum acessório"],
+      ["O que você contou", ck.customer_report],
+    ],
+    cta: r?.access_token ? { label: "Ver comprovante de entrada", href: `${origin}/acompanhar?c=${r.access_token}` } : undefined,
+    outro: [talkOutro(o.number)],
+  });
+  await sendMail(env, { to, replyTo: replyToShop(env), subject: `Recebemos sua bike · pedido nº ${o.number}`, tag: "entrada", ...m });
 }
 
 // ---------- Horário confirmado ou cancelado pela equipe

@@ -197,6 +197,11 @@ function eventText(e: OrderEvent): string {
       if (d.action === "approved") return `Orçamento aprovado${ch}: ${money(d.cents)}${d.total != null && (d.cents as number) < (d.total as number) ? ` de ${money(d.total)}` : ""} (revisão ${d.revision})`;
       return `Orçamento recusado${ch} (revisão ${d.revision})${d.note ? `: ${d.note}` : ""}`;
     }
+    case "checkin":
+      if (d.action === "edited") return "Entrada da bike corrigida";
+      return `Entrada registrada: ${d.damages ? `${d.damages} ${d.damages === 1 ? "avaria" : "avarias"}` : "sem avarias"}, ${d.accessories ? `${d.accessories} ${d.accessories === 1 ? "acessório" : "acessórios"}` : "sem acessórios"}`;
+    case "delivery":
+      return `${d.action === "edited" ? "Entrega corrigida" : "Entregue"} a ${d.received_by} · garantia de ${d.warranty_days} dias`;
     case "appointment": {
       const what = `${APPOINTMENT_KIND_LABELS[d.kind as keyof typeof APPOINTMENT_KIND_LABELS] ?? "Horário"} de ${fmtSlot(d.starts_at as number)}`;
       if (d.status_to) return `${what}: ${APPOINTMENT_STATUS_LABELS[d.status_to as AppointmentStatus].toLowerCase()}`;

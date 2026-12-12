@@ -15,6 +15,7 @@ import { api, errorMessage } from "../lib/api";
 
 const money = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dateBr = (ms: number) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Bahia", day: "2-digit", month: "2-digit", year: "numeric" }).format(ms);
+const dateTimeBr = (ms: number) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Bahia", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(ms);
 const isoBr = (iso: string) => iso.split("-").reverse().join("/");
 const lineCents = (l: QuoteLine) => l.quantity * l.unit_cents;
 const KIND_TITLES: Record<OrderLineKind, string> = { part: "Peças", labor: "Mão de obra", other: "Outros" };
@@ -136,7 +137,7 @@ export function App() {
               {sendError && <p className="error" role="alert">{sendError}</p>}
             </>
           ) : (
-            <Overview os={os} quote={quote} chosen={chosen} setChosen={setChosen} headingRef={headingRef} justAnswered={mode === "done"} />
+            <Overview os={os} token={token} quote={quote} chosen={chosen} setChosen={setChosen} headingRef={headingRef} justAnswered={mode === "done"} />
           )}
         </div>
 
@@ -170,15 +171,36 @@ export function App() {
   );
 }
 
-function Overview({ os, quote, chosen, setChosen, headingRef, justAnswered }: {
-  os: PublicOs; quote: Quote | null; chosen: string[]; setChosen: (f: (c: string[]) => string[]) => void;
+function Overview({ os, token, quote, chosen, setChosen, headingRef, justAnswered }: {
+  os: PublicOs; token: string; quote: Quote | null; chosen: string[]; setChosen: (f: (c: string[]) => string[]) => void;
   headingRef: React.RefObject<HTMLHeadingElement | null>; justAnswered: boolean;
 }) {
+  const dl = os.delivery;
+  const delivered = dl && (!quote || quote.state !== "sent") && (
+    <>
+      <div className="q-head">
+        <h1 className="title" ref={headingRef} tabIndex={-1}>Bike entregue. Garantia até {dateBr(dl.warranty_until)}</h1>
+        <div className="stamp" aria-hidden="true">Entregue</div>
+      </div>
+      <p className="lead">
+        Entregue em {dateBr(dl.at)}. O serviço tem {dl.warranty_days} dias de garantia: se notar algo errado no que foi feito, traga a bike e o reparo é sem custo.
+      </p>
+      <a className="cta secondary doc-link" href={`/api/public/os/${encodeURIComponent(token)}/documento?tipo=os`} target="_blank" rel="noopener">
+        Ver ordem de serviço e termo de garantia
+      </a>
+    </>
+  );
+
   if (!quote) {
     return (
       <>
-        <h1 className="title" ref={headingRef} tabIndex={-1}>Oi, {os.first_name}! Sua bike está em “{os.stage}”.</h1>
-        <p className="lead">{os.services.join(", ")}{os.bike_label && ` · ${os.bike_label}`}. Quando o orçamento sair, ele aparece aqui e no seu e-mail.</p>
+        {delivered || (
+          <>
+            <h1 className="title" ref={headingRef} tabIndex={-1}>Oi, {os.first_name}! Sua bike está em “{os.stage}”.</h1>
+            <p className="lead">{os.services.join(", ")}{os.bike_label && ` · ${os.bike_label}`}. Quando o orçamento sair, ele aparece aqui e no seu e-mail.</p>
+          </>
+        )}
+        <Intake os={os} token={token} />
       </>
     );
   }
@@ -198,11 +220,15 @@ function Overview({ os, quote, chosen, setChosen, headingRef, justAnswered }: {
 
   return (
     <>
-      <div className="q-head">
-        <h1 className="title" ref={headingRef} tabIndex={-1}>{title}</h1>
-        {!pending && <div className="stamp" aria-hidden="true">{approved ? "Aprovado" : quote.state === "rejected" ? "Recusado" : "Vencido"}</div>}
-      </div>
-      <p className="lead">{lead}</p>
+      {delivered || (
+        <>
+          <div className="q-head">
+            <h1 className="title" ref={headingRef} tabIndex={-1}>{title}</h1>
+            {!pending && <div className="stamp" aria-hidden="true">{approved ? "Aprovado" : quote.state === "rejected" ? "Recusado" : "Vencido"}</div>}
+          </div>
+          <p className="lead">{lead}</p>
+        </>
+      )}
 
       {(["part", "labor", "other"] as const).map((kind) => {
         const lines = quote.lines.filter((l) => l.kind === kind);
@@ -264,6 +290,31 @@ function Overview({ os, quote, chosen, setChosen, headingRef, justAnswered }: {
           Peças novas e originais, a não ser que o item diga outra coisa. Depois de aprovado, o valor só muda se você aprovar um novo orçamento (CDC, art. 40).
         </p>
       )}
+      <Intake os={os} token={token} />
+    </>
+  );
+}
+
+/** Como a bike chegou: avarias que já existiam e o que ficou com ela (comprovante de entrada). */
+function Intake({ os, token }: { os: PublicOs; token: string }) {
+  const ck = os.checkin;
+  if (!ck) return null;
+  return (
+    <>
+      <h2 className="section">Entrada da bike</h2>
+      <dl className="review">
+        <div className="review-row"><div><dt className="label">Recebida em</dt><dd>{dateTimeBr(ck.at)}</dd></div></div>
+        <div className="review-row"><div><dt className="label">Avarias que já existiam</dt><dd>
+          {ck.damages.length ? (
+            <ul className="plain">{ck.damages.map((d) => <li key={d.label}>{d.label}{d.note && `: ${d.note}`}</li>)}</ul>
+          ) : "Nenhuma anotada"}
+        </dd></div></div>
+        <div className="review-row"><div><dt className="label">Ficou com a bike</dt><dd>{ck.accessories.length ? ck.accessories.join(", ") : "Nenhum acessório"}</dd></div></div>
+      </dl>
+      <p className="note">Algo diferente do que você deixou? Fale com a gente pelo WhatsApp.</p>
+      <a className="link doc-link" href={`/api/public/os/${encodeURIComponent(token)}/documento?tipo=entrada`} target="_blank" rel="noopener">
+        Ver comprovante de entrada
+      </a>
     </>
   );
 }

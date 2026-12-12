@@ -17,6 +17,7 @@ import { useToast } from "../../ui/Toast";
 import { useColumns, useOrder, useUpdateAppointment, useUpdateOrder } from "../queries";
 import { BikeBlock, BudgetBlock, HistoryBlock } from "./OrderExtras";
 import { QuoteBlock } from "./QuoteBlock";
+import { CheckinBlock, DeliveryBlock } from "./IntakeBlocks";
 import s from "./Orders.module.css";
 
 const STATUS_CHOICES: AppointmentStatus[] = ["requested", "confirmed", "in_progress", "done", "no_show", "canceled"];
@@ -49,7 +50,7 @@ export function OrderSheet({ id, onClose }: { id: string; onClose: () => void })
   );
 }
 
-/** Mesma ordem da ficha da Papeloteca: cabeçalho → decisão do orçamento → etapa → respostas → notas internas. */
+/** Ordem da ficha: cabeçalho → etapa → respostas → entrada → bike → orçamento → aprovação → entrega → notas → histórico. */
 function Detail({ o }: { o: OrderDetail }) {
   const columns = useColumns();
   const update = useUpdateOrder();
@@ -77,6 +78,7 @@ function Detail({ o }: { o: OrderDetail }) {
   }, [notes]);
 
   const item = o.items[0];
+  const customerFiles = o.files.filter((f) => !f.kind || f.kind === "cliente");
 
   return (
     <>
@@ -122,9 +124,9 @@ function Detail({ o }: { o: OrderDetail }) {
               </div>
             ))}
           </dl>
-          {o.files.length > 0 && (
+          {customerFiles.length > 0 && (
             <div className={s.gallery}>
-              {o.files.map((f) => (
+              {customerFiles.map((f) => (
                 <a key={f.id} href={`/files/${f.id}`} target="_blank" rel="noopener" aria-label={`Abrir foto ${f.filename} em nova aba`}>
                   <img src={`/files/${f.id}`} alt={f.filename || "Foto da bike"} loading="lazy" />
                 </a>
@@ -135,9 +137,11 @@ function Detail({ o }: { o: OrderDetail }) {
         </section>
       )}
 
+      <CheckinBlock o={o} />
       <BikeBlock o={o} />
       <BudgetBlock o={o} />
       <QuoteBlock o={o} />
+      <DeliveryBlock o={o} />
 
       <section className={s.section}>
         <Field label={<span className="row">Notas internas <span className="spacer" /><span className={s.saved} aria-live="polite">{status}</span></span>} help="Visível só para a equipe.">

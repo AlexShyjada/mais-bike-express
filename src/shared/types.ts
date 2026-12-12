@@ -154,6 +154,8 @@ export interface UploadFile {
   content_type: string;
   size: number;
   filename: string;
+  /** Quem mandou: cliente (formulário) ou a equipe na entrada / na saída. */
+  kind?: "cliente" | "entrada" | "saida";
 }
 
 export interface SubmissionDetail extends Omit<SubmissionSummary, "image_count"> {
@@ -398,8 +400,10 @@ export interface OrderDetail {
   lines: OrderLine[];
   events: OrderEvent[];
   quotes: Quote[];
-  /** Link do cliente (acompanhar e aprovar). null até o primeiro orçamento ser enviado. */
+  /** Link do cliente (acompanhar e aprovar). null até a entrada ou o primeiro orçamento. */
   access_token: string | null;
+  checkin: CheckinRecord | null;
+  delivery: DeliveryRecord | null;
 }
 
 // ---------- Serviços (painel)
@@ -592,6 +596,39 @@ export interface QuoteDecisionInput {
   note?: string;
 }
 
+// ---------- Entrada da bike (checklist) e entrega com garantia
+/** Partes conferidas na entrada. Avaria = já existia quando a bike chegou. */
+export const CHECKIN_ITEMS = [
+  { id: "quadro", label: "Quadro e garfo", hint: "trincas, amassados" },
+  { id: "pintura", label: "Pintura e adesivos", hint: "riscos, descascados" },
+  { id: "rodas", label: "Rodas e pneus", hint: "aro torto, pneu cortado" },
+  { id: "freios", label: "Freios", hint: "" },
+  { id: "transmissao", label: "Câmbio e transmissão", hint: "" },
+  { id: "cockpit", label: "Guidão, manoplas e selim", hint: "" },
+  { id: "suspensao", label: "Suspensão", hint: "" },
+  { id: "eletrica", label: "Bateria e parte elétrica", hint: "" },
+] as const;
+export type CheckinItemId = (typeof CHECKIN_ITEMS)[number]["id"];
+export type CheckStatus = "ok" | "damage" | "na";
+export const CHECK_STATUS_LABELS: Record<CheckStatus, string> = { ok: "OK", damage: "Avaria", na: "Não tem" };
+export const ACCESSORIES = [
+  "Ciclocomputador ou GPS", "Farol", "Lanterna traseira", "Bolsa ou alforje", "Suporte de caramanhola", "Caramanhola",
+  "Pedais de encaixe", "Cadeado", "Bomba", "Carregador da bateria",
+] as const;
+export interface CheckinInput {
+  items: Partial<Record<CheckinItemId, { status: CheckStatus; note: string }>>;
+  accessories: string[];
+  other_accessories: string;
+  /** O que o cliente contou, com as palavras dele (o diagnóstico da oficina é outra coisa). */
+  customer_report: string;
+  notes: string;
+}
+export interface CheckinRecord extends CheckinInput { at: number; updated_at: number }
+export const WARRANTY_DEFAULT_DAYS = 90;
+export interface DeliveryInput { received_by: string; notes: string; warranty_days: number }
+export interface DeliveryRecord extends DeliveryInput { at: number; warranty_until: number }
+export type UploadKind = "cliente" | "entrada" | "saida";
+
 /** GET /api/public/os/:token — página do cliente (/acompanhar?c=token). */
 export interface PublicOs {
   number: number;
@@ -603,10 +640,12 @@ export interface PublicOs {
   created_at: number;
   /** Orçamentos que o cliente pode ver (sem os substituídos), o mais recente primeiro. */
   quotes: Quote[];
+  checkin: { at: number; damages: { label: string; note: string }[]; accessories: string[] } | null;
+  delivery: { at: number; warranty_until: number; warranty_days: number } | null;
 }
 
 // ---------- Histórico do pedido
-export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote";
+export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery";
 export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
 
 /** GET /api/storage: quanto do armazenamento de fotos já foi usado. */

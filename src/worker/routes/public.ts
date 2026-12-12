@@ -6,11 +6,12 @@
  *   POST /api/public/orders                   envia o pedido (e marca o horário, se houver)
  *   GET  /api/public/os/:token                página do cliente (/acompanhar?c=token): etapa e orçamentos
  *   POST /api/public/os/:token/quotes/:rev    o cliente aprova (tudo ou parte) ou recusa o orçamento
+ *   GET  /api/public/os/:token/documento?tipo=entrada|os   comprovante de entrada / OS (sem as fotos da equipe)
  */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
-  IMAGE_TYPES, MAX_UPLOAD_BYTES, bikeLabel, parsePage, minToLabel, normalizePhone, visibleQuestions,
+  CHECKIN_ITEMS, IMAGE_TYPES, MAX_UPLOAD_BYTES, bikeLabel, parsePage, minToLabel, normalizePhone, visibleQuestions,
   type Answer, type AnswerValue, type ColumnRole, type PublicDay, type PublicOrderResult, type PublicOs, type PublicService, type Question,
 } from "../../shared/types";
 import { addDays, assertSlot, availability, bookStatements, dayStart, isDate, isSlotTaken, localParts, type SlotService } from "../agenda";
@@ -22,6 +23,8 @@ import { MAGIC, isImageType } from "../images";
 import { StorageFullError, putFile, storageLimit } from "../storage";
 import { notifyNewOrder, notifyQuoteResponse, notifyStage } from "../email/notify";
 import { applyDecision, quotesStmt, toQuote, type QuoteRow } from "../quotes";
+import { parseCheckin, parseDelivery } from "../intake";
+import { renderDocument } from "../documents";
 
 export const publicApi = new Hono<AppEnv>();
 
@@ -323,9 +326,9 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
 async function orderByToken(db: D1Database, token: string) {
   if (!TOKEN_RE.test(token)) throw new HttpError(404, "Link inválido ou expirado. Fale com a oficina pelo WhatsApp.");
   const o = await db.prepare(
-    `SELECT o.id, o.number, o.customer_name, o.bike_label, o.created_at, c.name AS stage, c.role AS stage_role
+    `SELECT o.id, o.number, o.customer_name, o.bike_label, o.created_at, o.checkin, o.delivery, c.name AS stage, c.role AS stage_role
      FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.access_token = ?`
-  ).bind(token).first<{ id: string; number: number; customer_name: string; bike_label: string; created_at: number; stage: string; stage_role: ColumnRole | null }>();
+  ).bind(token).first<{ id: string; number: number; customer_name: string; bike_label: string; created_at: number; checkin: string | null; delivery: string | null; stage: string; stage_role: ColumnRole | null }>();
   if (!o) throw new HttpError(404, "Link inválido ou expirado. Fale com a oficina pelo WhatsApp.");
   return o;
 }
@@ -346,8 +349,26 @@ publicApi.get("/os/:token", async (c) => {
     stage_role: o.stage_role,
     created_at: o.created_at,
     quotes: (quotes.results as QuoteRow[]).filter((q) => q.status !== "superseded").map((q) => toQuote(q)),
+    checkin: null,
+    delivery: null,
   };
+  const ck = parseCheckin(o.checkin);
+  if (ck) {
+    out.checkin = {
+      at: ck.at,
+      damages: CHECKIN_ITEMS.filter((i) => ck.items[i.id]?.status === "damage").map((i) => ({ label: i.label, note: ck.items[i.id]?.note ?? "" })),
+      accessories: [...ck.accessories, ...(ck.other_accessories ? [ck.other_accessories] : [])],
+    };
+  }
+  const dl = parseDelivery(o.delivery);
+  if (dl) out.delivery = { at: dl.at, warranty_until: dl.warranty_until, warranty_days: dl.warranty_days };
   return c.json(out);
+});
+
+publicApi.get("/os/:token/documento", async (c) => {
+  const o = await orderByToken(c.env.DB, c.req.param("token"));
+  const tipo = c.req.query("tipo") === "os" ? "os" : "entrada";
+  return c.html(await renderDocument(c.env.DB, o.id, tipo, { photos: false }));
 });
 
 const publicDecisionSchema = z.object({
