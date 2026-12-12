@@ -1,12 +1,14 @@
 /** Ficha completa de um pedido: cliente, respostas do serviço, compromisso, fotos, etapa e anotações. */
 import { useEffect, useState } from "react";
 import {
-  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, formatPhone,
-  type AddressValue, type Answer, type AppointmentStatus, type OrderDetail,
+  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, bikeLabel, formatPhone,
+  type AddressValue, type Answer, type AppointmentStatus, type Column, type OrderDetail,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { fmtDateTime, fmtMoney, fmtSlot, fmtTime, waLink } from "../../lib/format";
-import { Button } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
+import { Badge } from "../../ui/Chip";
+import { useConfirm } from "../../ui/Confirm";
 import { ErrorState, Skeleton } from "../../ui/Feedback";
 import { Field, Select, Textarea, fieldProps } from "../../ui/Field";
 import { Icon } from "../../ui/Icon";
@@ -20,10 +22,23 @@ const STATUS_CHOICES: AppointmentStatus[] = ["requested", "confirmed", "in_progr
 
 export function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const order = useOrder(id);
+  const o = order.data;
   return (
-    <Sheet title={order.data ? `Pedido #${order.data.number}` : "Pedido"} onClose={onClose}>
+    <Sheet
+      title={o ? `Pedido #${o.number}` : "Pedido"}
+      onClose={onClose}
+      footer={o && (
+        <>
+          <a className={buttonClass({ variant: "link" })} href={`tel:+${o.customer_phone}`}><Icon name="phone" size={18} />Ligar</a>
+          <a className={buttonClass({ variant: "dark" })} target="_blank" rel="noopener"
+            href={waLink(o.customer_phone, `Oi, ${o.customer_name.split(/\s+/)[0]}! Aqui é da Mais Bikexpress, sobre o pedido #${o.number}.`)}>
+            <Icon name="whatsapp" size={18} />Responder
+          </a>
+        </>
+      )}
+    >
       {order.isPending ? (
-        <div className={s.loading}>{[0, 1, 2].map((i) => <Skeleton key={i} style={{ height: 72 }} />)}</div>
+        <Skeleton style={{ height: 280 }} />
       ) : order.isError ? (
         <ErrorState error={order.error} onRetry={() => order.refetch()} />
       ) : (
@@ -33,59 +48,71 @@ export function OrderSheet({ id, onClose }: { id: string; onClose: () => void })
   );
 }
 
+/** Mesma ordem da ficha da Papeloteca: cabeçalho → decisão do orçamento → etapa → respostas → notas internas. */
 function Detail({ o }: { o: OrderDetail }) {
   const columns = useColumns();
   const update = useUpdateOrder();
   const toast = useToast();
   const [notes, setNotes] = useState(o.notes);
-  useEffect(() => setNotes(o.notes), [o.notes]);
+  const [status, setStatus] = useState("");
+  const cols = (columns.data ?? []).filter((c) => c.service_id === o.service_id);
+  const move = (column_id: string) => update.mutate({ id: o.id, column_id }, {
+    onSuccess: () => toast(`Movido para “${cols.find((c) => c.id === column_id)?.name}”`),
+    onError: (e) => toast(errorMessage(e), { type: "error" }),
+  });
 
-  const save = (body: Parameters<typeof update.mutate>[0], msg: string) =>
-    update.mutate(body, { onSuccess: () => toast(msg), onError: (e) => toast(errorMessage(e), { type: "error" }) });
+  // Notas salvam sozinhas 700ms depois de parar de digitar (como na Papeloteca)
+  useEffect(() => {
+    if (notes === o.notes) return;
+    setStatus("Salvando…");
+    const t = setTimeout(() => {
+      update.mutate({ id: o.id, notes }, {
+        onSuccess: () => setStatus("Salvo"),
+        onError: (e) => { setStatus(""); toast(errorMessage(e), { type: "error" }); },
+      });
+    }, 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes]);
 
   const item = o.items[0];
-  const firstName = o.customer_name.split(/\s+/)[0];
 
   return (
-    <div className={s.detail}>
-      <section className={s.block} aria-labelledby="d-cliente">
-        <h3 id="d-cliente" className={s.blockTitle}>Cliente</h3>
-        <p className={s.big}>{o.customer_name}</p>
-        <p>{formatPhone(o.customer_phone)}{o.customer_email && <> · {o.customer_email}</>}</p>
-        <div className={s.actions}>
-          <a className={s.waBtn} href={waLink(o.customer_phone, `Oi, ${firstName}! Aqui é da Mais Bikexpress, sobre o pedido #${o.number}.`)} target="_blank" rel="noopener">
-            Chamar no WhatsApp <Icon name="external" size={16} />
-          </a>
+    <>
+      <section className={s.section}>
+        <p className="muted small">{item?.service_name ?? "Pedido"} · feito em {fmtDateTime(o.created_at)}</p>
+        <h2 className={s.title}>{o.customer_name}</h2>
+        <div className="row row-wrap" style={{ marginTop: 8 }}>
+          <Badge large href={waLink(o.customer_phone)} target="_blank" rel="noopener"><Icon name="phone" size={14} />{formatPhone(o.customer_phone)}</Badge>
+          {o.customer_email && <Badge large href={`mailto:${o.customer_email}`}><Icon name="mail" size={14} />{o.customer_email}</Badge>}
+          {o.bike && <Badge large><Icon name="bike" size={14} />{bikeLabel(o.bike)}</Badge>}
         </div>
-        <p className={s.muted}>Pedido feito em {fmtDateTime(o.created_at)}</p>
       </section>
 
-      <BikeBlock o={o} />
+      <QuoteDecision o={o} columns={cols} onMove={move} />
 
-      <section className={s.block} aria-labelledby="d-etapa">
-        <h3 id="d-etapa" className={s.blockTitle}>Etapa</h3>
-        <Field label="Mover para">
+      <section className={s.section}>
+        <Field label="Etapa">
           {(ids) => (
-            <Select {...fieldProps(ids)} value={o.column_id} disabled={update.isPending}
-              onChange={(e) => save({ id: o.id, column_id: e.target.value }, "Pedido movido.")}>
-              {(columns.data ?? []).filter((c) => c.service_id === o.service_id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <Select {...fieldProps(ids)} value={o.column_id} disabled={update.isPending} onChange={(e) => move(e.target.value)}>
+              {cols.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           )}
         </Field>
       </section>
 
       {o.appointments.length > 0 && (
-        <section className={s.block} aria-labelledby="d-agenda">
-          <h3 id="d-agenda" className={s.blockTitle}>Agenda</h3>
+        <section className={s.section} aria-labelledby="d-agenda">
+          <h3 id="d-agenda" className={s.sectionTitle}>Agenda</h3>
           {o.appointments.map((a) => <AppointmentRow key={a.id} a={a} staff={o.staff.filter((p) => p.calendar_id === a.calendar_id)} />)}
         </section>
       )}
 
       {item && (
-        <section className={s.block} aria-labelledby="d-servico">
-          <h3 id="d-servico" className={s.blockTitle}>{item.service_name}</h3>
-          <p className={s.muted}>Versão {item.version} do serviço · {item.price_cents ? `a partir de ${fmtMoney(item.price_cents)}` : "sob orçamento"}</p>
-          <dl className={s.answers}>
+        <section className={s.section} aria-labelledby="d-respostas">
+          <h3 id="d-respostas" className={s.sectionTitle}>Respostas</h3>
+          {!item.answers.length && <p className="muted small">Este serviço não tem perguntas extras.</p>}
+          <dl className={s.kv}>
             {item.answers.map((a) => (
               <div key={a.question_id}>
                 <dt>{a.label}</dt>
@@ -93,33 +120,53 @@ function Detail({ o }: { o: OrderDetail }) {
               </div>
             ))}
           </dl>
+          {o.files.length > 0 && (
+            <div className={s.gallery}>
+              {o.files.map((f) => (
+                <a key={f.id} href={`/files/${f.id}`} target="_blank" rel="noopener" aria-label={`Abrir foto ${f.filename} em nova aba`}>
+                  <img src={`/files/${f.id}`} alt={f.filename || "Foto da bike"} loading="lazy" />
+                </a>
+              ))}
+            </div>
+          )}
+          <p className="muted xsmall" style={{ marginTop: 12 }}>Versão {item.version} do serviço · {item.price_cents ? `a partir de ${fmtMoney(item.price_cents)}` : "sob orçamento"}</p>
         </section>
       )}
 
-      {o.files.length > 0 && (
-        <section className={s.block} aria-labelledby="d-fotos">
-          <h3 id="d-fotos" className={s.blockTitle}>Fotos</h3>
-          <ul className={s.photos}>
-            {o.files.map((f) => (
-              <li key={f.id}><a href={`/files/${f.id}`} target="_blank" rel="noopener"><img src={`/files/${f.id}`} alt={f.filename || "Foto da bike"} loading="lazy" /></a></li>
-            ))}
-          </ul>
-        </section>
-      )}
-
+      <BikeBlock o={o} />
       <BudgetBlock o={o} />
 
-      <section className={s.block} aria-labelledby="d-interno">
-        <h3 id="d-interno" className={s.blockTitle}>Anotações</h3>
-        <Field label="Anotações da equipe" help="O cliente não vê.">
-          {(ids) => <Textarea {...fieldProps(ids)} rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />}
+      <section className={s.section}>
+        <Field label={<span className="row">Notas internas <span className="spacer" /><span className={s.saved} aria-live="polite">{status}</span></span>} help="Visível só para a equipe.">
+          {(ids) => <Textarea {...fieldProps(ids)} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Peças a pedir, combinado com o cliente, próximos passos…" />}
         </Field>
-        <Button variant="outline" disabled={notes === o.notes} loading={update.isPending && update.variables?.notes !== undefined}
-          onClick={() => save({ id: o.id, notes }, "Anotações salvas.")}>Salvar anotações</Button>
       </section>
 
       <HistoryBlock o={o} />
-    </div>
+    </>
+  );
+}
+
+/** Na etapa "Orçamento em avaliação": aprovou → etapa "aprovado"; reprovou → "cancelado" (Papeloteca). */
+function QuoteDecision({ o, columns, onMove }: { o: OrderDetail; columns: Column[]; onMove: (id: string) => void }) {
+  const confirm = useConfirm();
+  const current = columns.find((c) => c.id === o.column_id);
+  if (current?.role !== "quote_review") return null;
+  const approved = columns.find((c) => c.role === "approved");
+  const canceled = columns.find((c) => c.role === "canceled");
+  if (!approved && !canceled) return null;
+  async function reject() {
+    const ok = await confirm({ title: "Orçamento reprovado?", message: `O pedido #${o.number} vai para “${canceled!.name}”.`, confirmLabel: "Mover para cancelados", danger: true });
+    if (ok) onMove(canceled!.id);
+  }
+  return (
+    <section className={`${s.section} ${s.decision}`} aria-labelledby="quote-q">
+      <h3 id="quote-q" className={s.decisionTitle}>O cliente respondeu ao orçamento?</h3>
+      <div className={s.decisionActions}>
+        {canceled && <Button variant="outline" icon="thumbDown" onClick={reject}>Reprovou</Button>}
+        {approved && <Button icon="thumbUp" onClick={() => onMove(approved.id)}>Aprovou</Button>}
+      </div>
+    </section>
   );
 }
 
@@ -167,7 +214,7 @@ function AnswerView({ a }: { a: Answer }) {
       </>
     );
   }
-  if (a.type === "images") return <>{(v as string[]).length} foto(s) — veja em Fotos</>;
+  if (a.type === "images") return <>{(v as string[]).length} foto(s), abaixo</>;
   if (a.type === "phone") return <>{formatPhone(String(v))}</>;
   if (a.type === "date") return <>{String(v).split("-").reverse().join("/")}</>;
   if (Array.isArray(v)) return <>{v.join(", ")}</>;

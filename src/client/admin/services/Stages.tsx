@@ -51,12 +51,13 @@ export function StagesSection({ serviceId, serviceSlug }: { serviceId: string; s
   }
 
   return (
-    <section id="etapas" className={sv.section} aria-labelledby="sec-etapas">
-      <div className={s.head}>
+    <section id="etapas" className={sv.block} aria-labelledby="sec-etapas">
+      <div className={sv.sectionHead}>
         <h2 id="sec-etapas">Etapas do quadro</h2>
+        <span className="spacer" />
         <Link to={`/?servico=${serviceSlug}`} className={sv.preview}>Ver o quadro <Icon name="right" size={14} /></Link>
       </div>
-      <p className={sv.explain}>As colunas do quadro de pedidos deste serviço. Pedidos novos entram sempre na primeira etapa. Mudanças aqui valem na hora, sem precisar publicar.</p>
+      <p className={sv.note}>As colunas do quadro de pedidos deste serviço. Pedidos novos entram sempre na primeira etapa. Mudanças aqui valem na hora, sem precisar publicar.</p>
       {all.isError ? (
         <ErrorState error={all.error} onRetry={() => all.refetch()} />
       ) : !list ? (
