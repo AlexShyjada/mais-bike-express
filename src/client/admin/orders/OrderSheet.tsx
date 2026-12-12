@@ -19,6 +19,7 @@ import { BikeBlock, BudgetBlock, HistoryBlock, ServicesBlock } from "./OrderExtr
 import { QuoteBlock } from "./QuoteBlock";
 import { CheckinBlock, DeliveryBlock } from "./IntakeBlocks";
 import { LogisticsBlock } from "./Logistics";
+import { ExecutionBlock } from "./Execution";
 import s from "./Orders.module.css";
 
 const STATUS_CHOICES: AppointmentStatus[] = ["requested", "confirmed", "in_progress", "done", "no_show", "canceled"];
@@ -147,6 +148,7 @@ function Detail({ o }: { o: OrderDetail }) {
       <BikeBlock o={o} />
       <BudgetBlock o={o} />
       <QuoteBlock o={o} />
+      <ExecutionBlock o={o} columns={cols} />
       <DeliveryBlock o={o} />
 
       <section className={s.section}>

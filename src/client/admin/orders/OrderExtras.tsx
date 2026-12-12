@@ -261,6 +261,14 @@ function eventText(e: OrderEvent): string {
       if (d.status_to) return `${what}: ${APPOINTMENT_STATUS_LABELS[d.status_to as AppointmentStatus].toLowerCase()}`;
       return `${what}: ${d.user_from} → ${d.user_to}`;
     }
+    case "logistics": {
+      const kind = d.kind === "delivery" ? "Entrega" : "Coleta";
+      if (d.action === "booked") return `${kind} marcada para ${fmtSlot(d.starts_at as number)}`;
+      if (d.action === "rescheduled") return `${kind} remarcada: ${fmtSlot(d.from as number)} → ${fmtSlot(d.starts_at as number)}`;
+      return `Chegada e volta: ${d.arrival_to === "pickup" ? "a gente busca" : "cliente traz"} · ${d.return_to === "delivery" ? "a gente entrega" : "cliente retira"}`;
+    }
+    case "execution":
+      return `Checklist de ${d.service}: ${d.done} de ${d.total}${d.flagged ? ` · ${d.flagged} para o cliente ver` : ""}`;
     default: return e.type;
   }
 }

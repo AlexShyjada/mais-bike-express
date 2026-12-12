@@ -182,3 +182,4 @@
 .hint { margin: 0; font-size: var(--fs-sm); color: var(--text-secondary); padding: 0 var(--s-4) var(--s-3); }
 .inlineLink { border: 0; padding: 0; background: none; color: var(--text); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 @media (min-width: 744px) { .hint { padding: 0 var(--s-6) var(--s-3) 0; } }
+.cardPhotos[data-flag] { color: var(--col-orange); }

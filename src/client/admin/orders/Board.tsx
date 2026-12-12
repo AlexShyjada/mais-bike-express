@@ -253,6 +253,11 @@ const CardView = forwardRef<HTMLDivElement, ViewProps>(function CardView({ o, co
           const what = [o.logistics.arrival === "pickup" && "coleta", o.logistics.return === "delivery" && "entrega"].filter(Boolean).join(" e ");
           return <span className={s.cardPhotos} title={`Com ${what}`}><Icon name="truck" size={12} /><span className="sr-only">Com {what}</span></span>;
         })()}
+        {o.checklist && o.checklist.done > 0 && (
+          <span className={s.cardPhotos} data-flag={o.checklist.flagged > 0 || undefined} title={`Checklist: ${o.checklist.done} de ${o.checklist.total}${o.checklist.flagged ? `, ${o.checklist.flagged} com atenção` : ""}`}>
+            <Icon name="check" size={12} />{o.checklist.done}/{o.checklist.total}<span className="sr-only"> tarefas do checklist</span>
+          </span>
+        )}
         {o.image_count > 0 && <span className={s.cardPhotos}><Icon name="image" size={12} />{o.image_count}<span className="sr-only"> fotos</span></span>}
         <span className={s.cardDate} title={fmtDateTime(o.created_at)}>{relTime(o.created_at)}</span>
       </div>

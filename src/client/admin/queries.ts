@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
+import type { ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
 import { api } from "../lib/api";
 
 export const qk = {
@@ -306,5 +306,16 @@ export function useBookLogistics() {
       qc.invalidateQueries({ queryKey: ["agenda"] });
       qc.invalidateQueries({ queryKey: ["logistics-days"] });
     },
+  });
+}
+
+// ---------- Checklist de execução
+
+export function useSaveExecution() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, itemId, tasks }: { orderId: string; itemId: string; tasks: Record<string, ExecTask> }) =>
+      api<ExecutionRecord>(`/api/orders/${orderId}/items/${itemId}/execution`, { method: "PUT", body: { tasks } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
   });
 }

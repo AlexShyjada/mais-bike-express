@@ -399,6 +399,8 @@ export interface OrderSummary {
   district: string | null;
   bike_label: string;
   appointment: AppointmentInfo | null;
+  /** Checklist de execução somado de todos os serviços (null quando nenhum serviço tem "inclui"). */
+  checklist: { done: number; total: number; flagged: number } | null;
   /** Só o que o cartão precisa: se tem coleta e/ou entrega. */
   logistics: { arrival: Arrival; return: ReturnMode } | null;
 }
@@ -416,7 +418,12 @@ export interface OrderDetail {
   total_cents: number | null;
   created_at: number;
   updated_at: number;
-  items: { id: string; service_id: string; service_name: string; version: number; price_cents: number | null; answers: Answer[] }[];
+  items: {
+    id: string; service_id: string; service_name: string; version: number; price_cents: number | null; answers: Answer[];
+    /** "O que inclui" da versão do serviço usada no pedido: o checklist do mecânico. */
+    checklist: string[];
+    execution: ExecutionRecord | null;
+  }[];
   appointments: (AppointmentInfo & { order_item_id: string; ends_at: number; user_id: string; calendar_id: string })[];
   files: UploadFile[];
   staff: { id: string; name: string; calendar_id: string }[];
@@ -660,6 +667,20 @@ export interface DeliveryInput { received_by: string; notes: string; warranty_da
 export interface DeliveryRecord extends DeliveryInput { at: number; warranty_until: number }
 export type UploadKind = "cliente" | "entrada" | "saida";
 
+// ---------- Checklist de execução: o "O que inclui" do serviço vira a lista que o mecânico marca
+/** done = feito; ok = conferido, sem problema; attention = precisa de atenção logo; urgent = trocar/consertar agora. */
+export type ExecStatus = "done" | "ok" | "attention" | "urgent";
+export const EXEC_STATUSES: ExecStatus[] = ["done", "ok", "attention", "urgent"];
+export const EXEC_STATUS_LABELS: Record<ExecStatus, string> = { done: "Feito", ok: "OK", attention: "Atenção", urgent: "Urgente" };
+export interface ExecTask { status: ExecStatus | null; note: string }
+/** Chave = posição da tarefa na lista "inclui" da versão do serviço. */
+export interface ExecutionRecord { tasks: Record<string, ExecTask>; updated_at: number }
+export const execProgress = (checklist: string[], ex: ExecutionRecord | null) => ({
+  total: checklist.length,
+  done: checklist.filter((_, i) => ex?.tasks[i]?.status).length,
+  flagged: checklist.filter((_, i) => ex?.tasks[i]?.status === "attention" || ex?.tasks[i]?.status === "urgent").length,
+});
+
 // ---------- Logística da OS: como a bike chega e como volta (a Coleta deixou de ser um serviço com fluxo próprio)
 export type Arrival = "shop" | "pickup";
 export type ReturnMode = "shop" | "delivery";
@@ -696,7 +717,7 @@ export interface PublicOs {
 }
 
 // ---------- Histórico do pedido
-export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery" | "items" | "logistics";
+export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery" | "items" | "logistics" | "execution";
 export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
 
 /** GET /api/storage: quanto do armazenamento de fotos já foi usado. */

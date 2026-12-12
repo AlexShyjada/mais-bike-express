@@ -183,3 +183,23 @@
 .cardLogistics { display: inline-flex; align-items: center; gap: 4px; }
 .addr > legend { margin-bottom: var(--s-2); }
 .inlineCheck input { accent-color: var(--text); }
+
+/* Checklist do mecânico */
+.execCount { font-weight: 700; font-variant-numeric: tabular-nums; }
+.execItem { display: grid; gap: var(--s-2); min-width: 0; }
+.execName { margin: var(--s-2) 0 0; font-weight: 600; }
+.execBar { height: 6px; border-radius: 999px; background: var(--m3-surface-container-high, var(--border)); overflow: hidden; }
+.execBar > span { display: block; height: 100%; background: var(--m3-primary, var(--text)); transition: width .2s; }
+.execList { list-style: none; margin: 0; padding: 0; display: grid; }
+.execRow { display: grid; gap: var(--s-2); padding: var(--s-3) 0; border-bottom: 1px solid var(--border); min-width: 0; }
+.execRow:last-child { border-bottom: 0; }
+.execLabel { font-weight: 500; overflow-wrap: anywhere; }
+.execRow .seg { max-width: 420px; }
+.seg label[data-v="attention"]:has(input:checked) { background: color-mix(in srgb, var(--col-yellow, #e2b203) 30%, var(--surface, transparent)); color: var(--text); }
+.seg label[data-v="urgent"]:has(input:checked) { background: color-mix(in srgb, var(--col-red) 24%, var(--surface, transparent)); color: var(--text); }
+.execFlag { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.execFlag > :first-child { flex: 1 1 220px; min-width: 0; }
+@media (min-width: 744px) {
+  .execRow { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .execFlag { grid-column: 1 / -1; }
+}

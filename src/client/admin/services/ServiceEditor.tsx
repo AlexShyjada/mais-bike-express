@@ -293,7 +293,7 @@ function PageSection({ page, name, onChange }: { page: ServicePage; name: string
       <Field label="Texto de abertura" help="Um ou dois parágrafos (deixe uma linha em branco entre eles). Vazio = usa a descrição.">
         {(f) => <Textarea {...fieldProps(f)} rows={4} maxLength={2000} value={page.intro} onChange={(e) => set("intro", e.target.value)} />}
       </Field>
-      <Field label="O que está incluso" help="Um item por linha.">
+      <Field label="O que está incluso" help="Um item por linha. Aparece na página e vira o checklist que o mecânico marca em cada pedido deste serviço (cada versão publicada guarda a sua lista).">
         {(f) => <Textarea {...fieldProps(f)} rows={5} value={includes} onChange={(e) => {
           setIncludes(e.target.value);
           set("includes", e.target.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 20));

@@ -13,6 +13,7 @@
  *   GET   /api/orders/:id/documento?tipo=entrada|os  comprovante de entrada / OS para imprimir
  *   POST  /api/orders/:id/items     acrescenta um serviço à OS { service_id }
  *   DELETE /api/orders/:id/items/:itemId   tira um serviço acrescentado
+ *   PUT   /api/orders/:id/items/:itemId/execution   checklist do mecânico (resultado de cada tarefa do "inclui")
  *   PUT   /api/orders/:id/logistics como a bike chega e volta (endereços, observação)
  *   GET   /api/orders/:id/logistics/days?from=AAAA-MM-DD   horários livres dos coletores
  *   POST  /api/orders/:id/logistics/appointments  marca ou remarca a coleta/entrega { kind, date, start_min }
@@ -20,7 +21,7 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { ACCESSORIES, BIKE_KINDS, CHECKIN_ITEMS, MAX_UPLOAD_BYTES, PART_ORIGINS, QUOTE_CHANNELS, QUOTE_DEFAULTS, bikeLabel, linesTotal, type Answer, type AppointmentInfo, type Bike, type OrderDetail, type OrderEvent, type OrderLine, type OrderSummary } from "../../shared/types";
+import { EXEC_STATUSES, execProgress, parsePage, type ExecutionRecord, ACCESSORIES, BIKE_KINDS, CHECKIN_ITEMS, MAX_UPLOAD_BYTES, PART_ORIGINS, QUOTE_CHANNELS, QUOTE_DEFAULTS, bikeLabel, linesTotal, type Answer, type AppointmentInfo, type Bike, type OrderDetail, type OrderEvent, type OrderLine, type OrderSummary } from "../../shared/types";
 import type { AppEnv } from "../env";
 import { HttpError, now, parseBody, uuid } from "../http";
 import { notifyAppointment, notifyCheckin, notifyStage } from "../email/notify";
@@ -76,6 +77,19 @@ orders.get("/", async (c) => {
      ORDER BY o.position, o.created_at DESC
      LIMIT 1000`
   ).bind(...binds).all<Record<string, unknown>>();
+  // Progresso do checklist de execução de cada OS (o "inclui" vem da versão do serviço de cada item)
+  const prog = new Map<string, { done: number; total: number; flagged: number }>();
+  if (results.length) {
+    const { results: its } = await c.env.DB.prepare(
+      `SELECT i.order_id, json_extract(v.page, '$.includes') AS includes, i.execution FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
+       WHERE i.order_id IN (SELECT value FROM json_each(?)) AND json_array_length(json_extract(v.page, '$.includes')) > 0`
+    ).bind(JSON.stringify(results.map((r) => r.id))).all<{ order_id: string; includes: string; execution: string | null }>();
+    for (const it of its) {
+      const p = execProgress(JSON.parse(it.includes) as string[], parseExecution(it.execution));
+      const acc = prog.get(it.order_id) ?? { done: 0, total: 0, flagged: 0 };
+      prog.set(it.order_id, { done: acc.done + p.done, total: acc.total + p.total, flagged: acc.flagged + p.flagged });
+    }
+  }
   const out: OrderSummary[] = results.map((r) => {
     const answers = JSON.parse((r.answers as string) || "[]") as Answer[];
     const addr = answers.find((a) => a.type === "address" && a.value && typeof a.value === "object");
@@ -91,6 +105,7 @@ orders.get("/", async (c) => {
       district: lgAddr?.district ?? (addr ? (addr.value as { district: string }).district : null),
       bike_label: (r.bike_label as string) ?? "",
       logistics: lg && { arrival: lg.arrival, return: lg.return },
+      checklist: prog.get(r.id as string) ?? null,
       appointment: r.appt_id
         ? { id: r.appt_id as string, kind: r.appt_kind as AppointmentInfo["kind"], starts_at: r.appt_starts_at as number, status: r.appt_status as AppointmentInfo["status"], user_name: r.appt_user_name as string }
         : null,
@@ -106,7 +121,7 @@ orders.get("/:id", async (c) => {
   if (!o) throw new HttpError(404, "Pedido não encontrado.");
   const [items, appts, files, staff, bikes, lines, events, quotes] = await db.batch([
     db.prepare(
-      `SELECT i.*, v.version, v.duration_min, v.buffer_min FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
+      `SELECT i.*, v.version, v.duration_min, v.buffer_min, v.page FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
        WHERE i.order_id = ? ORDER BY i.position`
     ).bind(id),
     db.prepare(
@@ -135,6 +150,7 @@ orders.get("/:id", async (c) => {
     items: (items.results as I[]).map((i) => ({
       id: i.id as string, service_id: i.service_id as string, service_name: i.service_name as string, version: i.version as number,
       price_cents: i.price_cents as number | null, answers: JSON.parse(i.answers as string) as Answer[],
+      checklist: parsePage(i.page as string).includes, execution: parseExecution(i.execution),
     })),
     appointments: (appts.results as I[]).map((a) => ({
       id: a.id as string, order_item_id: a.order_item_id as string, kind: a.kind as AppointmentInfo["kind"], starts_at: a.starts_at as number,
@@ -461,6 +477,50 @@ orders.put("/:id/bike", async (c) => {
   if (label !== o.bike_label) stmts.push(eventStmt(db, id, "bike", { from: o.bike_label, to: label }, "painel", t));
   await db.batch(stmts);
   return c.json({ ok: true, bike_id: bikeId });
+});
+
+// ---------- Checklist de execução (o mecânico marca o "inclui" do serviço)
+
+export const parseExecution = (s: unknown): ExecutionRecord | null => {
+  if (typeof s !== "string" || !s) return null;
+  try { return JSON.parse(s) as ExecutionRecord; } catch { return null; }
+};
+
+const executionSchema = z.object({
+  tasks: z.record(z.string().regex(/^\d{1,2}$/), z.object({
+    status: z.enum(EXEC_STATUSES as [string, ...string[]]).nullable(),
+    note: z.string().trim().max(300).default(""),
+  })),
+});
+
+orders.put("/:id/items/:itemId/execution", async (c) => {
+  const body = await parseBody(c, executionSchema);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const it = await db.prepare(
+    "SELECT i.id, i.service_name, i.execution, v.page FROM order_items i JOIN service_versions v ON v.id = i.service_version_id WHERE i.id = ? AND i.order_id = ?"
+  ).bind(c.req.param("itemId"), id).first<{ id: string; service_name: string; execution: string | null; page: string }>();
+  if (!it) throw new HttpError(404, "Serviço não encontrado nesta OS.");
+  const checklist = parsePage(it.page).includes;
+  if (!checklist.length) throw new HttpError(409, "Este serviço não tem checklist. Preencha \"O que inclui\" na página do serviço.");
+  const tasks: ExecutionRecord["tasks"] = {};
+  for (const [k, v] of Object.entries(body.tasks)) {
+    if (Number(k) >= checklist.length) throw new HttpError(422, "Tarefa que não existe neste serviço.");
+    if (v.status || v.note) tasks[k] = { status: v.status as ExecutionRecord["tasks"][string]["status"], note: v.note };
+  }
+  const t = now();
+  const rec: ExecutionRecord = { tasks, updated_at: t };
+  const before = execProgress(checklist, parseExecution(it.execution));
+  const after = execProgress(checklist, rec);
+  await db.batch([
+    db.prepare("UPDATE order_items SET execution = ? WHERE id = ?").bind(JSON.stringify(rec), it.id),
+    db.prepare("UPDATE orders SET updated_at = ? WHERE id = ?").bind(t, id),
+    // Um evento por avanço (não a cada nota), para o histórico não virar ruído
+    ...(after.done !== before.done || after.flagged !== before.flagged
+      ? [eventStmt(db, id, "execution", { service: it.service_name, done: after.done, total: after.total, flagged: after.flagged }, "painel", t)]
+      : []),
+  ]);
+  return c.json(rec);
 });
 
 // ---------- Logística: como a bike chega e volta
