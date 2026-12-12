@@ -18,6 +18,7 @@ import { useColumns, useOrder, useUpdateAppointment, useUpdateOrder } from "../q
 import { BikeBlock, BudgetBlock, HistoryBlock, ServicesBlock } from "./OrderExtras";
 import { QuoteBlock } from "./QuoteBlock";
 import { CheckinBlock, DeliveryBlock } from "./IntakeBlocks";
+import { LogisticsBlock } from "./Logistics";
 import s from "./Orders.module.css";
 
 const STATUS_CHOICES: AppointmentStatus[] = ["requested", "confirmed", "in_progress", "done", "no_show", "canceled"];
@@ -50,7 +51,7 @@ export function OrderSheet({ id, onClose }: { id: string; onClose: () => void })
   );
 }
 
-/** Ordem da ficha: cabeçalho → etapa → respostas → entrada → bike → orçamento → aprovação → entrega → notas → histórico. */
+/** Ordem da ficha: cabeçalho → etapa → agenda → chegada e volta → respostas → entrada → bike → orçamento → aprovação → entrega → notas → histórico. */
 function Detail({ o }: { o: OrderDetail }) {
   const columns = useColumns();
   const update = useUpdateOrder();
@@ -105,12 +106,15 @@ function Detail({ o }: { o: OrderDetail }) {
         </Field>
       </section>
 
-      {o.appointments.length > 0 && (
+      {/* Horário de atendimento na oficina; coleta e entrega ficam em "Chegada e volta" */}
+      {o.appointments.some((a) => a.kind === "service") && (
         <section className={s.section} aria-labelledby="d-agenda">
           <h3 id="d-agenda" className={s.sectionTitle}>Agenda</h3>
-          {o.appointments.map((a) => <AppointmentRow key={a.id} a={a} staff={o.staff.filter((p) => p.calendar_id === a.calendar_id)} />)}
+          {o.appointments.filter((a) => a.kind === "service").map((a) => <AppointmentRow key={a.id} a={a} staff={o.staff.filter((p) => p.calendar_id === a.calendar_id)} />)}
         </section>
       )}
+
+      <LogisticsBlock o={o} />
 
       {item && (
         <section className={s.section} aria-labelledby="d-respostas">
@@ -179,7 +183,7 @@ function QuoteDecision({ o, columns, onMove }: { o: OrderDetail; columns: Column
   );
 }
 
-function AppointmentRow({ a, staff }: { a: OrderDetail["appointments"][number]; staff: OrderDetail["staff"] }) {
+export function AppointmentRow({ a, staff }: { a: OrderDetail["appointments"][number]; staff: OrderDetail["staff"] }) {
   const upd = useUpdateAppointment();
   const toast = useToast();
   const run = (body: { status?: AppointmentStatus; user_id?: string }, msg: string) =>

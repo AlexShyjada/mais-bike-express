@@ -5,6 +5,7 @@
  * O painel abre com fotos da entrada; o cliente abre pelo link dele (sem fotos, que são só da equipe).
  */
 import {
+  addressText,
   ACCESSORIES, CHECKIN_ITEMS, CHECK_STATUS_LABELS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS,
   type CheckinRecord, type DeliveryRecord, type QuoteLine,
 } from "../shared/types";
@@ -12,6 +13,7 @@ import { SHOP } from "../shared/shop";
 import { esc } from "./email/templates";
 import { HttpError } from "./http";
 import { parseCheckin, parseDelivery } from "./intake";
+import { parseLogistics } from "./logistics";
 import { toQuote, type QuoteRow } from "./quotes";
 
 export type DocKind = "entrada" | "os";
@@ -23,9 +25,9 @@ const phone = (p: string) => { const x = p.replace(/^55/, ""); return x.length >
 
 export async function renderDocument(db: D1Database, orderId: string, kind: DocKind, opts: { photos: boolean }) {
   const o = await db.prepare(
-    `SELECT o.number, o.customer_name, o.customer_phone, o.customer_email, o.bike_label, o.created_at, o.checkin, o.delivery, b.serial
+    `SELECT o.number, o.customer_name, o.customer_phone, o.customer_email, o.bike_label, o.created_at, o.checkin, o.delivery, o.logistics, b.serial
      FROM orders o LEFT JOIN bikes b ON b.id = o.bike_id WHERE o.id = ?`
-  ).bind(orderId).first<{ number: number; customer_name: string; customer_phone: string; customer_email: string | null; bike_label: string; created_at: number; checkin: string | null; delivery: string | null; serial: string | null }>();
+  ).bind(orderId).first<{ number: number; customer_name: string; customer_phone: string; customer_email: string | null; bike_label: string; created_at: number; checkin: string | null; delivery: string | null; logistics: string | null; serial: string | null }>();
   if (!o) throw new HttpError(404, "Pedido não encontrado.");
   const [items, quotes, photos] = await db.batch([
     db.prepare("SELECT service_name FROM order_items WHERE order_id = ? ORDER BY position").bind(orderId),
@@ -33,6 +35,7 @@ export async function renderDocument(db: D1Database, orderId: string, kind: DocK
     db.prepare("SELECT id FROM uploads WHERE order_id = ? AND kind = 'entrada' ORDER BY created_at").bind(orderId),
   ]);
   const checkin = parseCheckin(o.checkin);
+  const lg = parseLogistics(o.logistics);
   const delivery = parseDelivery(o.delivery);
   const approved = (quotes.results as QuoteRow[]).map((q) => toQuote(q));
   const services = (items.results as { service_name: string }[]).map((i) => i.service_name).join(", ");
@@ -49,13 +52,14 @@ export async function renderDocument(db: D1Database, orderId: string, kind: DocK
       <tr><th>Bike</th><td>${esc(o.bike_label || "—")}</td><th>Nº de série</th><td>${esc(o.serial || "—")}</td></tr>
       <tr><th>Serviço pedido</th><td>${esc(services || "—")}</td><th>Pedido em</th><td>${esc(dt(o.created_at))}</td></tr>
       ${checkin ? `<tr><th>Entrada da bike</th><td colspan="3">${esc(dt(checkin.at))}</td></tr>` : ""}
+      ${lg.arrival === "pickup" || lg.return === "delivery" ? `<tr><th>Chegada</th><td>${esc(lg.arrival === "pickup" ? `Coleta: ${addressText(lg.pickup_address)}` : "Cliente trouxe")}</td><th>Volta</th><td>${esc(lg.return === "delivery" ? `Entrega: ${addressText(lg.delivery_address)}` : "Cliente retira")}</td></tr>` : ""}
     </table>`;
 
   const body = [checkinSection(checkin, photoIds)];
   if (kind === "os") body.push(quoteSection(approved), deliverySection(delivery));
   const signatures = kind === "entrada"
     ? sig(["Cliente (entregou a bike)", "Mais Bikexpress (recebeu)"])
-    : delivery ? sig(["Cliente (retirou a bike)", "Mais Bikexpress (entregou)"]) : "";
+    : delivery ? sig([lg.return === "delivery" ? "Cliente (recebeu a bike)" : "Cliente (retirou a bike)", "Mais Bikexpress (entregou)"]) : "";
   const legal = kind === "entrada"
     ? `<p class="small">A bike fica sob a guarda da oficina a partir desta data. Nenhum serviço é feito sem orçamento aprovado pelo cliente (CDC, arts. 39 e 40). As avarias marcadas acima já existiam na entrada.</p>`
     : "";

@@ -9,9 +9,10 @@
  *   Bike recebida (checklist de entrada salvo pela 1ª vez) → cliente, com o comprovante
  *   Entregue               → cliente, com a garantia e a OS
  */
-import { APPOINTMENT_KIND_LABELS, CHECKIN_ITEMS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS, type Answer, type AddressValue, type Quote, type QuoteLine } from "../../shared/types";
+import { APPOINTMENT_KIND_LABELS, ARRIVAL_LABELS, RETURN_LABELS, addressText, CHECKIN_ITEMS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS, type Answer, type AddressValue, type Quote, type QuoteLine } from "../../shared/types";
 import { isEmail } from "../http";
 import { parseCheckin, parseDelivery } from "../intake";
+import { parseLogistics } from "../logistics";
 import type { Env } from "../env";
 import { mailEnabled, sendMail } from "./brevo";
 import { render, whatsappLink, type Row } from "./templates";
@@ -33,7 +34,7 @@ const phoneLabel = (p: string) => {
 
 type OrderRow = {
   id: string; number: number; customer_name: string; customer_phone: string; customer_email: string | null;
-  bike_label: string; total_cents: number | null; notes: string;
+  bike_label: string; total_cents: number | null; notes: string; logistics: string | null;
 };
 type ItemRow = { service_name: string; answers: string };
 type ApptRow = { kind: keyof typeof APPOINTMENT_KIND_LABELS; starts_at: number; status: string };
@@ -41,7 +42,7 @@ type ApptRow = { kind: keyof typeof APPOINTMENT_KIND_LABELS; starts_at: number; 
 async function load(env: Env, orderId: string) {
   const db = env.DB;
   const [order, item, appt] = await Promise.all([
-    db.prepare("SELECT id, number, customer_name, customer_phone, customer_email, bike_label, total_cents, notes FROM orders WHERE id = ?").bind(orderId).first<OrderRow>(),
+    db.prepare("SELECT id, number, customer_name, customer_phone, customer_email, bike_label, total_cents, notes, logistics FROM orders WHERE id = ?").bind(orderId).first<OrderRow>(),
     // Todos os serviços da OS no nome ("Revisão + Troca de pneu"); respostas do principal
     db.prepare(
       `SELECT (SELECT group_concat(service_name, ' + ') FROM (SELECT service_name FROM order_items WHERE order_id = ?1 ORDER BY position)) AS service_name, answers
@@ -54,6 +55,17 @@ async function load(env: Env, orderId: string) {
   ]);
   return order ? { order, item, appt } : null;
 }
+
+/** "Chegada" e "Volta" da OS, com endereço quando a equipe busca ou entrega. */
+const logisticsRows = (o: OrderRow): Row[] => {
+  const l = parseLogistics(o.logistics);
+  if (l.arrival === "shop" && l.return === "shop") return [];
+  return [
+    ["Chegada", l.arrival === "pickup" ? `${ARRIVAL_LABELS.pickup}\n${addressText(l.pickup_address)}` : "Você traz na oficina"],
+    ["Volta", l.return === "delivery" ? `${RETURN_LABELS.delivery}\n${addressText(l.delivery_address)}` : "Você retira na oficina"],
+    ...(l.note ? [["Observação", l.note] as Row] : []),
+  ];
+};
 
 const apptRow = (a: ApptRow | null): Row | null =>
   a ? [a.kind === "pickup" ? "Coleta" : APPOINTMENT_KIND_LABELS[a.kind], when(a.starts_at)] : null;
@@ -110,7 +122,7 @@ export async function notifyNewOrder(env: Env, origin: string, orderId: string) 
           : "A equipe vai olhar o pedido e falar com você pelo WhatsApp em breve.",
       ],
       number: o.number,
-      rows: [["Serviço", service], ["Bike", o.bike_label], ...(ap ? [ap] : [])],
+      rows: [["Serviço", service], ["Bike", o.bike_label], ...(ap ? [ap] : []), ...logisticsRows(o)],
       cta: wa ? { label: "Falar no WhatsApp", href: wa } : undefined,
       outro: ["Guarde o número do pedido: ele ajuda a gente a achar sua bike rapidinho."],
     });
@@ -132,6 +144,7 @@ export async function notifyNewOrder(env: Env, origin: string, orderId: string) 
         ["E-mail", o.customer_email ?? ""],
         ["Bike", o.bike_label],
         ...(ap ? [ap] : []),
+        ...logisticsRows(o),
         ...answers.map((a): Row => [a.label, answerText(a)]),
       ],
       cta: { label: "Abrir no painel", href: `${origin}/painel/` },
@@ -236,13 +249,20 @@ export async function notifyStage(env: Env, origin: string, orderId: string, rol
   // Só mostra o horário se ele ainda vai acontecer (ex.: coleta ou entrega marcada)
   const ap = role !== "canceled" && appt && appt.starts_at > Date.now() ? apptRow(appt) : null;
   if (ap) rows.push(ap);
+  // Bike pronta com entrega: a equipe combina o horário (em vez de "pode vir buscar")
+  const lg = parseLogistics(o.logistics);
+  const intro = role === "ready" && lg.return === "delivery"
+    ? `A equipe vai combinar com você o horário da entrega em ${addressText(lg.delivery_address) || "seu endereço"}.`
+    : role === "declined" && lg.return === "delivery"
+      ? "Registramos que você não quer seguir com o orçamento. A equipe vai combinar com você o horário para devolver a bike."
+      : copy.intro;
 
   const m = render({
     origin,
-    preheader: copy.intro,
+    preheader: intro,
     badge: copy.badge,
     title: copy.title(firstName(o.customer_name)),
-    intro: [copy.intro],
+    intro: [intro],
     number: o.number,
     rows,
     cta,
@@ -361,7 +381,9 @@ export async function notifyAppointment(env: Env, origin: string, orderId: strin
     title: confirmed ? `${firstName(o.customer_name)}, sua ${label} está confirmada` : `Sua ${label} foi cancelada`,
     intro: [
       confirmed
-        ? appt.kind === "pickup" ? "Deixe a bike pronta para a equipe buscar no horário abaixo." : "Te esperamos no horário abaixo."
+        ? appt.kind === "pickup" ? "Deixe a bike pronta para a equipe buscar no horário abaixo."
+          : appt.kind === "delivery" ? "A equipe leva a sua bike no horário abaixo. Deixe alguém para receber."
+          : "Te esperamos no horário abaixo."
         : "Esse horário não vai mais acontecer. Responda este e-mail para marcar outro.",
     ],
     number: o.number,

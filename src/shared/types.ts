@@ -300,8 +300,11 @@ export interface PublicOrderInput {
   customer: { name: string; phone: string; email?: string };
   bike: BikeInput;
   service_version_id: string;
+  extra_service_version_ids?: string[];
   answers: Record<string, AnswerValue>;
+  /** Com arrival "pickup", o slot é o da coleta. */
   slot?: { date: string; start_min: number } | null;
+  logistics?: Logistics;
   website?: string; // honeypot
 }
 
@@ -309,6 +312,8 @@ export interface PublicOrderResult {
   number: number;
   service_name: string;
   slot: { date: string; start_min: number; label: string } | null;
+  slot_kind: "service" | "pickup" | null;
+  logistics: Logistics;
 }
 
 export interface PublicLimits {
@@ -394,6 +399,8 @@ export interface OrderSummary {
   district: string | null;
   bike_label: string;
   appointment: AppointmentInfo | null;
+  /** Só o que o cartão precisa: se tem coleta e/ou entrega. */
+  logistics: { arrival: Arrival; return: ReturnMode } | null;
 }
 
 export interface OrderDetail {
@@ -423,6 +430,9 @@ export interface OrderDetail {
   access_token: string | null;
   checkin: CheckinRecord | null;
   delivery: DeliveryRecord | null;
+  logistics: Logistics;
+  /** Null quando nenhum serviço de coleta está publicado (a logística fica só "cliente traz/retira"). */
+  pickup: PickupConfig | null;
 }
 
 // ---------- Serviços (painel)
@@ -498,6 +508,8 @@ export interface TeamData { staff: StaffMember[]; exceptions: ScheduleException[
 
 export interface AgendaAppointment {
   id: string; order_id: string; order_number: number; customer_name: string; service_name: string; district: string | null;
+  /** Endereço completo (coleta e entrega). */
+  address: string | null;
   kind: keyof typeof APPOINTMENT_KIND_LABELS; status: AppointmentStatus; calendar_id: string;
   starts_at: number; ends_at: number; user_id: string;
 }
@@ -648,6 +660,25 @@ export interface DeliveryInput { received_by: string; notes: string; warranty_da
 export interface DeliveryRecord extends DeliveryInput { at: number; warranty_until: number }
 export type UploadKind = "cliente" | "entrada" | "saida";
 
+// ---------- Logística da OS: como a bike chega e como volta (a Coleta deixou de ser um serviço com fluxo próprio)
+export type Arrival = "shop" | "pickup";
+export type ReturnMode = "shop" | "delivery";
+export const ARRIVAL_LABELS: Record<Arrival, string> = { shop: "Cliente traz", pickup: "A gente busca" };
+export const RETURN_LABELS: Record<ReturnMode, string> = { shop: "Cliente retira", delivery: "A gente entrega" };
+export interface Logistics {
+  arrival: Arrival;
+  return: ReturnMode;
+  pickup_address: AddressValue | null;
+  delivery_address: AddressValue | null;
+  /** Portaria, quem recebe, melhor horário… */
+  note: string;
+}
+export const DEFAULT_LOGISTICS: Logistics = { arrival: "shop", return: "shop", pickup_address: null, delivery_address: null, note: "" };
+/** Serviço que configura a coleta (agenda, duração, taxa): o publicado com appointment_kind = 'pickup'. */
+export interface PickupConfig { service_id: string; name: string; price_from_cents: number | null; duration_min: number | null }
+export const addressText = (a: AddressValue | null | undefined) =>
+  a ? [a.street, a.district, a.reference && `Ref.: ${a.reference}`].filter(Boolean).join(" · ") : "";
+
 /** GET /api/public/os/:token — página do cliente (/acompanhar?c=token). */
 export interface PublicOs {
   number: number;
@@ -661,10 +692,11 @@ export interface PublicOs {
   quotes: Quote[];
   checkin: { at: number; damages: { label: string; note: string }[]; accessories: string[] } | null;
   delivery: { at: number; warranty_until: number; warranty_days: number } | null;
+  logistics: { arrival: Arrival; return: ReturnMode; pickup_at: number | null; delivery_at: number | null };
 }
 
 // ---------- Histórico do pedido
-export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery" | "items";
+export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery" | "items" | "logistics";
 export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
 
 /** GET /api/storage: quanto do armazenamento de fotos já foi usado. */

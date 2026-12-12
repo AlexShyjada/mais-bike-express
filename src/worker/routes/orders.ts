@@ -13,6 +13,9 @@
  *   GET   /api/orders/:id/documento?tipo=entrada|os  comprovante de entrada / OS para imprimir
  *   POST  /api/orders/:id/items     acrescenta um serviço à OS { service_id }
  *   DELETE /api/orders/:id/items/:itemId   tira um serviço acrescentado
+ *   PUT   /api/orders/:id/logistics como a bike chega e volta (endereços, observação)
+ *   GET   /api/orders/:id/logistics/days?from=AAAA-MM-DD   horários livres dos coletores
+ *   POST  /api/orders/:id/logistics/appointments  marca ou remarca a coleta/entrega { kind, date, start_min }
  *   PATCH /api/appointments/:id     status do compromisso e profissional responsável
  */
 import { Hono } from "hono";
@@ -24,6 +27,8 @@ import { notifyAppointment, notifyCheckin, notifyStage } from "../email/notify";
 import { applyDecision, createQuote, quotesStmt, toQuote, type QuoteRow } from "../quotes";
 import { defaultWarrantyDays, deliveryOnDoneStmts, parseCheckin, parseDelivery, saveCheckin, saveDelivery } from "../intake";
 import { renderDocument } from "../documents";
+import { addDays, availability, isDate, localParts } from "../agenda";
+import { afterLogisticsDone, bookLogistics, liveLogistics, cleanLogistics, logisticsSchema, parseLogistics, pickupService, toPickupConfig } from "../logistics";
 import { MAGIC, isImageType } from "../images";
 import { StorageFullError, deleteFiles, putFile, storageLimit } from "../storage";
 
@@ -58,14 +63,14 @@ orders.get("/", async (c) => {
     : `WHERE NOT (o.column_id IN (SELECT id FROM columns WHERE role IN ('done', 'canceled')) AND o.updated_at < ?1)`;
   const binds: unknown[] = search ? [like, digits || "-"] : [Date.now() - FINISHED_VISIBLE_DAYS * 86_400_000];
   const { results } = await c.env.DB.prepare(
-    `SELECT o.id, o.number, o.service_id, o.column_id, o.position, o.title, o.customer_name, o.customer_phone, o.total_cents, o.created_at, o.updated_at, o.bike_label,
+    `SELECT o.id, o.number, o.service_id, o.column_id, o.position, o.title, o.customer_name, o.customer_phone, o.total_cents, o.created_at, o.updated_at, o.bike_label, o.logistics,
        i.service_name, i.answers,
        a.id AS appt_id, a.kind AS appt_kind, a.starts_at AS appt_starts_at, a.status AS appt_status, u.name AS appt_user_name,
        (SELECT COUNT(*) FROM uploads f WHERE f.order_id = o.id) AS image_count,
        (SELECT group_concat(x.service_id) FROM (SELECT service_id FROM order_items WHERE order_id = o.id ORDER BY position) x) AS service_ids
      FROM orders o
      LEFT JOIN order_items i ON i.order_id = o.id AND i.position = 0
-     LEFT JOIN appointments a ON a.order_item_id = i.id AND a.status IN ${ACTIVE}
+     LEFT JOIN appointments a ON a.id = (SELECT x.id FROM appointments x WHERE x.order_item_id = i.id AND x.status IN ${ACTIVE} ORDER BY x.starts_at LIMIT 1)
      LEFT JOIN users u ON u.id = a.user_id
      ${filter}
      ORDER BY o.position, o.created_at DESC
@@ -74,6 +79,8 @@ orders.get("/", async (c) => {
   const out: OrderSummary[] = results.map((r) => {
     const answers = JSON.parse((r.answers as string) || "[]") as Answer[];
     const addr = answers.find((a) => a.type === "address" && a.value && typeof a.value === "object");
+    const lg = r.logistics ? parseLogistics(r.logistics) : null;
+    const lgAddr = lg ? (r.appt_kind === "delivery" ? lg.delivery_address : lg.pickup_address ?? lg.delivery_address) : null;
     return {
       id: r.id as string, number: r.number as number, service_id: (r.service_id as string) ?? null, column_id: r.column_id as string, position: r.position as number,
       title: r.title as string, customer_name: r.customer_name as string, customer_phone: r.customer_phone as string,
@@ -81,8 +88,9 @@ orders.get("/", async (c) => {
       service_name: (r.service_name as string) ?? "", image_count: r.image_count as number,
       service_ids: ((r.service_ids as string) ?? "").split(",").filter(Boolean),
       extra_services: Math.max(0, ((r.service_ids as string) ?? "").split(",").filter(Boolean).length - 1),
-      district: addr ? (addr.value as { district: string }).district : null,
+      district: lgAddr?.district ?? (addr ? (addr.value as { district: string }).district : null),
       bike_label: (r.bike_label as string) ?? "",
+      logistics: lg && { arrival: lg.arrival, return: lg.return },
       appointment: r.appt_id
         ? { id: r.appt_id as string, kind: r.appt_kind as AppointmentInfo["kind"], starts_at: r.appt_starts_at as number, status: r.appt_status as AppointmentInfo["status"], user_name: r.appt_user_name as string }
         : null,
@@ -144,6 +152,8 @@ orders.get("/:id", async (c) => {
     access_token: (o.access_token as string) ?? null,
     checkin: parseCheckin(o.checkin),
     delivery: parseDelivery(o.delivery),
+    logistics: parseLogistics(o.logistics),
+    pickup: toPickupConfig(await pickupService(db)),
   };
   return c.json(detail);
 });
@@ -453,6 +463,65 @@ orders.put("/:id/bike", async (c) => {
   return c.json({ ok: true, bike_id: bikeId });
 });
 
+// ---------- Logística: como a bike chega e volta
+
+orders.put("/:id/logistics", async (c) => {
+  const body = await parseBody(c, logisticsSchema);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const o = await db.prepare("SELECT logistics FROM orders WHERE id = ?").bind(id).first<{ logistics: string | null }>();
+  if (!o) throw new HttpError(404, "Pedido não encontrado.");
+  const before = parseLogistics(o.logistics);
+  const l = cleanLogistics(body, await pickupService(db));
+  const t = now();
+  // Deixou de ter coleta/entrega: o compromisso que estava marcado é cancelado
+  const drop = [...(l.arrival === "shop" ? ["pickup"] : []), ...(l.return === "shop" ? ["delivery"] : [])];
+  await db.batch([
+    db.prepare("UPDATE orders SET logistics = ?, updated_at = ? WHERE id = ?")
+      .bind(l.arrival === "shop" && l.return === "shop" ? null : JSON.stringify(l), t, id),
+    ...drop.map((k) => db.prepare(
+      `UPDATE appointments SET status = 'canceled', updated_at = ? WHERE kind = ? AND status IN ${ACTIVE}
+       AND order_item_id IN (SELECT id FROM order_items WHERE order_id = ?)`
+    ).bind(t, k, id)),
+    eventStmt(db, id, "logistics", { action: "edited", arrival_from: before.arrival, arrival_to: l.arrival, return_from: before.return, return_to: l.return }, "painel", t),
+  ]);
+  return c.json(l);
+});
+
+orders.get("/:id/logistics/days", async (c) => {
+  const db = c.env.DB;
+  const pickup = await pickupService(db);
+  if (!pickup) return c.json({ days: [] });
+  const today = localParts(now()).date;
+  const from = c.req.query("from");
+  const start = from && isDate(from) && from > today ? from : today;
+  const kind = c.req.query("kind") === "delivery" ? "delivery" : "pickup";
+  const old = await liveLogistics(db, c.req.param("id"), kind);
+  const days = await availability(db, pickup, start, 14, now(), old?.id);
+  return c.json({ days: days.map((d) => ({ date: d.date, weekday: d.weekday, slots: d.slots.map((s) => ({ start_min: s.start, label: minLabel(s.start) })) })), last_date: addDays(today, pickup.max_days_ahead) });
+});
+const minLabel = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+const bookSchema = z.object({
+  kind: z.enum(["pickup", "delivery"]),
+  date: z.string(),
+  start_min: z.number().int().min(0).max(24 * 60),
+});
+
+orders.post("/:id/logistics/appointments", async (c) => {
+  const body = await parseBody(c, bookSchema);
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const o = await db.prepare("SELECT logistics FROM orders WHERE id = ?").bind(id).first<{ logistics: string | null }>();
+  if (!o) throw new HttpError(404, "Pedido não encontrado.");
+  const l = parseLogistics(o.logistics);
+  if (body.kind === "pickup" && l.arrival !== "pickup") throw new HttpError(409, "Esta OS não tem coleta. Mude \"Como a bike chega\" primeiro.");
+  if (body.kind === "delivery" && l.return !== "delivery") throw new HttpError(409, "Esta OS não tem entrega. Mude \"Como a bike volta\" primeiro.");
+  const a = await bookLogistics(db, id, body.kind, body.date, body.start_min);
+  c.executionCtx.waitUntil(notifyAppointment(c.env, new URL(c.req.url).origin, id, { kind: body.kind, starts_at: a.starts_at, status: a.status }));
+  return c.json(a, 201);
+});
+
 const apptSchema = z.object({
   status: z.enum(["requested", "confirmed", "in_progress", "done", "no_show", "canceled"]).optional(),
   user_id: z.string().min(1).optional(),
@@ -488,7 +557,13 @@ appointments.patch("/:id", async (c) => {
       throw new HttpError(409, "Este item já tem outro compromisso ativo. Cancele o outro antes.");
     }
     const appt = { kind: a.kind as "service" | "pickup" | "delivery", starts_at: a.starts_at, status: body.status };
-    c.executionCtx.waitUntil(notifyAppointment(c.env, new URL(c.req.url).origin, a.order_id, appt));
+    const origin = new URL(c.req.url).origin;
+    c.executionCtx.waitUntil(notifyAppointment(c.env, origin, a.order_id, appt));
+    // Coleta feita = bike na oficina; entrega feita = OS entregue (com garantia)
+    if (body.status === "done" && (a.kind === "pickup" || a.kind === "delivery")) {
+      const movedTo = await afterLogisticsDone(db, a.order_id, a.kind);
+      if (movedTo) c.executionCtx.waitUntil(notifyStage(c.env, origin, a.order_id, movedTo));
+    }
   }
   return c.json({ ok: true });
 });

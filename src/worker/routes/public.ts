@@ -12,7 +12,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
   CHECKIN_ITEMS, IMAGE_TYPES, MAX_UPLOAD_BYTES, bikeLabel, parsePage, minToLabel, normalizePhone, visibleQuestions,
-  type Answer, type AnswerValue, type ColumnRole, type PublicDay, type PublicOrderResult, type PublicOs, type PublicService, type Question,
+  type AddressValue, type Answer, type AnswerValue, type ColumnRole, type PublicDay, type PublicOrderResult, type PublicOs, type PublicService, type Question,
 } from "../../shared/types";
 import { addDays, assertSlot, availability, bookStatements, dayStart, isDate, isSlotTaken, localParts, type SlotService } from "../agenda";
 import type { AppEnv } from "../env";
@@ -24,6 +24,7 @@ import { notifyNewOrder, notifyQuoteResponse, notifyStage } from "../email/notif
 import { applyDecision, quotesStmt, toQuote, type QuoteRow } from "../quotes";
 import { parseCheckin, parseDelivery } from "../intake";
 import { renderDocument } from "../documents";
+import { addressSchema, cleanLogistics, logisticsSchema, parseLogistics, pickupService, type PickupRow } from "../logistics";
 
 export const publicApi = new Hono<AppEnv>();
 
@@ -108,12 +109,6 @@ publicApi.post("/uploads", async (c) => {
   return c.json({ id }, 201);
 });
 
-const addressSchema = z.object({
-  street: z.string().trim().min(1, "informe rua, número e complemento.").max(200),
-  district: z.string().trim().min(1, "informe o bairro.").max(100),
-  reference: z.string().trim().max(200).default(""),
-});
-
 const orderSchema = z.object({
   customer: z.object({
     name: z.string().trim().min(2, "Informe seu nome.").max(120),
@@ -126,6 +121,8 @@ const orderSchema = z.object({
   extra_service_version_ids: z.array(z.string().min(1).max(64)).max(5).default([]),
   answers: z.record(z.string(), z.unknown()).default({}),
   slot: z.object({ date: z.string(), start_min: z.number().int().min(0).max(24 * 60) }).nullable().optional(),
+  /** Como a bike chega e volta. Com arrival "pickup", o slot é o da coleta. */
+  logistics: logisticsSchema.optional(),
   website: z.string().optional(),
 });
 
@@ -201,7 +198,7 @@ function cleanAnswer(q: Question, raw: unknown): AnswerValue {
 
 publicApi.post("/orders", async (c) => {
   const body = await parseBody(c, orderSchema);
-  if (body.website) return c.json({ number: 0, service_name: "", slot: null } satisfies PublicOrderResult, 201); // robô
+  if (body.website) return c.json({ number: 0, service_name: "", slot: null, slot_kind: null, logistics: parseLogistics(null) } satisfies PublicOrderResult, 201); // robô
   const db = c.env.DB;
   const t = now();
   const hash = await ipHash(c);
@@ -236,11 +233,32 @@ publicApi.post("/orders", async (c) => {
     if (ok !== uploadIds.length) throw new HttpError(422, "Alguma foto expirou. Envie de novo.", { fields: { images: "expirada" } });
   }
 
-  // Horário
+  // Logística: como a bike chega e volta (a coleta usa a agenda do serviço de coleta)
+  const legacyPickup = row.appointment_kind === "pickup"; // link antigo direto para o serviço "Coleta"
+  const pickup: PickupRow | null = await pickupService(db);
+  let logistics = cleanLogistics(body.logistics ?? logisticsSchema.parse({}), pickup);
+  if (legacyPickup) {
+    // Pedido feito direto no serviço "Coleta" (rascunho antigo): a logística sai das respostas, como na migração 0010
+    const addrs = answers.filter((a) => a.type === "address" && a.value && typeof a.value === "object").map((a) => a.value as AddressValue);
+    const delivers = answers.some((a) => typeof a.value === "string" && a.value.includes("entreguem"));
+    logistics = {
+      arrival: "pickup", return: delivers ? "delivery" : "shop", pickup_address: addrs[0] ?? null,
+      delivery_address: delivers ? addrs[1] ?? addrs[0] ?? null : null,
+      note: String(answers.filter((a) => a.type === "long_text" && a.value).at(-1)?.value ?? ""),
+    };
+  }
+
+  // Horário: o da coleta (a gente busca) ou o do serviço (o cliente traz no horário)
   let slot: { date: string; start_min: number; userIds: string[] } | null = null;
-  if (row.scheduling_mode === "slot") {
-    if (!body.slot || !isDate(body.slot.date)) throw new HttpError(422, "Escolha um horário.", { fields: { slot: "obrigatório" } });
-    const days = await availability(db, slotService(row), body.slot.date, 1, t);
+  let slotCfg: { svc: SlotService; kind: "service" | "pickup"; durationMin: number; bufferMin: number } | null = null;
+  if (logistics.arrival === "pickup" && !legacyPickup) {
+    slotCfg = { svc: pickup!, kind: "pickup", durationMin: pickup!.duration_min!, bufferMin: pickup!.buffer_min };
+  } else if (row.scheduling_mode === "slot") {
+    slotCfg = { svc: slotService(row), kind: row.appointment_kind, durationMin: row.duration_min!, bufferMin: row.buffer_min };
+  }
+  if (slotCfg) {
+    if (!body.slot || !isDate(body.slot.date)) throw new HttpError(422, slotCfg.kind === "pickup" ? "Escolha o horário da coleta." : "Escolha um horário.", { fields: { slot: "obrigatório" } });
+    const days = await availability(db, slotCfg.svc, body.slot.date, 1, t);
     slot = { ...body.slot, userIds: assertSlot(days, body.slot.date, body.slot.start_min).userIds };
   }
 
@@ -287,9 +305,10 @@ publicApi.post("/orders", async (c) => {
       : db.prepare("INSERT INTO bikes (id, customer_id, kind, brand, model, rim, color, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
           .bind(bikeId, customerId, bike.kind, bike.brand, bike.model, bike.rim, bike.color, t, t),
     db.prepare(
-      `INSERT INTO orders (id, number, customer_id, customer_name, customer_phone, customer_email, service_id, column_id, position, title, bike_id, bike_label, ip_hash, created_at, updated_at)
-       SELECT ?, COALESCE(MAX(number), 1000) + 1, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?), ?, ?, ?, ?, ?, ? FROM orders`
-    ).bind(orderId, customerId, name, phone, email, row.service_id, firstCol, firstCol, `${row.name}${extras.length ? ` +${extras.length}` : ""} · ${firstName}`, bikeId, label, hash, t, t),
+      `INSERT INTO orders (id, number, customer_id, customer_name, customer_phone, customer_email, service_id, column_id, position, title, bike_id, bike_label, ip_hash, logistics, created_at, updated_at)
+       SELECT ?, COALESCE(MAX(number), 1000) + 1, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?), ?, ?, ?, ?, ?, ?, ? FROM orders`
+    ).bind(orderId, customerId, name, phone, email, row.service_id, firstCol, firstCol, `${row.name}${extras.length ? ` +${extras.length}` : ""} · ${firstName}`, bikeId, label, hash,
+      logistics.arrival === "shop" && logistics.return === "shop" ? null : JSON.stringify(logistics), t, t),
     eventStmt(db, orderId, "created", {}, "cliente", t),
     db.prepare(
       `INSERT INTO order_items (id, order_id, service_id, service_version_id, service_name, position, answers, price_cents, created_at)
@@ -308,13 +327,13 @@ publicApi.post("/orders", async (c) => {
     await db.batch(base);
   } else {
     // Tenta cada profissional livre (o menos ocupado primeiro). A checagem de conflito roda dentro da transação.
+    const cfg = slotCfg!;
     const startsAt = dayStart(slot.date) + slot.start_min * 60_000;
-    const bufferEndsAt = startsAt + (row.duration_min! + row.buffer_min) * 60_000;
-    const kind = row.appointment_kind;
+    const bufferEndsAt = startsAt + (cfg.durationMin + cfg.bufferMin) * 60_000;
     let booked = false;
     for (const userId of slot.userIds) {
       try {
-        await db.batch([...base, ...bookStatements(db, { id: uuid(), orderItemId: itemId, calendarId: row.calendar_id!, kind, startsAt, bufferEndsAt, userId, now: t })]);
+        await db.batch([...base, ...bookStatements(db, { id: uuid(), orderItemId: itemId, calendarId: cfg.svc.calendar_id, kind: cfg.kind, startsAt, bufferEndsAt, userId, now: t })]);
         booked = true;
         break;
       } catch (e) {
@@ -330,6 +349,8 @@ publicApi.post("/orders", async (c) => {
     number: number!,
     service_name: [row.name, ...extras.map((x) => x.name)].join(" + "),
     slot: slot && { date: slot.date, start_min: slot.start_min, label: minToLabel(slot.start_min) },
+    slot_kind: slotCfg?.kind ?? null,
+    logistics,
   } satisfies PublicOrderResult, 201);
 });
 
@@ -340,9 +361,9 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
 async function orderByToken(db: D1Database, token: string) {
   if (!TOKEN_RE.test(token)) throw new HttpError(404, "Link inválido ou expirado. Fale com a oficina pelo WhatsApp.");
   const o = await db.prepare(
-    `SELECT o.id, o.number, o.customer_name, o.bike_label, o.created_at, o.checkin, o.delivery, c.name AS stage, c.role AS stage_role
+    `SELECT o.id, o.number, o.customer_name, o.bike_label, o.created_at, o.checkin, o.delivery, o.logistics, c.name AS stage, c.role AS stage_role
      FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.access_token = ?`
-  ).bind(token).first<{ id: string; number: number; customer_name: string; bike_label: string; created_at: number; checkin: string | null; delivery: string | null; stage: string; stage_role: ColumnRole | null }>();
+  ).bind(token).first<{ id: string; number: number; customer_name: string; bike_label: string; created_at: number; checkin: string | null; delivery: string | null; logistics: string | null; stage: string; stage_role: ColumnRole | null }>();
   if (!o) throw new HttpError(404, "Link inválido ou expirado. Fale com a oficina pelo WhatsApp.");
   return o;
 }
@@ -350,10 +371,16 @@ async function orderByToken(db: D1Database, token: string) {
 publicApi.get("/os/:token", async (c) => {
   const db = c.env.DB;
   const o = await orderByToken(db, c.req.param("token"));
-  const [items, quotes] = await db.batch([
+  const [items, quotes, appts] = await db.batch([
     db.prepare("SELECT service_name FROM order_items WHERE order_id = ? ORDER BY position").bind(o.id),
     quotesStmt(db, o.id),
+    db.prepare(
+      `SELECT a.kind, a.starts_at FROM appointments a JOIN order_items i ON i.id = a.order_item_id
+       WHERE i.order_id = ? AND a.kind IN ('pickup','delivery') AND a.status IN ('requested','confirmed','in_progress','done') ORDER BY a.starts_at`
+    ).bind(o.id),
   ]);
+  const lg = parseLogistics(o.logistics);
+  const apptAt = (k: string) => (appts.results as { kind: string; starts_at: number }[]).filter((a) => a.kind === k).at(-1)?.starts_at ?? null;
   const out: PublicOs = {
     number: o.number,
     first_name: o.customer_name.trim().split(/\s+/)[0] ?? "",
@@ -365,6 +392,7 @@ publicApi.get("/os/:token", async (c) => {
     quotes: (quotes.results as QuoteRow[]).filter((q) => q.status !== "superseded").map((q) => toQuote(q)),
     checkin: null,
     delivery: null,
+    logistics: { arrival: lg.arrival, return: lg.return, pickup_at: apptAt("pickup"), delivery_at: apptAt("delivery") },
   };
   const ck = parseCheckin(o.checkin);
   if (ck) {

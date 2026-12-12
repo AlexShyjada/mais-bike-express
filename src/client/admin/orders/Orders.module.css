@@ -154,3 +154,32 @@
 .items li:last-child { border-bottom: 0; }
 .addItem { display: grid; gap: var(--s-2); align-items: end; }
 @media (min-width: 520px) { .addItem { grid-template-columns: 1fr auto; } }
+
+/* Chegada e volta (logística da OS) */
+.legs { display: grid; gap: var(--s-3); }
+.leg { display: grid; gap: var(--s-3); padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md, 12px); min-width: 0; }
+.leg[data-on] { border-color: var(--border-strong); }
+.legHead { display: flex; gap: var(--s-3); align-items: flex-start; min-width: 0; }
+.legIcon { flex: none; width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; background: var(--m3-surface-container-high, var(--border)); }
+.leg[data-on] .legIcon { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
+.legText { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.legTitle { font-weight: 600; font-size: var(--fs-sm); }
+.legNote { margin: 0; font-size: var(--fs-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
+.picker { display: grid; gap: var(--s-2); min-width: 0; }
+.pickerLabel { font-weight: 600; font-size: var(--fs-sm); padding: 0; }
+.dayChips { display: flex; gap: var(--s-2); overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.dayChip { flex: none; min-width: 52px; min-height: 56px; display: grid; place-items: center; gap: 0; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: 12px; background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: var(--fs-xs, 12px); }
+.dayChip strong { font-size: var(--fs-lg); }
+.dayChip[aria-checked="true"] { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); border-color: transparent; }
+.dayChip:disabled { opacity: 0.4; cursor: default; border-style: dashed; }
+.timeGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: var(--s-2); }
+.timeChip { min-height: 44px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.timeChip:hover:not(:disabled) { background: var(--m3-secondary-container); }
+.timeChip:disabled { opacity: 0.5; }
+.segField { display: grid; gap: var(--s-2); }
+.addr { display: grid; gap: var(--s-3); margin: 0; padding: 0; border: 0; min-width: 0; }
+.inlineCheck { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; font-weight: 500; cursor: pointer; }
+.inlineCheck input { width: 20px; height: 20px; }
+.cardLogistics { display: inline-flex; align-items: center; gap: 4px; }
+.addr > legend { margin-bottom: var(--s-2); }
+.inlineCheck input { accent-color: var(--text); }

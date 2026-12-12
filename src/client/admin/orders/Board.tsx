@@ -239,7 +239,7 @@ const initials = (name: string) => name.trim().split(/\s+/).filter(Boolean).slic
 /** Cartão (Papeloteca): título, cliente com avatar, chip e data relativa. */
 const CardView = forwardRef<HTMLDivElement, ViewProps>(function CardView({ o, color, overlay, className, ...rest }, ref) {
   const chip = o.appointment
-    ? <span className={s.cardChip} data-status={o.appointment.status}><Icon name="calendar" size={12} />{APPOINTMENT_KIND_LABELS[o.appointment.kind]} {fmtSlot(o.appointment.starts_at)}</span>
+    ? <span className={s.cardChip} data-status={o.appointment.status}><Icon name={o.appointment.kind === "service" ? "calendar" : "truck"} size={12} />{APPOINTMENT_KIND_LABELS[o.appointment.kind]} {fmtSlot(o.appointment.starts_at)}</span>
     : o.district ? <span className={s.cardChip}>{o.district}</span> : null;
   return (
     <div ref={ref} className={[s.card, overlay && s.overlay, className].filter(Boolean).join(" ")} style={colorVar(color)} {...rest}>
@@ -249,6 +249,10 @@ const CardView = forwardRef<HTMLDivElement, ViewProps>(function CardView({ o, co
       <div className={s.meta}>
         <span className={s.cardNum}>#{o.number}</span>
         {chip}
+        {o.logistics && !(o.appointment && o.appointment.kind !== "service") && (() => {
+          const what = [o.logistics.arrival === "pickup" && "coleta", o.logistics.return === "delivery" && "entrega"].filter(Boolean).join(" e ");
+          return <span className={s.cardPhotos} title={`Com ${what}`}><Icon name="truck" size={12} /><span className="sr-only">Com {what}</span></span>;
+        })()}
         {o.image_count > 0 && <span className={s.cardPhotos}><Icon name="image" size={12} />{o.image_count}<span className="sr-only"> fotos</span></span>}
         <span className={s.cardDate} title={fmtDateTime(o.created_at)}>{relTime(o.created_at)}</span>
       </div>

@@ -12,7 +12,8 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import type { AgendaAppointment, AgendaDay, AgendaView, Answer, MinRange, ScheduleException, StaffMember, StaffRole, TeamData, TimeOff } from "../../shared/types";
+import { addressText, type AddressValue, type AgendaAppointment, type AgendaDay, type AgendaView, type Answer, type MinRange, type ScheduleException, type StaffMember, type StaffRole, type TeamData, type TimeOff } from "../../shared/types";
+import { parseLogistics } from "../logistics";
 import type { AppEnv } from "../env";
 import { addDays, dayStart, isDate, localParts, weekdayOf } from "../agenda";
 import { HttpError, now, parseBody, uuid } from "../http";
@@ -51,7 +52,7 @@ agenda.get("/", async (c) => {
     // Tudo que ocupa alguém desta agenda (mesmo marcado em outra) + o que foi marcado nesta agenda
     db.prepare(
       `SELECT a.id, a.kind, a.status, a.calendar_id, a.starts_at, a.ends_at, a.user_id,
-         o.id AS order_id, o.number AS order_number, o.customer_name, i.service_name, i.answers
+         o.id AS order_id, o.number AS order_number, o.customer_name, o.logistics, i.service_name, i.answers
        FROM appointments a JOIN order_items i ON i.id = a.order_item_id JOIN orders o ON o.id = i.order_id
        WHERE a.status IN ${SHOWN} AND a.starts_at < ? AND a.ends_at > ?
          AND (a.calendar_id = ? OR a.user_id IN (SELECT user_id FROM staff_schedules WHERE calendar_id = ?))
@@ -89,10 +90,13 @@ agenda.get("/", async (c) => {
     calendar_id: cal, days: out, staff,
     appointments: (appts.results as Record<string, unknown>[]).map((r) => {
       const answers = JSON.parse((r.answers as string) || "[]") as Answer[];
-      const addr = answers.find((a) => a.type === "address" && a.value && typeof a.value === "object");
+      const found = answers.find((a) => a.type === "address" && a.value && typeof a.value === "object");
+      // Coleta e entrega: o endereço vem da logística da OS
+      const lg = parseLogistics(r.logistics);
+      const addr = (r.kind === "pickup" ? lg.pickup_address : r.kind === "delivery" ? lg.delivery_address : null) ?? (found ? (found.value as AddressValue) : null);
       return {
         id: r.id, order_id: r.order_id, order_number: r.order_number, customer_name: r.customer_name, service_name: r.service_name,
-        district: addr ? (addr.value as { district: string }).district : null,
+        district: addr?.district ?? null, address: addressText(addr) || null,
         kind: r.kind, status: r.status, calendar_id: r.calendar_id, starts_at: r.starts_at, ends_at: r.ends_at, user_id: r.user_id,
       } as AgendaAppointment;
     }),

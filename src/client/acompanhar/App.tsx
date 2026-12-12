@@ -298,11 +298,32 @@ function Overview({ os, token, quote, chosen, setChosen, headingRef, justAnswere
 }
 
 /** Como a bike chegou: avarias que já existiam e o que ficou com ela (comprovante de entrada). */
-function Intake({ os, token }: { os: PublicOs; token: string }) {
-  const ck = os.checkin;
-  if (!ck) return null;
+/** Coleta e entrega: só quando a equipe busca ou leva a bike. */
+function Trip({ os }: { os: PublicOs }) {
+  const l = os.logistics;
+  if (l.arrival === "shop" && l.return === "shop") return null;
+  const when = (ms: number | null, none: string) => (ms ? dateTimeBr(ms) : none);
   return (
     <>
+      <h2 className="section">Coleta e entrega</h2>
+      <dl className="review">
+        <div className="review-row"><div><dt className="label">Chegada</dt><dd>
+          {l.arrival === "pickup" ? `A gente busca · ${when(l.pickup_at, "horário a combinar")}` : "Você traz na oficina"}
+        </dd></div></div>
+        <div className="review-row"><div><dt className="label">Volta</dt><dd>
+          {l.return === "delivery" ? `A gente entrega · ${when(l.delivery_at, "horário combinado quando a bike ficar pronta")}` : "Você retira na oficina"}
+        </dd></div></div>
+      </dl>
+    </>
+  );
+}
+
+function Intake({ os, token }: { os: PublicOs; token: string }) {
+  const ck = os.checkin;
+  if (!ck) return <Trip os={os} />;
+  return (
+    <>
+      <Trip os={os} />
       <h2 className="section">Entrada da bike</h2>
       <dl className="review">
         <div className="review-row"><div><dt className="label">Recebida em</dt><dd>{dateTimeBr(ck.at)}</dd></div></div>

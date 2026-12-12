@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
+import type { Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
 import { api } from "../lib/api";
 
 export const qk = {
@@ -271,5 +271,40 @@ export function useRemoveOrderItem() {
   return useMutation({
     mutationFn: ({ orderId, itemId }: { orderId: string; itemId: string }) => api(`/api/orders/${orderId}/items/${itemId}`, { method: "DELETE" }),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+// ---------- Logística: como a bike chega e volta
+
+export function useSaveLogistics() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: Logistics & { orderId: string }) => api<Logistics>(`/api/orders/${orderId}/logistics`, { method: "PUT", body }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: ["agenda"] });
+    },
+  });
+}
+
+/** Horários livres dos coletores (para marcar coleta ou entrega). */
+export const useLogisticsDays = (orderId: string, kind: "pickup" | "delivery", enabled: boolean) =>
+  useQuery({
+    queryKey: ["logistics-days", orderId, kind],
+    queryFn: () => api<{ days: PublicDay[] }>(`/api/orders/${orderId}/logistics/days?kind=${kind}`),
+    enabled,
+    staleTime: 30_000,
+  });
+
+export function useBookLogistics() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string; kind: "pickup" | "delivery"; date: string; start_min: number }) =>
+      api(`/api/orders/${orderId}/logistics/appointments`, { method: "POST", body }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: ["agenda"] });
+      qc.invalidateQueries({ queryKey: ["logistics-days"] });
+    },
   });
 }
