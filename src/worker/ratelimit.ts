@@ -4,7 +4,11 @@
  * muitas requisições simultâneas (D1 não tem contador atômico barato), mas corta força bruta:
  * com 8 tentativas por e-mail a cada 15 min, adivinhar uma senha de 8+ caracteres leva séculos.
  */
-import { now } from "./http";
+import type { MiddlewareHandler } from "hono";
+import type { AppEnv } from "./env";
+import { ipHash } from "./auth";
+import { mailEnabled } from "./email/brevo";
+import { HttpError, now } from "./http";
 
 export const MIN = 60_000;
 
@@ -33,4 +37,66 @@ export async function clear(db: D1Database, key: string) {
 /** Cron: tentativas antigas não servem para nada. */
 export async function forgetOldAttempts(db: D1Database) {
   await db.prepare("DELETE FROM auth_attempts WHERE at < ?").bind(now() - 24 * 60 * MIN).run();
+}
+
+// ---------- Rotas de acesso: limites e o middleware que os aplica
+
+const LIMITS = {
+  // erros por e-mail e por aparelho/rede a cada 15 min
+  login: { perKey: 8, perIp: 30, windowMs: 15 * MIN },
+  // senha de instalação errada: por aparelho a cada 15 min, e no total por hora (contra muitos IPs)
+  setup: { perIp: 5, global: 30, windowMs: 15 * MIN },
+  // pedidos de "esqueci a senha" por aparelho por hora
+  forgot: { perIp: 10, windowMs: 60 * MIN },
+};
+const TOO_MANY = {
+  login: "Muitas tentativas. Espere 15 minutos ou use “Esqueci a senha”.",
+  setup: "Muitas tentativas. Espere um pouco e tente de novo.",
+};
+const MAX_PASSWORD = 200;
+
+/**
+ * Antes da rota: recusa (429) quem passou do limite e senha gigante (PBKDF2 em texto enorme custa CPU).
+ * Depois da rota: conta a tentativa errada (401) e, no login certo, zera o contador do e-mail.
+ * "esqueci a senha" no limite responde o mesmo sucesso de sempre, só que sem mandar e-mail.
+ */
+export function attemptLimit(route: "login" | "setup" | "forgot"): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const db = c.env.DB;
+    let body: { email?: unknown; password?: unknown; setup_password?: unknown } = {};
+    try { body = await c.req.json(); } catch { /* parseBody da rota responde 400 */ }
+    for (const f of [body.password, body.setup_password]) {
+      if (typeof f === "string" && f.length > MAX_PASSWORD) throw new HttpError(422, "Senha longa demais.");
+    }
+    const ip = `${route}-ip:${await ipHash(c)}`;
+    const email = typeof body.email === "string" ? `${route}-email:${body.email.trim().toLowerCase()}` : null;
+
+    if (route === "login") {
+      const l = LIMITS.login;
+      const keys = [ip, ...(email ? [email] : [])];
+      if (await limited(db, [{ key: ip, max: l.perIp, windowMs: l.windowMs }, ...(email ? [{ key: email, max: l.perKey, windowMs: l.windowMs }] : [])])) {
+        throw new HttpError(429, TOO_MANY.login);
+      }
+      await next();
+      if (c.res.status === 401) await hit(db, keys);
+      else if (c.res.ok && email) await clear(db, email);
+      return;
+    }
+    if (route === "setup") {
+      const l = LIMITS.setup;
+      if (await limited(db, [{ key: ip, max: l.perIp, windowMs: l.windowMs }, { key: "setup", max: l.global, windowMs: 60 * MIN }])) {
+        throw new HttpError(429, TOO_MANY.setup);
+      }
+      await next();
+      if (c.res.status === 401) await hit(db, [ip, "setup"]);
+      return;
+    }
+    const l = LIMITS.forgot;
+    if (await limited(db, [{ key: ip, max: l.perIp, windowMs: l.windowMs }])) {
+      await new Promise((r) => setTimeout(r, 400));
+      return c.json({ ok: true, mail: mailEnabled(c.env) });
+    }
+    await hit(db, [ip]);
+    await next();
+  };
 }

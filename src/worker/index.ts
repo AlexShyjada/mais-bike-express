@@ -7,6 +7,8 @@ import { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { HttpError, now, parseBody } from "./http";
 import { requireAdmin } from "./auth";
+import { crossSite, securityHeaders } from "./security";
+import { forgetOldAttempts } from "./ratelimit";
 import { authApi } from "./routes/auth";
 import { THUMB_WIDTHS, deleteFiles, getFile, storageStatus } from "./storage";
 import { columns } from "./routes/columns";
@@ -16,8 +18,6 @@ import { appointments, orders } from "./routes/orders";
 import { calendars, services } from "./routes/services";
 import { agenda, exceptions, team, timeOff } from "./routes/team";
 import { site } from "./site";
-import { crossSite, securityHeaders } from "./security";
-import { forgetOldAttempts } from "./ratelimit";
 
 const ORPHAN_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -35,10 +35,12 @@ app.use("*", securityHeaders);
 
 // CSRF: requisições que alteram dados precisam vir da mesma origem
 app.use("*", async (c, next) => {
-  if (crossSite(c.req.method, c.req.url, c.req.header("origin"), c.req.header("sec-fetch-site"))) {
-    throw new HttpError(403, "Origem não permitida.");
+  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    const origin = c.req.header("origin");
+    if (crossSite(c.req.method, c.req.url, origin, c.req.header("sec-fetch-site"))) throw new HttpError(403, "Origem não permitida.");
   }
   await next();
+  c.header("x-content-type-options", "nosniff");
 });
 
 // Site público com o catálogo do banco: home, /servicos e /servicos/:slug

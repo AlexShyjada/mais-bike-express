@@ -3,8 +3,6 @@ import type { Env } from "../env";
 import { sendMail } from "./brevo";
 import { render } from "./templates";
 
-const isLocal = (origin: string) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-
 export async function sendPasswordLink(
   env: Env, origin: string,
   to: { email: string; name: string },
@@ -48,4 +46,8 @@ export async function sendPasswordLink(
   // Em produção nunca: o log do Worker fica guardado na Cloudflare e o link vale como senha.
   if (!ok && !env.BREVO_API_KEY && isLocal(origin)) console.log(`[sem e-mail] link de ${purpose} para ${to.email}: ${href}`);
   return ok;
+}
+
+function isLocal(origin: string) {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 }
