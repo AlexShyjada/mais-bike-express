@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { DiagnosisInput, DiagnosisRecord, FollowUp, FollowUpAction, FollowUpKind, Metrics, PaymentEntryInput, PaymentSummary, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
+import type { DiagnosisInput, DiagnosisRecord, ReturnItem, FollowUp, FollowUpAction, FollowUpKind, Metrics, PaymentEntryInput, PaymentSummary, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
 import { api } from "../lib/api";
 
 export const qk = {
@@ -324,7 +324,7 @@ export function useSaveExecution() {
   return useMutation({
     mutationFn: ({ orderId, itemId, tasks }: { orderId: string; itemId: string; tasks: Record<string, ExecTask> }) =>
       api<ExecutionRecord>(`/api/orders/${orderId}/items/${itemId}/execution`, { method: "PUT", body: { tasks } }),
-    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: qk.orders }); qc.invalidateQueries({ queryKey: ["follow-ups"] }); },
   });
 }
 
@@ -355,6 +355,8 @@ export function useSetDiscount() {
 }
 
 export const useFollowUps = () => useQuery({ queryKey: ["follow-ups"], queryFn: () => api<FollowUp[]>("/api/follow-ups"), staleTime: 60_000 });
+
+export const useReturns = () => useQuery({ queryKey: ["follow-ups", "returns"], queryFn: () => api<ReturnItem[]>("/api/follow-ups/returns"), staleTime: 60_000 });
 
 export function useRecordFollowUp() {
   const qc = useQueryClient();

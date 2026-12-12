@@ -31,15 +31,10 @@
 .serviceTab[aria-current="page"] .tabBadge { background: var(--accent); color: var(--on-accent); }
 
 /* "Outros serviços": select nativo com cara de aba (acessível e com a lista do sistema no celular) */
-.moreTabs { position: relative; flex: none; display: inline-flex; align-items: center; color: var(--text-secondary); }
-.moreTabs select {
-  -webkit-appearance: none; appearance: none; field-sizing: content; height: 48px; padding: 0 28px 0 var(--s-4);
-  border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer;
-}
-.moreTabs select:hover { color: var(--text); }
-.moreTabs select:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; border-radius: var(--r-sm); }
-.moreTabs svg { position: absolute; right: 6px; pointer-events: none; }
-.moreTabs option { color: var(--text); background: var(--surface); }
+/* Retornos: fica por último, separado das abas de serviço */
+.returnsTab { margin-left: auto; }
+.tabBadgeAlert { background: var(--error); color: #fff; }
+.serviceTab[aria-current="page"] .tabBadgeAlert { background: var(--error); color: #fff; }
 
 /* Busca — celular: search bar M3 (56dp, pílula) */
 .search {
@@ -172,14 +167,17 @@
   .serviceTabs { margin: 0 0 var(--s-4); padding: 0; border-bottom-color: var(--border); }
   .serviceTab { height: 44px; padding: 0 var(--s-1); margin-right: var(--s-5); }
   .serviceTab[aria-current="page"]::after { left: 0; right: 0; height: 2px; border-radius: 0; }
-  .moreTabs select { height: 44px; padding-left: var(--s-1); }
   .search {
     width: 100%; max-width: 320px; height: 36px; padding: 0 var(--s-3); gap: var(--s-2);
     border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface);
   }
   .search input { font-size: var(--fs-sm); }
   .search:focus-within { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
-  .searchRow > .search { flex: 0 1 320px; }
+  .searchRowMobile { display: none; }
+  .headActions { display: flex; align-items: center; gap: var(--s-2); }
+  .headActions { min-width: 0; }
+  .headActions > .search { flex: 0 1 320px; width: 320px; min-width: 160px; }
+  .headActions > button:last-child { flex: none; }
   .toolBtn {
     display: inline-flex; align-items: center; gap: var(--s-2); width: auto; height: 36px; padding: 0 var(--s-3);
     border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); font-size: var(--fs-sm); font-weight: 600;
@@ -205,3 +203,9 @@
 @media (min-width: 744px) { .hint { padding: 0 var(--s-6) var(--s-3) 0; } }
 .cardPhotos[data-flag] { color: var(--col-orange); }
 .cardPhotos[data-paid] { color: var(--col-green); font-weight: 600; }
+/* Desktop estreito: Lembretes e Métricas só com ícone (o nome fica no aria-label e no title) */
+@media (min-width: 744px) and (max-width: 1199px) {
+  .headActions .toolBtn { width: 36px; padding: 0; justify-content: center; }
+  .headActions .toolText { display: none; }
+  .headActions .toolBadge { position: absolute; top: -6px; right: -6px; }
+}

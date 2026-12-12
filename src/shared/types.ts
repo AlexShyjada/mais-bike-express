@@ -35,9 +35,14 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
 
 /** Resposta de uma pergunta do tipo "address" (endereço estruturado: ajuda a agrupar coletas por bairro). */
 export interface AddressValue {
-  street: string; // rua, número e complemento
+  street: string; // rua (em endereços antigos: rua, número e complemento)
   district: string; // bairro
   reference: string; // ponto de referência
+  cep?: string; // só dígitos; preenche rua, bairro e cidade pelo ViaCEP
+  number?: string; // número ("s/n" vale)
+  complement?: string; // apto, bloco, casa…
+  city?: string;
+  state?: string; // UF
 }
 
 /** Mostra a pergunta só quando outra pergunta (anterior) tem uma das respostas indicadas.
@@ -511,7 +516,7 @@ export interface BikeVisit {
   /** Itens sinalizados no checklist (atenção/urgente) e itens recusados no orçamento. */
   recommendations: Recommendation[];
 }
-export interface Recommendation { text: string; level: "attention" | "urgent"; source: "checklist" | "declined" }
+export interface Recommendation { text: string; level: "attention" | "urgent"; source: "checklist" | "declined"; return_on: string | null }
 
 export type FollowUpKind = "revision" | "recommendation" | "pickup";
 export const FOLLOW_UP_KIND_LABELS: Record<FollowUpKind, string> = { pickup: "Esperando retirada", recommendation: "Recomendações pendentes", revision: "Revisão periódica" };
@@ -529,6 +534,15 @@ export interface FollowUp {
   since: number;
   recommendations: Recommendation[];
   last_contact_at: number | null;
+}
+/** Aba Retornos: clientes com itens em Atenção/Urgente cuja bike ainda não voltou. due_at null = sem data (bike ainda na oficina). */
+export interface ReturnItem extends Omit<FollowUp, "due_at" | "since"> {
+  due_at: number | null;
+  since: number;
+  delivered: boolean;
+  dated: boolean;
+  /** Última vez que o cliente fez um serviço (entrega mais recente de qualquer bike dele). null = nunca entregue. */
+  last_service_at: number | null;
 }
 /** Intervalos padrão (editáveis aqui até a oficina definir os dela). */
 export const FOLLOW_UP_DEFAULTS = { revision_months: 6, urgent_days: 7, attention_days: 60, pickup_days: 7, pickup_repeat_days: 7 };
@@ -794,7 +808,8 @@ export interface DiagnosisRecord extends DiagnosisInput { at: number; updated_at
 export type ExecStatus = "done" | "ok" | "attention" | "urgent";
 export const EXEC_STATUSES: ExecStatus[] = ["done", "ok", "attention", "urgent"];
 export const EXEC_STATUS_LABELS: Record<ExecStatus, string> = { done: "Feito", ok: "OK", attention: "Atenção", urgent: "Urgente" };
-export interface ExecTask { status: ExecStatus | null; note: string }
+/** return_on: quando o cliente deve voltar para revisar o item (AAAA-MM-DD), marcado pelo técnico em Atenção/Urgente. */
+export interface ExecTask { status: ExecStatus | null; note: string; return_on?: string }
 /** Chave = posição da tarefa na lista "inclui" da versão do serviço. */
 export interface ExecutionRecord { tasks: Record<string, ExecTask>; updated_at: number }
 export const execProgress = (checklist: string[], ex: ExecutionRecord | null) => ({
@@ -819,8 +834,14 @@ export interface Logistics {
 export const DEFAULT_LOGISTICS: Logistics = { arrival: "shop", return: "shop", pickup_address: null, delivery_address: null, note: "" };
 /** Serviço que configura a coleta (agenda, duração, taxa): o publicado com appointment_kind = 'pickup'. */
 export interface PickupConfig { service_id: string; name: string; price_from_cents: number | null; duration_min: number | null }
+/** "Rua X, 123, apto 2" (endereços antigos já trazem número e complemento na rua). */
+export const streetLine = (a: AddressValue) => [a.street, a.number, a.complement].map((x) => x?.trim()).filter(Boolean).join(", ");
+export const cityLine = (a: AddressValue) => [a.city, a.state].filter(Boolean).join("/");
+export const formatCep = (d: string | undefined) => { const x = (d ?? "").replace(/\D/g, "").slice(0, 8); return x.length > 5 ? `${x.slice(0, 5)}-${x.slice(5)}` : x; };
 export const addressText = (a: AddressValue | null | undefined) =>
-  a ? [a.street, a.district, a.reference && `Ref.: ${a.reference}`].filter(Boolean).join(" · ") : "";
+  a ? [streetLine(a), a.district, cityLine(a), a.cep && `CEP ${formatCep(a.cep)}`, a.reference && `Ref.: ${a.reference}`].filter(Boolean).join(" · ") : "";
+/** Busca no mapa: rua e número, bairro, cidade (Salvador quando não informada). */
+export const mapQuery = (a: AddressValue) => [streetLine(a), a.district, a.city ? cityLine(a).replace("/", " - ") : "Salvador - BA"].filter(Boolean).join(", ");
 
 /** GET /api/public/os/:token — página do cliente (/acompanhar?c=token). */
 export interface PublicOs {
