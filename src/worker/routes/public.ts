@@ -114,7 +114,7 @@ const orderSchema = z.object({
   customer: z.object({
     name: z.string().trim().min(2, "Informe seu nome.").max(120),
     phone: z.string().trim().max(40),
-    email: z.string().trim().max(160).optional().default(""),
+    email: z.string().trim().max(160).default(""),
   }),
   bike: bikeSchema,
   service_version_id: z.string().min(1).max(64),
@@ -216,8 +216,10 @@ publicApi.post("/orders", async (c) => {
 
   const phone = normalizePhone(body.customer.phone);
   if (!phone) throw new HttpError(422, "WhatsApp inválido. Use DDD + número.", { fields: { phone: "inválido" } });
-  const email = body.customer.email || null;
-  if (email && !isEmail(email)) throw new HttpError(422, "E-mail inválido.", { fields: { email: "inválido" } });
+  // E-mail obrigatório: orçamento, aceite e garantia chegam por ele
+  const email = body.customer.email;
+  if (!email) throw new HttpError(422, "Informe seu e-mail.", { fields: { email: "obrigatório" } });
+  if (!isEmail(email)) throw new HttpError(422, "E-mail inválido.", { fields: { email: "inválido" } });
 
   // Só a versão EM USO aceita pedidos novos (quem estava com a página aberta numa versão antiga recarrega)
   const row = await db.prepare(VERSION_SELECT + " AND v.id = ?").bind(body.service_version_id).first<VersionRow>();

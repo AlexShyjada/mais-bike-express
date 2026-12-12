@@ -172,7 +172,8 @@ export function App() {
     if (s === "dados") {
       if (draft.customer.name.trim().length < 2) e.name = "Informe seu nome.";
       if (!normalizePhone(draft.customer.phone)) e.phone = "Informe o WhatsApp com DDD, ex.: (71) 9 8812-4410.";
-      if (draft.customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(draft.customer.email.trim())) e.email = "E-mail inválido.";
+      if (!draft.customer.email.trim()) e.email = "Informe seu e-mail: é por ele que enviamos o orçamento e a garantia.";
+      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(draft.customer.email.trim())) e.email = "E-mail inválido. Confira se tem @ e o domínio (ex.: nome@gmail.com).";
     }
     if (s === "servico" && !service) e.service = "Escolha um serviço.";
     if (s === "logistica") {
@@ -300,13 +301,13 @@ export function App() {
           {step === "dados" && (
             <>
               <h1 className="title" ref={headingRef} tabIndex={-1}>Primeiro, quem é você?</h1>
-              <p className="lead">Usamos o WhatsApp para confirmar o pedido e avisar cada etapa.</p>
+              <p className="lead">Usamos o WhatsApp para confirmar o pedido e avisar cada etapa, e o e-mail para enviar o orçamento e a garantia.</p>
               <TextField id="name" label="Nome completo" autoComplete="name" value={draft.customer.name} error={errors.name}
                 onChange={(v) => setCustomer({ name: v })} placeholder="Como devemos te chamar" />
               <TextField id="phone" label="WhatsApp" type="tel" inputMode="tel" autoComplete="tel" value={draft.customer.phone} error={errors.phone}
                 onChange={(v) => setCustomer({ phone: v })} onBlur={() => { const n = normalizePhone(draft.customer.phone); if (n) setCustomer({ phone: formatPhone(n) }); }}
                 placeholder="(71) 9 0000-0000" />
-              <TextField id="email" label="E-mail (opcional)" type="email" inputMode="email" autoComplete="email" value={draft.customer.email} error={errors.email}
+              <TextField id="email" label="E-mail" type="email" inputMode="email" autoComplete="email" value={draft.customer.email} error={errors.email}
                 onChange={(v) => setCustomer({ email: v })} placeholder="voce@email.com" />
               {/* Armadilha para robôs: pessoas não veem este campo */}
               <div className="hp" aria-hidden="true"><label htmlFor="website">Site</label><input id="website" tabIndex={-1} autoComplete="off" /></div>
@@ -392,7 +393,7 @@ export function App() {
               <dl className="review">
                 <ReviewRow label="Cliente" value={draft.customer.name} onEdit={() => goTo("dados")} />
                 <ReviewRow label="WhatsApp" value={normalizePhone(draft.customer.phone) ? formatPhone(normalizePhone(draft.customer.phone)!) : draft.customer.phone} onEdit={() => goTo("dados")} />
-                {draft.customer.email && <ReviewRow label="E-mail" value={draft.customer.email} onEdit={() => goTo("dados")} />}
+                {<ReviewRow label="E-mail" value={draft.customer.email} onEdit={() => goTo("dados")} />}
                 <ReviewRow label={extras.length ? "Serviços" : "Serviço"} value={[service.name, ...extras.map((x) => x.name)].join(" + ")} onEdit={() => goTo("servico")} />
                 <ReviewRow label="Bike" value={bikeLabel(draft.bike)} onEdit={() => goTo("bike")} />
                 {pickupSvc && (() => {
@@ -462,7 +463,7 @@ function TextField(p: {
       <label htmlFor={p.id} className="label">{p.label}</label>
       <input id={p.id} className="input" type={p.type ?? "text"} inputMode={p.inputMode} autoComplete={p.autoComplete} placeholder={p.placeholder}
         value={p.value} onChange={(e) => p.onChange(e.target.value)} onBlur={p.onBlur}
-        aria-invalid={!!p.error} aria-describedby={p.error ? `${p.id}-err` : undefined} />
+        aria-required="true" aria-invalid={!!p.error} aria-describedby={p.error ? `${p.id}-err` : undefined} />
       {p.error && <p className="error" id={`${p.id}-err`}>{p.error}</p>}
     </div>
   );
