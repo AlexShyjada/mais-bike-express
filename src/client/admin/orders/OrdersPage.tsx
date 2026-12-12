@@ -16,7 +16,7 @@ import { EmptyState, ErrorState, Skeleton } from "../../ui/Feedback";
 import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
 import { useColumns, useFollowUps, useOrders, useReturns, useServices, useUpdateOrder } from "../queries";
-import { FollowUpsSheet, ReturnsView } from "./FollowUps";
+import { CustomersView, FollowUpsSheet } from "./FollowUps";
 import { MetricsSheet } from "./Metrics";
 import { Board } from "./Board";
 import { OrderSheet } from "./OrderSheet";
@@ -26,7 +26,6 @@ import s from "./Board.module.css";
 
 type Tab = { id: string | null; key: string; name: string };
 const ALL: Tab = { id: null, key: "todos", name: "Todos" };
-const RETURNS = "retornos";
 
 export function OrdersPage() {
   const [query, setQuery] = useState("");
@@ -73,11 +72,13 @@ export function OrdersPage() {
 
   // Aba "Retornos": clientes com item marcado Atenção/Urgente que precisam voltar para revisar
   const returns = useReturns();
-  const returning = params.get("servico") === RETURNS;
+  // Abas: Geral (o quadro) e Clientes (?aba=clientes; ?clientes=todos troca a visão). ?servico= é o filtro do quadro.
+  const returning = params.get("aba") === "clientes";
+  const customersView = params.get("clientes") === "todos" ? "todos" : "voltar";
+  const setAba = (aba: "geral" | "clientes") => setParams((p) => { if (aba === "geral") { p.delete("aba"); p.delete("clientes"); } else p.set("aba", "clientes"); return p; }, { replace: true });
+  const setCustomersView = (v: "voltar" | "todos") => setParams((p) => { if (v === "todos") p.set("clientes", "todos"); else p.delete("clientes"); return p; }, { replace: true });
   const lateReturns = (returns.data ?? []).filter((r) => r.due_at != null && r.due_at <= Date.now()).length;
-  const tab = (!returning && tabs.find((t) => t.key === params.get("servico"))) || ALL;
-  // Abas só para serviços com pedidos (e o aberto); serviços sem pedido entram pelo "Enviar formulário"
-  const shown = tabs.filter((t) => t === ALL || t.key === tab.key || countBy.get(t.id!));
+  const tab = tabs.find((t) => t.key === params.get("servico")) ?? ALL;
   const setTab = (key: string) => setParams((p) => { if (key === ALL.key) p.delete("servico"); else p.set("servico", key); return p; }, { replace: true });
 
   const cols = columns.data ?? [];
@@ -126,6 +127,19 @@ export function OrdersPage() {
     </>
   );
 
+  // Filtro por serviço: o único jeito de filtrar o quadro por serviço (as abas não listam serviços)
+  const serviceFilter = (id: string) => (
+<span className={`${s.serviceFilter} ${tab.id ? s.serviceFilterOn : ""}`}>
+                <Icon name="bike" size={16} />
+                <label className="sr-only" htmlFor={id}>Filtrar por serviço</label>
+                <select id={id} value={tab.key} onChange={(e) => setTab(e.target.value)}>
+                  <option value={ALL.key}>Todos os serviços</option>
+                  {tabs.filter((x) => x !== ALL).map((x) => <option key={x.key} value={x.key}>{x.name} ({countBy.get(x.id!) ?? 0})</option>)}
+                </select>
+                <Icon name="down" size={16} />
+              </span>
+  );
+
   return (
     <>
       <div className={s.head}>
@@ -140,27 +154,27 @@ export function OrdersPage() {
           }
         />
 
-        {/* Abas: filtro por serviço no quadro único da oficina */}
+        {/* Abas: Geral (o quadro) e Clientes; o serviço é um filtro à direita. Dashboard entra aqui no futuro. */}
         {tabs.length > 0 && (
-          <nav className={s.serviceTabs} aria-label="Filtrar por serviço">
-            {shown.map((t) => (
-              <button key={t.key} type="button" className={s.serviceTab} aria-current={!returning && t.key === tab.key ? "page" : undefined} onClick={() => setTab(t.key)}>
-                <Icon name={t === ALL ? "columns" : "bike"} size={18} />
-                {t.name}
-                <span className={s.tabBadge}>{t === ALL ? list.length : countBy.get(t.id!) ?? 0}<span className="sr-only"> pedidos</span></span>
-              </button>
-            ))}
-            <button type="button" className={`${s.serviceTab} ${s.returnsTab}`} aria-current={returning ? "page" : undefined} onClick={() => setTab(RETURNS)}
-              title="Clientes que precisam voltar para revisar algo marcado em Atenção ou Urgente">
-              <Icon name="alert" size={18} />
-              Retornos
-              <span className={`${s.tabBadge} ${lateReturns ? s.tabBadgeAlert : ""}`}>{returns.data?.length ?? 0}<span className="sr-only"> clientes{lateReturns ? `, ${lateReturns} atrasados` : ""}</span></span>
+          <nav className={s.serviceTabs} aria-label="Visões de pedidos">
+            <button type="button" className={s.serviceTab} aria-current={!returning ? "page" : undefined} onClick={() => setAba("geral")}>
+              <Icon name="columns" size={18} />
+              Geral
+              <span className={s.tabBadge}>{tabOrders.length}<span className="sr-only"> pedidos</span></span>
             </button>
+            <button type="button" className={s.serviceTab} aria-current={returning ? "page" : undefined} onClick={() => setAba("clientes")}
+              title="Clientes: quem precisa voltar para revisar e há quanto tempo cada um está sem serviço">
+              <Icon name="user" size={18} />
+              Clientes
+              <span className={`${s.tabBadge} ${lateReturns ? s.tabBadgeAlert : ""}`}>{returns.data?.length ?? 0}<span className="sr-only"> precisam voltar{lateReturns ? `, ${lateReturns} atrasados` : ""}</span></span>
+            </button>
+            {!returning && <span className={s.filterDesktop}>{serviceFilter("service-filter")}</span>}
           </nav>
         )}
 
         {/* Celular: busca e atalhos abaixo das abas (no desktop ficam no cabeçalho) */}
         <div className={`${s.searchRow} ${s.searchRowMobile}`}>{tools("q-mobile")}</div>
+        {!returning && <div className={s.filterMobile}>{serviceFilter("service-filter-mobile")}</div>}
       </div>
 
       {otherHits.length > 0 && (
@@ -171,7 +185,7 @@ export function OrdersPage() {
       )}
 
       {returning ? (
-        <ReturnsView onOpen={open} />
+        <CustomersView view={customersView} query={query} onView={setCustomersView} onOpen={open} />
       ) : cols.length === 0 ? (
         <EmptyState icon="columns" title="Nenhuma etapa" text="Crie as etapas do quadro da oficina para começar."
           action={<button type="button" className={chipClass} onClick={() => setEditingStages(true)}>Criar etapas</button>} />

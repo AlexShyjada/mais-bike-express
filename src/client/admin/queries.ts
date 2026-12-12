@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CheckinItemDef, SessionUser, DiagnosisInput, DiagnosisRecord, ReturnItem, FollowUp, FollowUpAction, FollowUpKind, Metrics, PaymentEntryInput, PaymentSummary, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
+import type { CheckinItemDef, SessionUser, DiagnosisInput, DiagnosisRecord, CustomerRow, ReturnItem, FollowUp, FollowUpAction, FollowUpKind, Metrics, PaymentEntryInput, PaymentSummary, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
 import { api } from "../lib/api";
 
 export const qk = {
@@ -369,6 +369,7 @@ export function useSetDiscount() {
 
 export const useFollowUps = () => useQuery({ queryKey: ["follow-ups"], queryFn: () => api<FollowUp[]>("/api/follow-ups"), staleTime: 60_000 });
 
+export const useCustomers = () => useQuery({ queryKey: ["follow-ups", "customers"], queryFn: () => api<CustomerRow[]>("/api/follow-ups/customers"), staleTime: 60_000 });
 export const useReturns = () => useQuery({ queryKey: ["follow-ups", "returns"], queryFn: () => api<ReturnItem[]>("/api/follow-ups/returns"), staleTime: 60_000 });
 
 export function useRecordFollowUp() {
