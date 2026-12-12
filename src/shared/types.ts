@@ -72,7 +72,14 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export interface QuestionConfig {
   choices?: string[];
   max_files?: number;
+  /** Perguntas de escolha: oferece "Outro" com texto livre. A resposta fica "Outro: <texto>". */
+  allow_other?: boolean;
 }
+
+/** Prefixo da resposta "Outro (escreva)": legível como está na ficha, no e-mail e nos documentos. */
+export const OTHER_PREFIX = "Outro: ";
+export const isOther = (v: unknown): v is string => typeof v === "string" && v.startsWith(OTHER_PREFIX);
+export const otherText = (v: string) => v.slice(OTHER_PREFIX.length);
 
 export interface Question {
   id: string;

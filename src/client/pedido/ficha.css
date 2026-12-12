@@ -241,3 +241,5 @@ select.input { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg
 .addr-pair.city { grid-template-columns: minmax(0, 1fr) 5.5rem; }
 .addr-pair > div { display: grid; gap: 6px; align-content: start; }
 .addr-pair .sub { margin-top: 0; }
+.other-text { margin-top: 2px; }
+select + .other-text { margin-top: 10px; }

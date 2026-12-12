@@ -37,7 +37,8 @@
 .radio { border-radius: 50%; }
 .box { border-radius: 3px; }
 .index { border: 0; display: grid; place-items: center; font-size: var(--fs-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.addOpt { margin: 0 0 var(--s-2) calc(-1 * var(--s-2)); }
+.optActions { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin: 0 0 var(--s-2) calc(-1 * var(--s-2)); }
+.addOpt { margin: 0; }
 
 .cond { display: grid; gap: var(--s-3); padding: var(--s-3); border-radius: var(--m3-r-sm); background: var(--m3-surface-container-low); }
 .condValues { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
@@ -55,3 +56,6 @@
 
 @media (min-width: 744px) { .foot { border-color: var(--border); gap: var(--s-1); } }
 @media (prefers-reduced-motion: reduce) { .item { transition: none !important; } }
+/* "Outro": linha fixa no fim da lista, com texto livre do cliente */
+.otherPreview { flex: 1; min-height: 48px; display: flex; align-items: center; padding: 0 var(--s-4); border: 1px dashed var(--m3-outline); border-radius: var(--m3-r-xs); color: var(--text-secondary); }
+.otherPreview em { margin-left: 4px; font-style: normal; }

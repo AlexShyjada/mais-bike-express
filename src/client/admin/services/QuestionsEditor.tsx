@@ -221,7 +221,7 @@ function QuestionCard({ q, index, all, problems, onChange, onMove, onDuplicate, 
 
   const setType = (type: QuestionType) => {
     const choices = isChoice(type) ? (q.config.choices?.length ? q.config.choices : ["Opção 1"]) : undefined;
-    onChange({ ...q, type, config: { ...(choices && { choices }), ...(type === "images" && { max_files: q.config.max_files ?? DEFAULT_MAX_FILES }) } });
+    onChange({ ...q, type, config: { ...(choices && { choices }), ...(choices && q.config.allow_other && { allow_other: true }), ...(type === "images" && { max_files: q.config.max_files ?? DEFAULT_MAX_FILES }) } });
   };
 
   return (
@@ -269,7 +269,8 @@ function QuestionCard({ q, index, all, problems, onChange, onMove, onDuplicate, 
         </Field>
 
         {isChoice(q.type) && (
-          <Options q={q} error={choicesErr} onChange={(choices) => onChange({ ...q, config: { choices } })} />
+          <Options q={q} error={choicesErr} onChange={(choices) => onChange({ ...q, config: { ...q.config, choices } })}
+            onOther={(on) => onChange({ ...q, config: { choices: q.config.choices, ...(on && { allow_other: true }) } })} />
         )}
         {q.type === "images" && <MaxFiles value={q.config.max_files ?? DEFAULT_MAX_FILES} onChange={(v) => onChange({ ...q, config: { max_files: v } })} />}
         {q.type === "address" && <p className={s.muted}>O cliente informa o CEP, número e complemento; rua, bairro e cidade vêm do CEP. Para a coleta não precisa: ela já é uma pergunta fixa.</p>}
@@ -320,7 +321,7 @@ function QuestionCard({ q, index, all, problems, onChange, onMove, onDuplicate, 
 
 // ---------- Opções: uma linha por opção (Enter cria a próxima; colar várias linhas cria várias)
 
-function Options({ q, error, onChange }: { q: Question; error?: QuestionProblem; onChange: (choices: string[]) => void }) {
+function Options({ q, error, onChange, onOther }: { q: Question; error?: QuestionProblem; onChange: (choices: string[]) => void; onOther: (on: boolean) => void }) {
   const choices = q.config.choices ?? [];
   const listRef = useRef<HTMLOListElement>(null);
   const [focusAt, setFocusAt] = useState<number | null>(null);
@@ -362,12 +363,24 @@ function Options({ q, error, onChange }: { q: Question; error?: QuestionProblem;
                 <IconButton icon="close" label={`Remover opção ${i + 1}`} disabled={choices.length === 1} onClick={() => remove(i)} />
               </li>
             ))}
+            {q.config.allow_other && (
+              <li className={s.option} data-other>
+                <span className={marker} aria-hidden="true">{q.type === "dropdown" ? choices.length + 1 : null}</span>
+                <span className={s.otherPreview}>Outro: <em>o cliente escreve</em></span>
+                <IconButton icon="close" label="Remover a opção Outro" onClick={() => onOther(false)} />
+              </li>
+            )}
           </ol>
+          <div className={s.optActions}>
           {choices.length < 50 && (
             <Button variant="ghost" size="sm" icon="plus" data-add-opt className={s.addOpt} onClick={() => insert(choices.length, [""])}>
               Adicionar opção
             </Button>
           )}
+          {!q.config.allow_other && (
+            <Button variant="ghost" size="sm" icon="plus" className={s.addOpt} onClick={() => onOther(true)}>Adicionar “Outro”</Button>
+          )}
+          </div>
           <p className={s.muted}>Enter cria a próxima opção. Dá para colar uma lista, uma opção por linha. {plural(choices.filter((c) => c.trim()).length, "opção", "opções")}.</p>
         </>
       )}

@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ARRIVAL_LABELS, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, DEFAULT_LOGISTICS, RETURN_LABELS, addressText, bikeLabel, formatPhone, minToLabel, normalizePhone, visibleQuestions,
+  ARRIVAL_LABELS, isOther, otherText, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, DEFAULT_LOGISTICS, RETURN_LABELS, addressText, bikeLabel, formatPhone, minToLabel, normalizePhone, visibleQuestions,
   type AddressValue, type Arrival, type Logistics, type Question, type ReturnMode, type BikeInput, type BikeKind, type AnswerValue, type PublicDay, type PublicLimits, type PublicOrderResult, type PublicService,
 } from "../../shared/types";
 import { SHOP } from "../../shared/shop";
@@ -187,6 +187,7 @@ export function App() {
       for (const q of visible) {
         const v = draft.answers[q.id];
         if (q.required && isEmpty(v)) e[q.id] = "Resposta obrigatória.";
+        else if ((Array.isArray(v) ? v : [v]).some((x) => isOther(x) && !otherText(x).trim())) e[q.id] = "Escreva sua resposta em Outro.";
         else if (q.type === "address" && !isEmpty(v)) {
           const m = addrProblem(v as AddressValue);
           if (m) e[q.id] = m;

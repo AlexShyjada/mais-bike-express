@@ -11,7 +11,7 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
-  CHECKIN_ITEMS, IMAGE_TYPES, MAX_UPLOAD_BYTES, bikeLabel, parsePage, minToLabel, normalizePhone, visibleQuestions,
+  CHECKIN_ITEMS, IMAGE_TYPES, OTHER_PREFIX, isOther, otherText, MAX_UPLOAD_BYTES, bikeLabel, parsePage, minToLabel, normalizePhone, visibleQuestions,
   type AddressValue, type Answer, type AnswerValue, type ColumnRole, type PublicDay, type PublicOrderResult, type PublicOs, type PublicService, type Question,
 } from "../../shared/types";
 import { addDays, assertSlot, availability, bookStatements, dayStart, isDate, isSlotTaken, localParts, type SlotService } from "../agenda";
@@ -150,12 +150,19 @@ function cleanAnswer(q: Question, raw: unknown): AnswerValue {
     case "long_text": return str(3000);
     case "single_choice":
     case "dropdown": {
-      const s = str(200);
-      if (s && !choices.includes(s)) fail("escolha uma das opções.");
+      const s = str(OTHER_PREFIX.length + 200);
+      if (s && q.config.allow_other && s === OTHER_PREFIX.trim()) fail("escreva sua resposta em Outro.");
+      if (s && q.config.allow_other && isOther(s)) {
+        if (!otherText(s).trim()) fail("escreva sua resposta em Outro.");
+        return s;
+      }
+      if (s && (s.length > 200 || !choices.includes(s))) fail("escolha uma das opções.");
       return s;
     }
     case "multiple_choice": {
-      if (!Array.isArray(raw) || raw.some((x) => typeof x !== "string" || !choices.includes(x))) fail("escolha entre as opções.");
+      const okItem = (x: unknown) => typeof x === "string" && (choices.includes(x) || (!!q.config.allow_other && isOther(x) && x.length <= OTHER_PREFIX.length + 200));
+      if (!Array.isArray(raw) || raw.some((x) => !okItem(x)) || raw.filter(isOther).length > 1) fail("escolha entre as opções.");
+      if ((raw as string[]).some((x) => isOther(x) && !otherText(x).trim())) fail("escreva sua resposta em Outro.");
       return [...new Set(raw as string[])];
     }
     case "date": {
