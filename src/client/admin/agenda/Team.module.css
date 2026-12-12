@@ -53,7 +53,3 @@
 .desktopOnly { display: none; }
 @media (min-width: 744px) { .mobileOnly { display: none !important; } .desktopOnly { display: inline-flex; } }
 
-/* Acesso ao painel */
-.accessText { margin: 0; color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.5; }
-.accessRow { display: grid; gap: var(--s-3); align-items: end; }
-@media (min-width: 744px) { .accessRow { grid-template-columns: 1fr auto; } }

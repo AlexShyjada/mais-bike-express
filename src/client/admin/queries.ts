@@ -153,13 +153,18 @@ export const useAgenda = (calendar: string, from: string, days: number) =>
 
 export const useTeam = () => useQuery({ queryKey: ["team"], queryFn: () => api<TeamData>("/api/team") });
 
+export type LinkDelivery = "email" | "link";
+/** Resposta de convite/redefinição: link só vem quando deliver = "link". */
+export interface LinkResult { sent: boolean; link: string | null; hours: number; mail: boolean }
+
 type TeamAction =
-  | { kind: "create"; name: string; role: StaffRole }
-  | { kind: "update"; id: string; name?: string; role?: StaffRole; active?: boolean }
+  | { kind: "create"; name: string; role: StaffRole; email?: string; invite?: LinkDelivery }
+  | { kind: "update"; id: string; name?: string; role?: StaffRole; active?: boolean; email?: string }
   | { kind: "schedule"; id: string; calendar_id: string; rows: ShiftRow[] }
   | { kind: "timeoff"; id: string; starts_at: number; ends_at: number; reason: string }
   | { kind: "timeoff-delete"; id: string }
-  | { kind: "invite"; id: string; email: string }
+  | { kind: "invite"; id: string; email: string; deliver: LinkDelivery }
+  | { kind: "reset"; id: string; deliver: LinkDelivery }
   | { kind: "revoke"; id: string }
   | { kind: "exception"; body: Omit<ScheduleException, "id"> }
   | { kind: "exception-delete"; id: string };
@@ -169,12 +174,13 @@ export function useTeamAction() {
   return useMutation({
     mutationFn: (a: TeamAction) => {
       switch (a.kind) {
-        case "create": return api<{ id: string }>("/api/team", { method: "POST", body: { name: a.name, role: a.role } });
+        case "create": { const { kind: _k, ...body } = a; return api<{ id: string } & Partial<LinkResult>>("/api/team", { method: "POST", body }); }
         case "update": { const { kind: _k, id, ...body } = a; return api<{ upcoming?: number }>(`/api/team/${id}`, { method: "PATCH", body }); }
         case "schedule": return api(`/api/team/${a.id}/schedule`, { method: "PUT", body: { calendar_id: a.calendar_id, rows: a.rows } });
         case "timeoff": return api<{ conflicts: number }>(`/api/team/${a.id}/time-off`, { method: "POST", body: { starts_at: a.starts_at, ends_at: a.ends_at, reason: a.reason } });
         case "timeoff-delete": return api(`/api/time-off/${a.id}`, { method: "DELETE" });
-        case "invite": return api<{ sent: boolean; mail: boolean }>(`/api/team/${a.id}/access`, { method: "POST", body: { email: a.email } });
+        case "invite": return api<LinkResult>(`/api/team/${a.id}/access`, { method: "POST", body: { email: a.email, deliver: a.deliver } });
+        case "reset": return api<LinkResult>(`/api/team/${a.id}/reset`, { method: "POST", body: { deliver: a.deliver } });
         case "revoke": return api(`/api/team/${a.id}/access`, { method: "DELETE" });
         case "exception": return api(`/api/exceptions`, { method: "POST", body: a.body });
         case "exception-delete": return api(`/api/exceptions/${a.id}`, { method: "DELETE" });

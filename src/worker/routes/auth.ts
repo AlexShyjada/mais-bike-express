@@ -1,7 +1,7 @@
 /**
  * Acesso ao painel (cada pessoa com e-mail e senha):
  *   GET  /api/auth/state        { setup }: true enquanto ninguém tem senha (primeiro acesso)
- *   POST /api/auth/setup        primeira conta, liberada pela senha de instalação (secret ADMIN_PASSWORD)
+ *   POST /api/auth/setup        primeira conta (Adm Master da plataforma), liberada pela senha de instalação (ADMIN_PASSWORD)
  *   POST /api/auth/login        e-mail + senha
  *   POST /api/auth/logout
  *   GET  /api/auth/me           quem está logado
@@ -10,13 +10,13 @@
  *   POST /api/auth/reset        grava a senha nova pelo link e já entra
  *   POST /api/auth/password     troca a senha estando logado
  */
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import type { StaffRole } from "../../shared/types";
+import { canManageTeam, type SessionUser, type StaffRole } from "../../shared/types";
 import type { AppEnv } from "../env";
 import { endSession, requireAdmin, setupPasswordMatches, startSession } from "../auth";
 import { mailEnabled } from "../email/brevo";
-import { sendPasswordLink } from "../email/access";
+import { passwordLink, sendPasswordLink } from "../email/access";
 import { HttpError, now, parseBody, uuid } from "../http";
 import { hashPassword, newToken, passwordProblem, tokenHash, verifyPassword } from "../password";
 import { attemptLimit } from "../ratelimit";
@@ -25,6 +25,8 @@ export const authApi = new Hono<AppEnv>();
 
 export const RESET_HOURS = 1;
 export const INVITE_HOURS = 72;
+/** Link de redefinição copiado pelo dono(a) para mandar por WhatsApp. */
+export const RESET_LINK_HOURS = 24;
 const MAX_LINKS_PER_HOUR = 3;
 /** Hash de mentira: com e-mail inexistente a resposta demora o mesmo que com senha errada. */
 const DUMMY_HASH = "100000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
@@ -33,8 +35,8 @@ const email = z.string().trim().toLowerCase().email("Digite um e-mail válido.")
 const slow = () => new Promise((r) => setTimeout(r, 400));
 const origin = (url: string) => new URL(url).origin;
 
-type UserRow = { id: string; name: string; email: string; role: StaffRole; password_hash: string | null };
-const publicUser = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role });
+type UserRow = { id: string; name: string; email: string; role: StaffRole; platform_admin: number; password_hash: string | null };
+const publicUser = (u: UserRow): SessionUser => ({ id: u.id, name: u.name, email: u.email, role: u.role, admin: !!u.platform_admin });
 
 async function needsSetup(db: D1Database) {
   const row = await db.prepare("SELECT 1 FROM users WHERE password_hash IS NOT NULL AND active = 1 LIMIT 1").first();
@@ -67,19 +69,20 @@ authApi.post("/setup", attemptLimit("setup"), async (c) => {
   const existing = await db.prepare("SELECT id FROM users WHERE email = ?").bind(b.email).first<{ id: string }>();
   const id = existing?.id ?? uuid();
   if (existing) {
-    await db.prepare("UPDATE users SET name = ?, password_hash = ?, role = 'owner', active = 1, last_login_at = ?, updated_at = ? WHERE id = ?")
+    await db.prepare("UPDATE users SET name = ?, password_hash = ?, platform_admin = 1, active = 1, last_login_at = ?, updated_at = ? WHERE id = ?")
       .bind(b.name, hash, t, t, id).run();
   } else {
-    await db.prepare("INSERT INTO users (id, name, email, password_hash, role, active, created_at, updated_at, last_login_at) VALUES (?,?,?,?,'owner',1,?,?,?)")
+    await db.prepare("INSERT INTO users (id, name, email, password_hash, role, platform_admin, active, created_at, updated_at, last_login_at) VALUES (?,?,?,?,'staff',1,1,?,?,?)")
       .bind(id, b.name, b.email, hash, t, t, t).run();
   }
   await startSession(c, { id, password_hash: hash });
-  return c.json({ user: { id, name: b.name, email: b.email, role: "owner" as StaffRole } }, 201);
+  const user = await db.prepare("SELECT id, name, email, role, platform_admin, password_hash FROM users WHERE id = ?").bind(id).first<UserRow>();
+  return c.json({ user: publicUser(user!) }, 201);
 });
 
 authApi.post("/login", attemptLimit("login"), async (c) => {
   const b = await parseBody(c, z.object({ email, password: z.string().min(1, "Digite a senha.") }));
-  const user = await c.env.DB.prepare("SELECT id, name, email, role, password_hash FROM users WHERE email = ? AND active = 1")
+  const user = await c.env.DB.prepare("SELECT id, name, email, role, platform_admin, password_hash FROM users WHERE email = ? AND active = 1")
     .bind(b.email).first<UserRow>();
   const ok = await verifyPassword(b.password, user?.password_hash ?? DUMMY_HASH);
   if (!user?.password_hash || !ok) {
@@ -96,29 +99,41 @@ authApi.post("/logout", (c) => {
   return c.json({ ok: true });
 });
 
+/** Só o Adm Master e o dono(a) gerenciam a equipe e os acessos. */
+export const requireOwner: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!canManageTeam(c.get("user"))) throw new HttpError(403, "Só o Adm Master ou o dono(a) da oficina pode fazer isso.");
+  await next();
+};
+
 authApi.get("/me", requireAdmin, (c) => c.json({ user: c.get("user") }));
 
-/** Cria o link (convite ou redefinição) e manda por e-mail. Devolve false se passou do limite. */
+/**
+ * Cria o link (convite ou redefinição). deliver "email" manda pelo Brevo; "link" devolve o endereço
+ * para o dono(a) mandar por WhatsApp (vale mais tempo, porque a pessoa pode demorar a abrir).
+ * Só o link mais novo de cada pessoa vale. Devolve limited se passou do limite da última hora
+ * (3 pelo "esqueci a senha"; quem gerencia a equipe tem mais folga).
+ */
 export async function issuePasswordLink(
   env: AppEnv["Bindings"], url: string, user: { id: string; name: string; email: string },
-  purpose: "reset" | "invite", invitedBy?: string,
+  purpose: "reset" | "invite", opts: { invitedBy?: string; deliver?: "email" | "link"; maxPerHour?: number } = {},
 ) {
   const db = env.DB;
   const t = now();
+  const deliver = opts.deliver ?? "email";
   const recent = await db.prepare("SELECT COUNT(*) AS n FROM password_tokens WHERE user_id = ? AND created_at > ?")
     .bind(user.id, t - 60 * 60 * 1000).first<{ n: number }>();
-  if ((recent?.n ?? 0) >= MAX_LINKS_PER_HOUR) return { sent: false, limited: true };
-  const hours = purpose === "reset" ? RESET_HOURS : INVITE_HOURS;
+  if ((recent?.n ?? 0) >= (opts.maxPerHour ?? MAX_LINKS_PER_HOUR)) return { sent: false, limited: true, link: null, hours: 0 };
+  const hours = purpose === "invite" ? INVITE_HOURS : deliver === "link" ? RESET_LINK_HOURS : RESET_HOURS;
   const token = await newToken();
   await db.batch([
-    // Só o link mais novo vale
     db.prepare("UPDATE password_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(t, user.id),
     db.prepare("INSERT INTO password_tokens (token_hash, user_id, purpose, expires_at, created_at) VALUES (?,?,?,?,?)")
       .bind(token.hash, user.id, purpose, t + hours * 60 * 60 * 1000, t),
     db.prepare("DELETE FROM password_tokens WHERE expires_at < ?").bind(t - 7 * 24 * 60 * 60 * 1000),
   ]);
-  const sent = await sendPasswordLink(env, origin(url), user, purpose, token.raw, hours, invitedBy);
-  return { sent, limited: false };
+  if (deliver === "link") return { sent: false, limited: false, link: passwordLink(origin(url), token.raw), hours };
+  const sent = await sendPasswordLink(env, origin(url), user, purpose, token.raw, hours, opts.invitedBy);
+  return { sent, limited: false, link: null, hours };
 }
 
 authApi.post("/forgot", attemptLimit("forgot"), async (c) => {
@@ -134,7 +149,7 @@ authApi.post("/forgot", attemptLimit("forgot"), async (c) => {
 async function findToken(db: D1Database, raw: string) {
   if (!raw || raw.length > 100) return null;
   return db.prepare(
-    `SELECT t.token_hash, t.purpose, t.expires_at, t.used_at, u.id, u.name, u.email, u.role, u.password_hash
+    `SELECT t.token_hash, t.purpose, t.expires_at, t.used_at, u.id, u.name, u.email, u.role, u.platform_admin, u.password_hash
      FROM password_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND u.active = 1`
   ).bind(await tokenHash(raw)).first<UserRow & { token_hash: string; purpose: "reset" | "invite"; expires_at: number; used_at: number | null }>();
 }

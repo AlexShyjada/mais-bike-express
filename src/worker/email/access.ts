@@ -3,12 +3,14 @@ import type { Env } from "../env";
 import { sendMail } from "./brevo";
 import { render } from "./templates";
 
+export const passwordLink = (origin: string, token: string) => `${origin}/painel/nova-senha?token=${encodeURIComponent(token)}`;
+
 export async function sendPasswordLink(
   env: Env, origin: string,
   to: { email: string; name: string },
   purpose: "reset" | "invite", token: string, hours: number, invitedBy?: string,
 ) {
-  const href = `${origin}/painel/nova-senha?token=${encodeURIComponent(token)}`;
+  const href = passwordLink(origin, token);
   const first = to.name.trim().split(/\s+/)[0] || to.name;
   const prazo = hours >= 24 ? `${Math.round(hours / 24)} dias` : hours === 1 ? "1 hora" : `${hours} horas`;
   const l = purpose === "reset"
