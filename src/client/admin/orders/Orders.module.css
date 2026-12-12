@@ -182,6 +182,7 @@
 .inlineCheck input { width: 20px; height: 20px; }
 .cardLogistics { display: inline-flex; align-items: center; gap: 4px; }
 .addr > legend { margin-bottom: var(--s-2); }
+.addrPair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--s-3); }
 .inlineCheck input { accent-color: var(--text); }
 
 /* Checklist do mecânico */

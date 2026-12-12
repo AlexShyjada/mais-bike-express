@@ -225,10 +225,10 @@ function AnswerView({ a }: { a: Answer }) {
   if (v == null || v === "" || (Array.isArray(v) && !v.length)) return <span className={s.muted}>Sem resposta</span>;
   if (a.type === "address") {
     const ad = v as AddressValue;
-    const q = encodeURIComponent(`${ad.street}, ${ad.district}, Salvador - BA`);
+    const q = encodeURIComponent(mapQuery(ad));
     return (
       <>
-        {ad.street}<br />{ad.district}{ad.reference && <><br /><span className={s.muted}>Ref.: {ad.reference}</span></>}
+        {streetLine(ad)}<br />{[ad.district, cityLine(ad)].filter(Boolean).join(" · ")}{ad.cep && <><br />CEP {formatCep(ad.cep)}</>}{ad.reference && <><br /><span className={s.muted}>Ref.: {ad.reference}</span></>}
         <br /><a href={`https://www.google.com/maps/search/?api=1&query=${q}`} target="_blank" rel="noopener">Abrir no mapa</a>
       </>
     );

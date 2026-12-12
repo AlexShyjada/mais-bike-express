@@ -35,9 +35,14 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
 
 /** Resposta de uma pergunta do tipo "address" (endereço estruturado: ajuda a agrupar coletas por bairro). */
 export interface AddressValue {
-  street: string; // rua, número e complemento
+  street: string; // rua (em endereços antigos: rua, número e complemento)
   district: string; // bairro
   reference: string; // ponto de referência
+  cep?: string; // só dígitos; preenche rua, bairro e cidade pelo ViaCEP
+  number?: string; // número ("s/n" vale)
+  complement?: string; // apto, bloco, casa…
+  city?: string;
+  state?: string; // UF
 }
 
 /** Mostra a pergunta só quando outra pergunta (anterior) tem uma das respostas indicadas.
@@ -808,8 +813,14 @@ export interface Logistics {
 export const DEFAULT_LOGISTICS: Logistics = { arrival: "shop", return: "shop", pickup_address: null, delivery_address: null, note: "" };
 /** Serviço que configura a coleta (agenda, duração, taxa): o publicado com appointment_kind = 'pickup'. */
 export interface PickupConfig { service_id: string; name: string; price_from_cents: number | null; duration_min: number | null }
+/** "Rua X, 123, apto 2" (endereços antigos já trazem número e complemento na rua). */
+export const streetLine = (a: AddressValue) => [a.street, a.number, a.complement].map((x) => x?.trim()).filter(Boolean).join(", ");
+export const cityLine = (a: AddressValue) => [a.city, a.state].filter(Boolean).join("/");
+export const formatCep = (d: string | undefined) => { const x = (d ?? "").replace(/\D/g, "").slice(0, 8); return x.length > 5 ? `${x.slice(0, 5)}-${x.slice(5)}` : x; };
 export const addressText = (a: AddressValue | null | undefined) =>
-  a ? [a.street, a.district, a.reference && `Ref.: ${a.reference}`].filter(Boolean).join(" · ") : "";
+  a ? [streetLine(a), a.district, cityLine(a), a.cep && `CEP ${formatCep(a.cep)}`, a.reference && `Ref.: ${a.reference}`].filter(Boolean).join(" · ") : "";
+/** Busca no mapa: rua e número, bairro, cidade (Salvador quando não informada). */
+export const mapQuery = (a: AddressValue) => [streetLine(a), a.district, a.city ? cityLine(a).replace("/", " - ") : "Salvador - BA"].filter(Boolean).join(", ");
 
 /** GET /api/public/os/:token — página do cliente (/acompanhar?c=token). */
 export interface PublicOs {
