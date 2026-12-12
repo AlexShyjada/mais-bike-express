@@ -479,51 +479,98 @@ function ReviewRow({ label, value, onEdit }: { label: string; value: string; onE
   );
 }
 
+const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const ymd = (y: number, m: number, d: number) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
+const todayIso = () => { const n = new Date(); return ymd(n.getFullYear(), n.getMonth(), n.getDate()); };
+const monthOf = (iso: string) => iso.slice(0, 7);
+const shiftMonth = (ym: string, delta: number) => { const [y, m] = ym.split("-").map(Number); const d = new Date(Date.UTC(y, m - 1 + delta, 1)); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`; };
+
+/**
+ * Dia e horário: calendário do mês (HIG/M3 date picker) com setas de mês; só os dias com horário livre ficam ativos.
+ * Os horários do dia escolhido aparecem abaixo. Cada mês é buscado uma vez (até 31 dias por chamada).
+ */
 function SlotPicker({ service, slot, error, onPick, headingRef }: {
   service: PublicService; slot: Slot | null; error?: string; onPick: (s: Slot) => void; headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
-  const [days, setDays] = useState<PublicDay[] | null>(null);
+  const today = todayIso();
+  const [month, setMonth] = useState(() => monthOf(slot?.date ?? today));
+  const [byMonth, setByMonth] = useState<Record<string, PublicDay[]>>({});
+  const [lastDate, setLastDate] = useState<string | null>(null);
   const [fail, setFail] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(slot?.date ?? null);
+  const autoAdvanced = useRef(false);
 
   useEffect(() => {
-    api<{ days: PublicDay[] }>(`/api/public/services/${service.id}/days?days=14`)
+    if (byMonth[month]) return;
+    const [y, m] = month.split("-").map(Number);
+    const first = `${month}-01`;
+    const from = first > today ? first : today;
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const count = daysInMonth - Number(from.slice(8)) + 1;
+    let alive = true;
+    api<{ days: PublicDay[]; last_date?: string }>(`/api/public/services/${service.id}/days?from=${from}&days=${count}`)
       .then((d) => {
-        setDays(d.days);
-        setDay((cur) => cur ?? d.days.find((x) => x.slots.length)?.date ?? null);
+        if (!alive) return;
+        setByMonth((b) => ({ ...b, [month]: d.days }));
+        if (d.last_date) setLastDate(d.last_date);
+        const firstFree = d.days.find((x) => x.slots.length)?.date ?? null;
+        // Primeira abertura: se o mês atual já não tem horário, pula para o próximo
+        if (!autoAdvanced.current && !firstFree && (!d.last_date || shiftMonth(month, 1) <= monthOf(d.last_date))) { autoAdvanced.current = true; setMonth(shiftMonth(month, 1)); return; }
+        autoAdvanced.current = true;
+        setDay((cur) => cur ?? firstFree);
       })
-      .catch((e) => setFail(errorMessage(e)));
-  }, [service.id]);
+      .catch((e) => alive && setFail(errorMessage(e)));
+    return () => { alive = false; };
+  }, [service.id, month]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const current = days?.find((d) => d.date === day);
+  const days = byMonth[month];
+  const map = new Map((days ?? []).map((d) => [d.date, d]));
+  const current = day ? Object.values(byMonth).flat().find((d) => d.date === day) : undefined;
   const hours = service.duration_min ? (service.duration_min >= 60 ? `~${Math.round(service.duration_min / 60)}h` : `${service.duration_min} min`) : null;
-  const noneAtAll = days && !days.some((d) => d.slots.length);
+  const [y, m] = month.split("-").map(Number);
+  const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const total = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const canPrev = month > monthOf(today);
+  const canNext = !lastDate || shiftMonth(month, 1) <= monthOf(lastDate);
+  const freeThisMonth = days?.some((d) => d.slots.length);
+  const pick = (iso: string) => { setDay(iso); };
 
   return (
     <>
       <h1 className="title" ref={headingRef} tabIndex={-1}>{service.appointment_kind === "pickup" ? "Quando a gente busca a sua bike?" : "Qual o melhor horário?"}</h1>
       {fail && <p className="error" role="alert">{fail}</p>}
-      {!days && !fail && <p className="lead" role="status">Buscando horários livres…</p>}
-      {noneAtAll && <p className="lead">Não há horários livres nos próximos dias. {SHOP.whatsapp ? "Chama a gente no WhatsApp que a gente encaixa." : "Tente de novo mais tarde."}</p>}
-      {days && !noneAtAll && (
+      <div className="cal" role="group" aria-labelledby="cal-month">
+        <div className="cal-head">
+          <button type="button" className="cal-nav" aria-label="Mês anterior" disabled={!canPrev} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
+          <div className="cal-month" id="cal-month" aria-live="polite">{MONTHS[m - 1]} {y}</div>
+          <button type="button" className="cal-nav" aria-label="Próximo mês" disabled={!canNext} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
+        </div>
+        <div className="cal-grid" role="radiogroup" aria-label={`Dias de ${MONTHS[m - 1]}`}>
+          {WEEKDAYS.map((w, i) => <span key={i} className="cal-w" aria-hidden="true">{w.slice(0, 1).toUpperCase()}</span>)}
+          {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} aria-hidden="true" />)}
+          {Array.from({ length: total }, (_, i) => {
+            const iso = ymd(y, m - 1, i + 1);
+            const d = map.get(iso);
+            const off = !d || !d.slots.length;
+            return (
+              <button type="button" role="radio" key={iso} className="cal-day" aria-checked={iso === day} disabled={off} data-today={iso === today || undefined}
+                aria-label={`${WEEKDAYS_LONG[new Date(iso + "T12:00:00Z").getUTCDay()]}, ${i + 1} de ${MONTHS[m - 1]}${off ? ", sem horários" : ""}`} onClick={() => pick(iso)}>
+                {i + 1}
+              </button>
+            );
+          })}
+        </div>
+        {!days && !fail && <p className="hint" role="status">Buscando horários livres…</p>}
+        {days && !freeThisMonth && <p className="hint">Sem horários livres neste mês.{canNext ? " Veja o próximo." : SHOP.whatsapp ? " Chama a gente no WhatsApp que a gente encaixa." : ""}</p>}
+      </div>
+      {current && current.slots.length > 0 && (
         <>
-          <div className="label" id="day-label">Dia</div>
-          <div className="days" role="radiogroup" aria-labelledby="day-label">
-            {days.map((d) => {
-              const dt = new Date(d.date + "T12:00:00Z");
-              const off = !d.slots.length;
-              return (
-                <button type="button" role="radio" key={d.date} aria-checked={d.date === day} disabled={off} className="day"
-                  aria-label={`${WEEKDAYS_LONG[d.weekday]}, ${dt.getUTCDate()}${off ? ", sem horários" : ""}`} onClick={() => setDay(d.date)}>
-                  <span className="day-w">{WEEKDAYS[d.weekday]}</span>
-                  <span className="day-n">{String(dt.getUTCDate()).padStart(2, "0")}</span>
-                </button>
-              );
-            })}
+          <div className="label" id="slot-label">
+            {WEEKDAYS_LONG[current.weekday]}, {Number(current.date.slice(8))} de {MONTHS[Number(current.date.slice(5, 7)) - 1]}{hours && ` · cada ${service.appointment_kind === "pickup" ? "coleta" : "atendimento"} leva ${hours}`}
           </div>
-          <div className="label" id="slot-label">Horário{hours && ` · cada ${service.appointment_kind === "pickup" ? "coleta" : "atendimento"} leva ${hours}`}</div>
           <div className="slots" role="radiogroup" aria-labelledby="slot-label" data-field="slot">
-            {current?.slots.map((s) => {
+            {current.slots.map((s) => {
               const on = slot?.date === current.date && slot.start_min === s.start_min;
               return (
                 <button type="button" role="radio" key={s.start_min} aria-checked={on} className="slot" onClick={() => onPick({ date: current.date, start_min: s.start_min })}>
@@ -533,9 +580,9 @@ function SlotPicker({ service, slot, error, onPick, headingRef }: {
             })}
           </div>
           <p className="hint">Só aparecem horários com alguém livre da equipe.</p>
-          {error && <p className="error" role="alert">{error}</p>}
         </>
       )}
+      {error && <p className="error" role="alert">{error}</p>}
     </>
   );
 }
