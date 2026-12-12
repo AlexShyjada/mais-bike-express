@@ -67,8 +67,15 @@ publicApi.use("*", async (c, next) => {
 });
 
 publicApi.get("/services", async (c) => {
-  const { results } = await c.env.DB.prepare(VERSION_SELECT + " ORDER BY s.position, v.name").all<VersionRow>();
-  return c.json({ services: results.map(toPublic), limits: { max_upload_bytes: MAX_UPLOAD_BYTES, image_types: IMAGE_TYPES } });
+  const [svc, cats] = await c.env.DB.batch([
+    c.env.DB.prepare(VERSION_SELECT + " ORDER BY s.position, v.name"),
+    // Mesma ordem do site (/servicos): o formulário agrupa a lista por categoria
+    c.env.DB.prepare("SELECT id, label FROM service_categories ORDER BY position, label"),
+  ]);
+  return c.json({
+    services: (svc.results as VersionRow[]).map(toPublic), categories: cats.results as { id: string; label: string }[],
+    limits: { max_upload_bytes: MAX_UPLOAD_BYTES, image_types: IMAGE_TYPES },
+  });
 });
 
 publicApi.get("/services/:id/days", async (c) => {
@@ -122,6 +129,8 @@ const orderSchema = z.object({
   /** Serviços a mais na mesma visita (sem horário próprio; as perguntas deles a oficina faz na entrada). */
   extra_service_version_ids: z.array(z.string().min(1).max(64)).max(5).default([]),
   answers: z.record(z.string(), z.unknown()).default({}),
+  /** Respostas dos serviços a mais, por versão (cada um tem as suas perguntas). */
+  extra_answers: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
   slot: z.object({ date: z.string(), start_min: z.number().int().min(0).max(24 * 60) }).nullable().optional(),
   /** Como a bike chega e volta. Com arrival "pickup", o slot é o da coleta. */
   logistics: logisticsSchema.optional(),
@@ -198,6 +207,17 @@ function cleanAnswer(q: Question, raw: unknown): AnswerValue {
   }
 }
 
+/** Respostas válidas das perguntas visíveis. Com prefix, os erros apontam para "<serviço>:<pergunta>" (serviços a mais). */
+function collectAnswers(questions: Question[], raw: Record<string, AnswerValue>, prefix?: string): Answer[] {
+  const out: Answer[] = [];
+  for (const q of visibleQuestions(questions, raw)) {
+    const value = cleanAnswer(prefix ? { ...q, id: `${prefix}:${q.id}` } : q, raw[q.id]);
+    out.push({ question_id: q.id, label: q.label, type: q.type, ...(q.config.choices && { choices: q.config.choices }), value });
+  }
+  return out;
+}
+const imageIds = (list: Answer[]) => list.filter((a) => a.type === "images").flatMap((a) => (a.value as string[] | null) ?? []);
+
 publicApi.post("/orders", async (c) => {
   const body = await parseBody(c, orderSchema);
   if (body.website) return c.json({ number: 0, service_name: "", slot: null, slot_kind: null, logistics: parseLogistics(null) } satisfies PublicOrderResult, 201); // robô
@@ -219,15 +239,8 @@ publicApi.post("/orders", async (c) => {
   const questions = JSON.parse(row.questions) as Question[];
 
   // Respostas: só as perguntas visíveis contam; as ocultas são descartadas
-  const raw = body.answers as Record<string, AnswerValue>;
-  const answers: Answer[] = [];
-  const values: Record<string, AnswerValue> = {};
-  for (const q of visibleQuestions(questions, raw)) {
-    const value = cleanAnswer(q, raw[q.id]);
-    values[q.id] = value;
-    answers.push({ question_id: q.id, label: q.label, type: q.type, ...(q.config.choices && { choices: q.config.choices }), value });
-  }
-  const uploadIds = questions.filter((q) => q.type === "images").flatMap((q) => (values[q.id] as string[] | null) ?? []);
+  const answers = collectAnswers(questions, body.answers as Record<string, AnswerValue>);
+  const uploadIds = imageIds(answers);
   if (uploadIds.length) {
     const ok = await db.prepare(
       `SELECT COUNT(*) AS n FROM uploads WHERE order_id IS NULL AND id IN (${uploadIds.map(() => "?").join(",")})`
@@ -276,6 +289,18 @@ publicApi.post("/orders", async (c) => {
     if (x.scheduling_mode === "slot" || x.service_id === row.service_id) continue;
     extras.push(x);
   }
+  // Perguntas de cada serviço a mais (fotos delas também entram no pedido)
+  const extraAnswers = extras.map((x) => {
+    const list = collectAnswers(JSON.parse(x.questions) as Question[], (body.extra_answers[x.version_id] ?? {}) as Record<string, AnswerValue>, x.service_id);
+    uploadIds.push(...imageIds(list));
+    return list;
+  });
+  if (extraAnswers.some((l) => imageIds(l).length)) {
+    const ok = await db.prepare(
+      `SELECT COUNT(*) AS n FROM uploads WHERE order_id IS NULL AND id IN (${uploadIds.map(() => "?").join(",")})`
+    ).bind(...uploadIds).first<number>("n");
+    if (ok !== uploadIds.length) throw new HttpError(422, "Alguma foto expirou. Envie de novo.", { fields: { images: "expirada" } });
+  }
 
   // Entra na primeira etapa do quadro da oficina
   const firstCol = await db.prepare("SELECT id FROM columns WHERE service_id IS NULL ORDER BY position LIMIT 1").first<string>("id");
@@ -318,8 +343,8 @@ publicApi.post("/orders", async (c) => {
     ).bind(itemId, orderId, row.service_id, row.version_id, row.name, JSON.stringify(answers), row.price_from_cents, t),
     ...extras.map((x, i) => db.prepare(
       `INSERT INTO order_items (id, order_id, service_id, service_version_id, service_name, position, answers, price_cents, created_at)
-       VALUES (?,?,?,?,?,?,'[]',?,?)`
-    ).bind(uuid(), orderId, x.service_id, x.version_id, x.name, i + 1, x.price_from_cents, t)),
+       VALUES (?,?,?,?,?,?,?,?,?)`
+    ).bind(uuid(), orderId, x.service_id, x.version_id, x.name, i + 1, JSON.stringify(extraAnswers[i]), x.price_from_cents, t)),
     ...(uploadIds.length
       ? [db.prepare(`UPDATE uploads SET order_id = ? WHERE order_id IS NULL AND id IN (${uploadIds.map(() => "?").join(",")})`).bind(orderId, ...uploadIds)]
       : []),
