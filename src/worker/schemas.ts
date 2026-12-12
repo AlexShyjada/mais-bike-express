@@ -3,8 +3,6 @@ import { CHOICE_TYPES, COLUMN_COLORS, EMPTY_PAGE, QUESTION_TYPES, SERVICE_CATEGO
 
 const text = (max: number) => z.string().trim().max(max);
 
-export const loginSchema = z.object({ password: z.string() });
-
 export const questionSchema = z
   .object({
     id: z.string().regex(/^[\w-]{1,64}$/).optional(),

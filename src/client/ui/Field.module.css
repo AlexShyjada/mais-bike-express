@@ -32,13 +32,16 @@ fieldset.field { border: 0; padding: 0; margin: 0; }
 .float { position: relative; }
 .floatLabel {
   position: absolute; left: 12px; top: 16px; padding: 0 4px;
-  color: var(--text-secondary); background: var(--surface); pointer-events: none;
+  color: var(--text-secondary); background: var(--float-label-bg, var(--surface)); pointer-events: none;
   transform-origin: left top; transition: transform 150ms var(--m3-ease), color 150ms;
 }
 .float .control:focus + .floatLabel,
 .float .control:not(:placeholder-shown) + .floatLabel { transform: translateY(-24px) scale(0.75); }
 .float .control:focus + .floatLabel { color: var(--m3-primary); }
 .float .control[aria-invalid="true"] + .floatLabel { color: var(--error); }
+/* Ação no fim do campo (ex.: mostrar senha): alvo de 48px, sem cobrir o texto */
+.float.hasTrailing .control { padding-right: 56px; }
+.trailing { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; }
 
 /* Escolhas: lista M3 (linha 56dp, controle à esquerda, camada de estado) */
 .choices { display: grid; gap: 0; }

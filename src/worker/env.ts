@@ -1,3 +1,5 @@
+import type { SessionUser } from "../shared/types";
+
 export interface Env {
   DB: D1Database;
   /** Opcional: sem R2 ativado, as imagens vão para o D1 (storage.ts). */
@@ -12,8 +14,11 @@ export interface Env {
   /** Quem recebe o aviso de pedido novo (um ou mais e-mails separados por vírgula). */
   SHOP_NOTIFY_EMAIL?: string;
   ASSETS: Fetcher;
-  ADMIN_PASSWORD: string;
+  /** Senha de instalação: só cria a primeira conta do painel. Depois disso, cada pessoa entra com e-mail e senha. */
+  ADMIN_PASSWORD?: string;
   SESSION_SECRET?: string;
 }
 
-export type AppEnv = { Bindings: Env };
+export type { SessionUser } from "../shared/types";
+
+export type AppEnv = { Bindings: Env; Variables: { user: SessionUser } };
