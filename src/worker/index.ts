@@ -8,7 +8,7 @@ import type { AppEnv, Env } from "./env";
 import { HttpError, now, parseBody } from "./http";
 import { requireAdmin } from "./auth";
 import { authApi } from "./routes/auth";
-import { deleteFiles, getFile, storageStatus } from "./storage";
+import { THUMB_WIDTHS, deleteFiles, getFile, storageStatus } from "./storage";
 import { columns } from "./routes/columns";
 import { followUpsApi, metricsApi } from "./routes/loyalty";
 import { publicApi } from "./routes/public";
@@ -81,14 +81,20 @@ app.get("/files/:id", requireAdmin, async (c) => {
   const row = await c.env.DB.prepare("SELECT * FROM uploads WHERE id = ?").bind(c.req.param("id"))
     .first<{ r2_key: string; content_type: string; size: number; filename: string }>();
   if (!row) throw new HttpError(404, "Arquivo não encontrado.");
-  const obj = await getFile(c.env, row.r2_key);
+  // ?w=480|960: miniatura otimizada (só na Cloudinary; nos outros armazenamentos vem a foto inteira)
+  const w = Number(c.req.query("w"));
+  const width = THUMB_WIDTHS.find((x) => x === w);
+  const obj = await getFile(c.env, row.r2_key, { width, accept: c.req.header("accept") });
   if (!obj) throw new HttpError(404, "Arquivo não encontrado.");
   const filename = (row.filename || "imagem").replace(/[^\w.\- ]/g, "_");
+  const size = obj.contentType ? obj.size : (obj.size || row.size);
   return new Response(obj.body, {
     headers: {
-      "content-type": row.content_type,
-      "content-length": String(row.size),
-      "cache-control": "private, max-age=86400",
+      "content-type": obj.contentType ?? row.content_type,
+      ...(size ? { "content-length": String(size) } : {}),
+      // A foto de um id nunca muda: o navegador pode guardar por uma semana sem perguntar de novo
+      "cache-control": "private, max-age=604800, immutable",
+      ...(obj.contentType ? { vary: "Accept" } : {}),
       "content-disposition": `inline; filename="${filename}"`,
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
