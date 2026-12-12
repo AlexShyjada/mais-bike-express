@@ -1,5 +1,5 @@
 /**
- * Formulário de pedido público (/pedido), na linha "Ficha de oficina".
+ * Formulário de pedido público (/pedido), na linguagem visual do site público.
  * Etapas: Seus dados → Serviço → Sobre a bike (perguntas do serviço) → Chegada e volta (se a oficina faz coleta)
  * → Horário (o da coleta, ou o do serviço com agenda) → Revisão → Confirmação.
  * Coleta e entrega não são serviços: são a logística de toda OS. O serviço "Coleta" só configura agenda e taxa. Cada etapa vira uma entrada no histórico, então o voltar do celular funciona.
@@ -443,9 +443,9 @@ function Page({ children, onBack }: { children: React.ReactNode; onBack?: () => 
           </button>
         ) : <span />}
         <a href="/" className="brand" aria-label={`${SHOP.name} — início`}>
-          <svg viewBox={LOGO_VIEWBOX} aria-hidden="true"><path fill="currentColor" d={LOGO_MAIS} /><path fill="#C4EF3B" d={LOGO_BAR} /><path fill="currentColor" d={LOGO_BIKEXPRESS} /></svg>
-          <span>Ordem de serviço</span>
+          <svg viewBox={LOGO_VIEWBOX} aria-hidden="true"><path fill="currentColor" d={LOGO_MAIS} /><path fill="#C4EF3B" d={LOGO_BAR} /><path fill="#0B0B0B" d={LOGO_BIKEXPRESS} /></svg>
         </a>
+        <span className="top-chip">Pedido de serviço</span>
       </header>
       <main>{children}</main>
     </div>

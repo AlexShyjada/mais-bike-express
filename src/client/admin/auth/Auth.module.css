@@ -1,0 +1,123 @@
+/*
+ * Telas de acesso.
+ * Celular (M3): foto da oficina em faixa no topo, conteúdo em página branca como na Papeloteca.
+ * Tablet: cartão da Papeloteca centralizado sobre cinza.
+ * Desktop (≥1024): foto à esquerda (metade da tela) e o mesmo cartão à direita.
+ */
+.page { min-height: 100dvh; display: flex; flex-direction: column; background: var(--surface); }
+
+/* ---------- Foto */
+.art {
+  position: relative; overflow: hidden; flex: none;
+  height: calc(clamp(196px, 30dvh, 300px) + var(--safe-top));
+  border-radius: 0 0 var(--m3-r-xl) var(--m3-r-xl);
+  background: #0b0b0b; color: #fff;
+}
+.photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; }
+.art::after { /* escurece embaixo para o texto e no topo para o logo */
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,.55) 0%, rgba(0,0,0,0) 38%, rgba(0,0,0,0) 55%, rgba(0,0,0,.72) 100%);
+}
+.artLogo { position: absolute; z-index: 1; top: calc(var(--s-5) + var(--safe-top)); left: var(--s-5); }
+.artLogo svg { color: #fff; height: 32px; }
+.artCaption { position: absolute; z-index: 1; left: var(--s-5); right: var(--s-5); bottom: var(--s-4); }
+.kicker {
+  display: inline-block; margin: 0;
+  font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--ink); background: var(--lime); padding: 4px 8px; border-radius: 4px;
+}
+.tagline { display: none; }
+
+/* ---------- Conteúdo */
+.panel { flex: 1; display: flex; justify-content: center; padding: var(--s-6) var(--s-5) calc(var(--s-6) + var(--safe-bottom)); }
+.box { width: 100%; max-width: 400px; }
+.logo { display: none; }
+.form { display: flex; flex-direction: column; outline: none; }
+.head { margin-bottom: var(--s-5); }
+.title { margin: 0; font-size: var(--fs-2xl); line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; }
+.sub { color: var(--text-secondary); margin: var(--s-2) 0 0; line-height: 1.5; }
+.sub strong { color: var(--text); font-weight: 600; word-break: break-all; }
+.badge {
+  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; margin-bottom: var(--s-4);
+  background: var(--lime); color: var(--ink);
+}
+.fields { display: flex; flex-direction: column; gap: var(--s-4); }
+.submit { margin-top: var(--s-5); }
+.inline { display: flex; justify-content: flex-end; margin-top: var(--s-2); }
+.inline + .submit { margin-top: var(--s-3); }
+
+/* Link de texto (sublinhado, cor do texto: o lime nunca vira texto sobre fundo claro) */
+.textLink {
+  border: 0; background: none; padding: 12px 4px; margin: -12px -4px; min-height: 44px;
+  font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--text);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.textLink:hover { text-decoration-thickness: 2px; }
+.textLink:disabled { color: var(--text-secondary); text-decoration: none; cursor: default; }
+.textLink:focus-visible, .back:focus-visible, .reveal:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 4px; }
+
+.back {
+  align-self: center; display: inline-flex; align-items: center; gap: var(--s-1);
+  margin-top: var(--s-4); min-height: 44px; padding: 0 var(--s-3);
+  border: 0; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--text);
+  text-decoration: none; cursor: pointer; border-radius: var(--r-pill);
+}
+.back:hover { background: var(--surface-hover); }
+
+.reveal {
+  width: 44px; height: 44px; display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer;
+}
+.reveal:hover { color: var(--text); background: var(--surface-hover); }
+
+.rules { list-style: none; margin: var(--s-3) 0 0; padding: 0; display: grid; gap: var(--s-1); font-size: var(--fs-sm); color: var(--text-secondary); }
+.rules li { display: flex; align-items: center; gap: var(--s-2); }
+.rules li[data-ok] { color: var(--success); }
+
+.account {
+  display: flex; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-4);
+  padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--surface-subtle);
+  font-size: var(--fs-sm); color: var(--text); word-break: break-all;
+}
+.notice {
+  display: flex; gap: var(--s-2); align-items: flex-start; margin: 0 0 var(--s-4);
+  padding: var(--s-3); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--warning); font-size: var(--fs-sm);
+}
+.notice svg { flex: none; margin-top: 1px; }
+.hint { margin: var(--s-4) 0 0; font-size: var(--fs-sm); color: var(--text-secondary); line-height: 1.5; }
+.loading { display: grid; place-items: center; min-height: 240px; }
+
+/* ---------- Tablet: cartão da Papeloteca sobre cinza, sem foto */
+@media (min-width: 744px) {
+  .page { background: var(--surface-subtle); justify-content: center; }
+  .art { display: none; }
+  .panel { flex: none; align-items: center; padding: var(--s-6); }
+  .box { background: var(--surface); padding: var(--s-6); border-radius: var(--r-md); box-shadow: var(--shadow-md); }
+  .logo { display: block; margin-bottom: var(--s-6); }
+  .title { font-size: var(--fs-2xl); }
+  .back { border-radius: var(--r-sm); }
+}
+
+/* ---------- Desktop: foto à esquerda, cartão à direita */
+@media (min-width: 1024px) {
+  .page { flex-direction: row; justify-content: stretch; }
+  .art {
+    display: block; height: auto; flex: 0 0 50%; max-width: 880px;
+    border-radius: 0;
+  }
+  .photo { object-position: 50% 40%; }
+  .art::after { background: linear-gradient(180deg, rgba(0,0,0,.6) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0) 50%, rgba(0,0,0,.85) 100%); }
+  .artLogo { top: var(--s-6); left: var(--s-6); }
+  .artLogo svg { height: 40px; }
+  .artCaption { left: var(--s-6); right: var(--s-6); bottom: var(--s-7); max-width: 520px; }
+  .tagline { display: block; margin: var(--s-4) 0 0; font-size: var(--fs-3xl); line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; color: #fff; text-wrap: balance; }
+  .panel { flex: 1; align-items: center; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .box { animation: rise 320ms var(--ease) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+}
+
+/* Tema escuro: o cartão segue a superfície do tema; a foto continua igual */
+:global(:root[data-theme="dark"]) .account { background: var(--surface-hover); }

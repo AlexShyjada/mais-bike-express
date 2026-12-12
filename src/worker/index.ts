@@ -6,9 +6,9 @@
 import { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { HttpError, now, parseBody } from "./http";
-import { endSession, passwordMatches, requireAdmin, startSession } from "./auth";
-import { loginSchema } from "./schemas";
-import { deleteFiles, getFile, storageStatus } from "./storage";
+import { requireAdmin } from "./auth";
+import { authApi } from "./routes/auth";
+import { THUMB_WIDTHS, deleteFiles, getFile, storageStatus } from "./storage";
 import { columns } from "./routes/columns";
 import { followUpsApi, metricsApi } from "./routes/loyalty";
 import { publicApi } from "./routes/public";
@@ -50,21 +50,8 @@ app.get("/painel/*", async (c) => {
   return c.env.ASSETS.fetch(new Request(new URL("/painel", c.req.url), { headers: c.req.raw.headers }));
 });
 
-// ---------- Autenticação
-app.post("/api/auth/login", async (c) => {
-  const { password } = await parseBody(c, loginSchema);
-  if (!(await passwordMatches(password, c.env))) {
-    await new Promise((r) => setTimeout(r, 600)); // desacelera força bruta
-    throw new HttpError(401, "Senha incorreta.");
-  }
-  await startSession(c);
-  return c.json({ ok: true });
-});
-app.post("/api/auth/logout", (c) => {
-  endSession(c);
-  return c.json({ ok: true });
-});
-app.get("/api/auth/me", requireAdmin, (c) => c.json({ ok: true }));
+// ---------- Autenticação (e-mail + senha por pessoa, "esqueci a senha")
+app.route("/api/auth", authApi);
 
 // ---------- Público (formulário de pedido)
 app.route("/api/public", publicApi);
@@ -96,14 +83,20 @@ app.get("/files/:id", requireAdmin, async (c) => {
   const row = await c.env.DB.prepare("SELECT * FROM uploads WHERE id = ?").bind(c.req.param("id"))
     .first<{ r2_key: string; content_type: string; size: number; filename: string }>();
   if (!row) throw new HttpError(404, "Arquivo não encontrado.");
-  const obj = await getFile(c.env, row.r2_key);
+  // ?w=480|960: miniatura otimizada (só na Cloudinary; nos outros armazenamentos vem a foto inteira)
+  const w = Number(c.req.query("w"));
+  const width = THUMB_WIDTHS.find((x) => x === w);
+  const obj = await getFile(c.env, row.r2_key, { width, accept: c.req.header("accept") });
   if (!obj) throw new HttpError(404, "Arquivo não encontrado.");
   const filename = (row.filename || "imagem").replace(/[^\w.\- ]/g, "_");
+  const size = obj.contentType ? obj.size : (obj.size || row.size);
   return new Response(obj.body, {
     headers: {
-      "content-type": row.content_type,
-      "content-length": String(row.size),
-      "cache-control": "private, max-age=86400",
+      "content-type": obj.contentType ?? row.content_type,
+      ...(size ? { "content-length": String(size) } : {}),
+      // A foto de um id nunca muda: o navegador pode guardar por uma semana sem perguntar de novo
+      "cache-control": "private, max-age=604800, immutable",
+      ...(obj.contentType ? { vary: "Accept" } : {}),
       "content-disposition": `inline; filename="${filename}"`,
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",

@@ -1,4 +1,5 @@
 # Copie para .dev.vars (desenvolvimento local). Em produção use: npx wrangler secret put <NOME>
+# Senha de instalação: só cria a primeira conta (dono). Depois cada pessoa entra com e-mail e senha.
 ADMIN_PASSWORD=troque-esta-senha
 SESSION_SECRET=uma-string-aleatoria-longa
 # Opcional: e-mail pelo Brevo. Sem estas linhas o sistema não manda e-mail.

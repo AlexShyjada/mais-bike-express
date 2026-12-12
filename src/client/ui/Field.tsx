@@ -85,15 +85,15 @@ export function Select({ compact, className, ...p }: SelectHTMLAttributes<HTMLSe
   return <select className={cx(s.control, s.select, compact && s.compact, className)} {...p} />;
 }
 
-type FloatingProps = InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string };
+type FloatingProps = InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; trailing?: ReactNode };
 
 /** Campo com rótulo flutuante (estilo Airbnb). */
-export const FloatingInput = forwardRef<HTMLInputElement, FloatingProps>(function FloatingInput({ label, error, required, id: idProp, ...p }, ref) {
+export const FloatingInput = forwardRef<HTMLInputElement, FloatingProps>(function FloatingInput({ label, error, required, trailing, id: idProp, ...p }, ref) {
   const auto = useId();
   const id = idProp ?? auto;
   return (
     <div>
-      <div className={s.float}>
+      <div className={cx(s.float, !!trailing && s.hasTrailing)}>
         <input
           ref={ref}
           id={id}
@@ -105,6 +105,7 @@ export const FloatingInput = forwardRef<HTMLInputElement, FloatingProps>(functio
           {...p}
         />
         <label className={s.floatLabel} htmlFor={id}>{label}{required ? " *" : ""}</label>
+        {trailing && <div className={s.trailing}>{trailing}</div>}
       </div>
       {error && (
         <p className={s.error} id={`${id}-error`}>

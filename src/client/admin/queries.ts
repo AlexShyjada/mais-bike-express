@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { DiagnosisInput, DiagnosisRecord, ReturnItem, FollowUp, FollowUpAction, FollowUpKind, Metrics, PaymentEntryInput, PaymentSummary, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
+import type { SessionUser, DiagnosisInput, DiagnosisRecord, ReturnItem, FollowUp, FollowUpAction, FollowUpKind, Metrics, PaymentEntryInput, PaymentSummary, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
 import { api } from "../lib/api";
 
 export const qk = {
@@ -9,10 +9,13 @@ export const qk = {
 };
 
 /** Troca de sessão: apaga os dados do usuário anterior sem desmontar a consulta "me" observada pelo AuthGate. */
-export function setSession(qc: ReturnType<typeof useQueryClient>, loggedIn: boolean) {
+export function setSession(qc: ReturnType<typeof useQueryClient>, user: SessionUser | null) {
   qc.removeQueries({ predicate: (q) => q.queryKey[0] !== qk.me[0] });
-  qc.setQueryData(qk.me, loggedIn);
+  qc.setQueryData(qk.me, user);
 }
+
+/** Quem está logado (o AuthGate já carregou; aqui só lê do cache). */
+export const useMe = () => useQuery({ queryKey: qk.me, queryFn: () => api<{ user: SessionUser }>("/api/auth/me").then((r) => r.user), staleTime: Infinity, enabled: false }).data ?? null;
 
 /** Uso do armazenamento de fotos (o servidor guarda em cache por 10 min). */
 export const useStorageStatus = () =>
@@ -156,6 +159,8 @@ type TeamAction =
   | { kind: "schedule"; id: string; calendar_id: string; rows: ShiftRow[] }
   | { kind: "timeoff"; id: string; starts_at: number; ends_at: number; reason: string }
   | { kind: "timeoff-delete"; id: string }
+  | { kind: "invite"; id: string; email: string }
+  | { kind: "revoke"; id: string }
   | { kind: "exception"; body: Omit<ScheduleException, "id"> }
   | { kind: "exception-delete"; id: string };
 
@@ -169,6 +174,8 @@ export function useTeamAction() {
         case "schedule": return api(`/api/team/${a.id}/schedule`, { method: "PUT", body: { calendar_id: a.calendar_id, rows: a.rows } });
         case "timeoff": return api<{ conflicts: number }>(`/api/team/${a.id}/time-off`, { method: "POST", body: { starts_at: a.starts_at, ends_at: a.ends_at, reason: a.reason } });
         case "timeoff-delete": return api(`/api/time-off/${a.id}`, { method: "DELETE" });
+        case "invite": return api<{ sent: boolean; mail: boolean }>(`/api/team/${a.id}/access`, { method: "POST", body: { email: a.email } });
+        case "revoke": return api(`/api/team/${a.id}/access`, { method: "DELETE" });
         case "exception": return api(`/api/exceptions`, { method: "POST", body: a.body });
         case "exception-delete": return api(`/api/exceptions/${a.id}`, { method: "DELETE" });
       }

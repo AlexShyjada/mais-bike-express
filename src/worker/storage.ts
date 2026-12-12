@@ -77,11 +77,43 @@ export async function putFile(env: Env, key: string, buf: Uint8Array, contentTyp
   return dbKey;
 }
 
-export async function getFile(env: Env, key: string): Promise<{ body: BodyInit; size: number; etag: string } | null> {
+/** Larguras de miniatura liberadas: poucas, para não gerar uma versão nova a cada tamanho pedido. */
+export const THUMB_WIDTHS = [480, 960] as const;
+export type ThumbWidth = (typeof THUMB_WIDTHS)[number];
+
+/** URL assinada de entrega da Cloudinary (fotos "private" só abrem assim), com transformação. */
+async function cldDeliveryUrl(c: Cld, publicId: string, format: string, transformation: string) {
+  const path = `${transformation}/${publicId}.${format}`;
+  const hash = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(path + c.secret));
+  const sig = btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, "-").replace(/\//g, "_").slice(0, 8);
+  return `https://res.cloudinary.com/${c.cloud}/image/private/s--${sig}--/${path}`;
+}
+
+export type StoredFile = { body: BodyInit; size: number | null; etag: string; contentType?: string };
+
+/**
+ * Lê uma foto. Com `width`, a Cloudinary entrega uma miniatura já otimizada (f_auto escolhe AVIF/WebP
+ * conforme o navegador, q_auto ajusta a qualidade), o que economiza a cota de visualização.
+ * `accept` é o cabeçalho Accept do navegador, para o f_auto saber o que ele abre.
+ */
+export async function getFile(env: Env, key: string, opts: { width?: ThumbWidth; accept?: string } = {}): Promise<StoredFile | null> {
   if (key.startsWith(CLD_PREFIX)) {
     const c = cld(env);
     if (!c) return null;
     const { publicId, format } = parseCldKey(key);
+    if (opts.width) {
+      const url = await cldDeliveryUrl(c, publicId, format, `c_limit,w_${opts.width},h_${opts.width}/f_auto,q_auto`);
+      const r = await fetch(url, { headers: opts.accept ? { accept: opts.accept } : {} }).catch(() => null);
+      if (r?.ok && r.body) {
+        return {
+          body: r.body,
+          size: r.headers.has("content-length") ? Number(r.headers.get("content-length")) : null,
+          etag: `"${publicId.slice(-12)}-w${opts.width}-${(r.headers.get("content-type") ?? "").split("/")[1] ?? ""}"`,
+          contentType: r.headers.get("content-type") ?? undefined,
+        };
+      }
+      // Se a miniatura falhar, entrega a foto inteira
+    }
     const params = { format, public_id: publicId, timestamp: ts(), type: "private" };
     const qs = new URLSearchParams({ ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])), api_key: c.key, signature: await cldSign(params, c.secret) });
     const r = await fetch(`${cldApi(c, "image/download")}?${qs}`);
