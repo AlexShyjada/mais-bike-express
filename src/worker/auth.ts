@@ -52,12 +52,12 @@ async function sessionUser(c: Context<AppEnv>): Promise<SessionUser | null> {
   if (!value) return null;
   const [uid, exp, sig] = value.split(".");
   if (!uid || !exp || !sig || Number(exp) * 1000 < now()) return null;
-  const row = await c.env.DB.prepare("SELECT id, name, email, role, password_hash FROM users WHERE id = ? AND active = 1")
-    .bind(uid).first<{ id: string; name: string; email: string; role: StaffRole; password_hash: string | null }>();
+  const row = await c.env.DB.prepare("SELECT id, name, email, role, platform_admin, password_hash FROM users WHERE id = ? AND active = 1")
+    .bind(uid).first<{ id: string; name: string; email: string; role: StaffRole; platform_admin: number; password_hash: string | null }>();
   if (!row?.password_hash) return null;
   try {
     const ok = await crypto.subtle.verify("HMAC", await hmacKey(c.env), b64urlDecode(sig), payload(uid, exp, row.password_hash));
-    return ok ? { id: row.id, name: row.name, email: row.email, role: row.role } : null;
+    return ok ? { id: row.id, name: row.name, email: row.email, role: row.role, admin: !!row.platform_admin } : null;
   } catch {
     return null;
   }

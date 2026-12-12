@@ -11,14 +11,21 @@ import { Logo, LogoMark } from "../ui/Logo";
 import { Sheet } from "../ui/Sheet";
 import { setSession, useMe } from "./queries";
 import { ChangePassword } from "./auth/ChangePassword";
-import { STAFF_ROLE_LABELS } from "../../shared/types";
+import { ADMIN_LABEL, STAFF_ROLE_LABELS, canManageTeam } from "../../shared/types";
 import s from "./Shell.module.css";
 
-const NAV: { to: string; label: string; icon: IconName }[] = [
+const NAV: { to: string; label: string; icon: IconName; managers?: boolean }[] = [
   { to: "/", label: "Pedidos", icon: "board" },
   { to: "/agenda", label: "Agenda", icon: "calendar" },
   { to: "/servicos", label: "Serviços", icon: "form" },
+  { to: "/equipe", label: "Equipe", icon: "users", managers: true },
 ];
+
+/** Itens do menu que esta pessoa vê (Equipe: só Adm Master e dono). */
+function useNav() {
+  const me = useMe();
+  return NAV.filter((n) => !n.managers || canManageTeam(me));
+}
 
 type Handle = { title?: string; back?: string };
 
@@ -43,6 +50,7 @@ export function Shell() {
     mainRef.current?.focus({ preventScroll: true });
   }, [location.pathname, handle.title]);
 
+  const nav = useNav();
   const flush = location.pathname === "/"; // quadro de pedidos ocupa a largura toda (como na Papeloteca)
 
   return (
@@ -51,7 +59,7 @@ export function Shell() {
       <aside className={s.sidebar} aria-label="Barra lateral">
         <Link to="/" className={s.sideBrand} aria-label="Mais Bike — início"><Logo /></Link>
         <nav className={s.sideNav} aria-label="Principal">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => [s.sideItem, isActive && s.active].filter(Boolean).join(" ")}>
               <Icon name={n.icon} size={20} />
               <span>{n.label}</span>
@@ -84,7 +92,7 @@ export function Shell() {
 
       {/* Barra de navegação M3 (só no celular) */}
       <nav className={s.navbar} aria-label="Principal">
-        {NAV.map((n) => (
+        {nav.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => [s.navItem, isActive && s.active].filter(Boolean).join(" ")}>
             <span className={s.indicator}><Icon name={n.icon} size={24} /></span>
             <span>{n.label}</span>
@@ -138,7 +146,7 @@ function AccountMenu({ variant }: { variant: "icon" | "sidebar" }) {
           <span className={s.avatar} aria-hidden="true">{(me?.name.trim().charAt(0) || "M").toUpperCase()}</span>
           <span className={s.accountText}>
             <strong>{me?.name ?? "Mais Bike"}</strong>
-            <span>{me ? STAFF_ROLE_LABELS[me.role] : "Administrador"}</span>
+            <span>{me ? (me.admin ? ADMIN_LABEL : STAFF_ROLE_LABELS[me.role]) : ""}</span>
           </span>
           <span className="sr-only">: abrir menu da conta</span>
         </button>
