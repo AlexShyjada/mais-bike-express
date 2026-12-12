@@ -6,8 +6,8 @@
 import { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { HttpError, now, parseBody } from "./http";
-import { endSession, passwordMatches, requireAdmin, startSession } from "./auth";
-import { loginSchema } from "./schemas";
+import { requireAdmin } from "./auth";
+import { authApi } from "./routes/auth";
 import { deleteFiles, getFile, storageStatus } from "./storage";
 import { columns } from "./routes/columns";
 import { followUpsApi, metricsApi } from "./routes/loyalty";
@@ -49,21 +49,8 @@ app.get("/painel/*", async (c) => {
   return c.env.ASSETS.fetch(new Request(new URL("/painel", c.req.url), { headers: c.req.raw.headers }));
 });
 
-// ---------- Autenticação
-app.post("/api/auth/login", async (c) => {
-  const { password } = await parseBody(c, loginSchema);
-  if (!(await passwordMatches(password, c.env))) {
-    await new Promise((r) => setTimeout(r, 600)); // desacelera força bruta
-    throw new HttpError(401, "Senha incorreta.");
-  }
-  await startSession(c);
-  return c.json({ ok: true });
-});
-app.post("/api/auth/logout", (c) => {
-  endSession(c);
-  return c.json({ ok: true });
-});
-app.get("/api/auth/me", requireAdmin, (c) => c.json({ ok: true }));
+// ---------- Autenticação (e-mail + senha por pessoa, "esqueci a senha")
+app.route("/api/auth", authApi);
 
 // ---------- Público (formulário de pedido)
 app.route("/api/public", publicApi);

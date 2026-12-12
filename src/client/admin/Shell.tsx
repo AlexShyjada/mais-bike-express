@@ -9,7 +9,9 @@ import { Icon, type IconName } from "../ui/Icon";
 import { IconButton, iconButtonClass } from "../ui/Button";
 import { Logo, LogoMark } from "../ui/Logo";
 import { Sheet } from "../ui/Sheet";
-import { setSession } from "./queries";
+import { setSession, useMe } from "./queries";
+import { ChangePassword } from "./auth/ChangePassword";
+import { STAFF_ROLE_LABELS } from "../../shared/types";
 import s from "./Shell.module.css";
 
 const NAV: { to: string; label: string; icon: IconName }[] = [
@@ -98,6 +100,8 @@ export function Shell() {
 function AccountMenu({ variant }: { variant: "icon" | "sidebar" }) {
   const [open, setOpen] = useState(false);
   const [installHelp, setInstallHelp] = useState(false);
+  const [changePw, setChangePw] = useState(false);
+  const me = useMe();
   const wrap = useRef<HTMLDivElement>(null);
   const install = useInstallPrompt();
   const qc = useQueryClient();
@@ -120,7 +124,7 @@ function AccountMenu({ variant }: { variant: "icon" | "sidebar" }) {
 
   async function logout() {
     await api("/api/auth/logout", { method: "POST" }).catch(() => {});
-    setSession(qc, false);
+    setSession(qc, null);
   }
 
   const toggle = () => setOpen((o) => !o);
@@ -131,16 +135,22 @@ function AccountMenu({ variant }: { variant: "icon" | "sidebar" }) {
         <IconButton icon="user" label="Conta" aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggle(); }} />
       ) : (
         <button className={s.account} type="button" aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggle(); }}>
-          <span className={s.avatar} aria-hidden="true">M</span>
+          <span className={s.avatar} aria-hidden="true">{(me?.name.trim().charAt(0) || "M").toUpperCase()}</span>
           <span className={s.accountText}>
-            <strong>Mais Bike</strong>
-            <span>Administrador</span>
+            <strong>{me?.name ?? "Mais Bike"}</strong>
+            <span>{me ? STAFF_ROLE_LABELS[me.role] : "Administrador"}</span>
           </span>
           <span className="sr-only">: abrir menu da conta</span>
         </button>
       )}
       {open && (
         <div className={[s.menu, variant === "sidebar" && s.menuUp].filter(Boolean).join(" ")} role="menu" onKeyDown={onMenuKey}>
+          {me && variant === "icon" && (
+            <div className={s.menuWho}>
+              <strong>{me.name}</strong>
+              <span>{me.email}</span>
+            </div>
+          )}
           <ThemeChoices />
           <hr className={s.menuSep} />
           {!isStandalone() && (
@@ -148,10 +158,12 @@ function AccountMenu({ variant }: { variant: "icon" | "sidebar" }) {
               Instalar app
             </MenuItem>
           )}
+          <MenuItem icon="lock" onClick={() => { setOpen(false); setChangePw(true); }}>Trocar senha</MenuItem>
           <MenuItem icon="logout" onClick={logout}>Sair</MenuItem>
         </div>
       )}
       {installHelp && <InstallHelp onClose={() => setInstallHelp(false)} />}
+      {changePw && <ChangePassword email={me?.email} onClose={() => setChangePw(false)} />}
     </div>
   );
 }
