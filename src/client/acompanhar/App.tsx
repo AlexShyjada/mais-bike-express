@@ -318,11 +318,37 @@ function Trip({ os }: { os: PublicOs }) {
   );
 }
 
-function Intake({ os, token }: { os: PublicOs; token: string }) {
-  const ck = os.checkin;
-  if (!ck) return <Trip os={os} />;
+/** Relatório de serviço (semáforo do checklist) e laudo técnico do diagnóstico. */
+function Reports({ os, token }: { os: PublicOs; token: string }) {
+  const r = os.report;
+  if (!r && !os.laudo) return null;
+  const doc = (tipo: string) => `/api/public/os/${encodeURIComponent(token)}/documento?tipo=${tipo}`;
   return (
     <>
+      <h2 className="section">{r ? "Relatório do mecânico" : "Laudo técnico"}</h2>
+      {r && (
+        <ul className="lights" aria-label="Resumo do checklist">
+          <li><span className="dot green" aria-hidden="true" /><b>{r.green}</b> em ordem</li>
+          <li><span className="dot yellow" aria-hidden="true" /><b>{r.yellow}</b> {r.yellow === 1 ? "pede" : "pedem"} atenção</li>
+          <li><span className="dot red" aria-hidden="true" /><b>{r.red}</b> {r.red === 1 ? "urgente" : "urgentes"}</li>
+        </ul>
+      )}
+      {r && (r.yellow > 0 || r.red > 0) && <p className="note">O que está em amarelo ou vermelho vem explicado no relatório. Nada é feito sem você aprovar.</p>}
+      {os.laudo && <p className="note">O mecânico avaliou sua bike. O laudo explica o que foi encontrado, a causa provável e o que recomendamos fazer.</p>}
+      <div className="doc-links">
+        {r && <a className="link doc-link" href={doc("relatorio")} target="_blank" rel="noopener">Ver relatório completo</a>}
+        {os.laudo && <a className="link doc-link" href={doc("laudo")} target="_blank" rel="noopener">Ver laudo técnico</a>}
+      </div>
+    </>
+  );
+}
+
+function Intake({ os, token }: { os: PublicOs; token: string }) {
+  const ck = os.checkin;
+  if (!ck) return <><Reports os={os} token={token} /><Trip os={os} /></>;
+  return (
+    <>
+      <Reports os={os} token={token} />
       <Trip os={os} />
       <h2 className="section">Entrada da bike</h2>
       <dl className="review">

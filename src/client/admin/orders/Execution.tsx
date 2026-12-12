@@ -9,7 +9,8 @@ import {
   type Column, type ExecStatus, type ExecTask, type OrderDetail,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
-import { Button } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
 import { Input } from "../../ui/Field";
 import { useToast } from "../../ui/Toast";
 import { useSaveExecution, useSaveOrderLines, useUpdateOrder } from "../queries";
@@ -35,12 +36,19 @@ export function ExecutionBlock({ o, columns }: { o: OrderDetail; columns: Column
       </div>
       <p className={s.muted}>Marque cada item do serviço. “Atenção” e “Urgente” aparecem para o cliente no relatório e podem virar item do orçamento.</p>
       {items.map((it) => <ItemChecklist key={it.id} o={o} it={it} showName={o.items.length > 1} />)}
-      {canAdvance && (
+      {(canAdvance || total.done > 0) && (
         <div className={s.actions}>
-          <Button icon="check" disabled={update.isPending}
-            onClick={() => update.mutate({ id: o.id, column_id: qc!.id }, { onSuccess: () => toast(`Pedido em “${qc!.name}”.`), onError: (e) => toast(errorMessage(e), { type: "error" }) })}>
-            Tudo marcado · mover para {qc!.name}
-          </Button>
+          {total.done > 0 && (
+            <a className={buttonClass({ variant: "outline", size: "sm" })} href={`/api/orders/${o.id}/documento?tipo=relatorio`} target="_blank" rel="noopener">
+              <Icon name="download" size={16} />Ver relatório do cliente
+            </a>
+          )}
+          {canAdvance && (
+            <Button icon="check" disabled={update.isPending}
+              onClick={() => update.mutate({ id: o.id, column_id: qc!.id }, { onSuccess: () => toast(`Pedido em “${qc!.name}”.`), onError: (e) => toast(errorMessage(e), { type: "error" }) })}>
+              Tudo marcado · mover para {qc!.name}
+            </Button>
+          )}
         </div>
       )}
     </section>

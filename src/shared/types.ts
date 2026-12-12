@@ -423,6 +423,7 @@ export interface OrderDetail {
     /** "O que inclui" da versão do serviço usada no pedido: o checklist do mecânico. */
     checklist: string[];
     execution: ExecutionRecord | null;
+    report_kind: ReportKind;
   }[];
   appointments: (AppointmentInfo & { order_item_id: string; ends_at: number; user_id: string; calendar_id: string })[];
   files: UploadFile[];
@@ -437,6 +438,7 @@ export interface OrderDetail {
   access_token: string | null;
   checkin: CheckinRecord | null;
   delivery: DeliveryRecord | null;
+  diagnosis: DiagnosisRecord | null;
   logistics: Logistics;
   /** Null quando nenhum serviço de coleta está publicado (a logística fica só "cliente traz/retira"). */
   pickup: PickupConfig | null;
@@ -453,6 +455,8 @@ export interface ServiceVersion {
   price_from_cents: number | null;
   scheduling_mode: SchedulingMode;
   appointment_kind: "service" | "pickup";
+  /** O que o cliente recebe ao fim: relatório de serviço (semáforo) ou laudo técnico (diagnóstico). */
+  report_kind: ReportKind;
   calendar_id: string | null;
   duration_min: number | null;
   slot_step_min: number;
@@ -667,6 +671,12 @@ export interface DeliveryInput { received_by: string; notes: string; warranty_da
 export interface DeliveryRecord extends DeliveryInput { at: number; warranty_until: number }
 export type UploadKind = "cliente" | "entrada" | "saida";
 
+// ---------- Relatório e laudo
+export type ReportKind = "report" | "laudo";
+/** Diagnóstico da oficina: o que a equipe constatou (o relato do cliente fica na entrada). */
+export interface DiagnosisInput { findings: string; tests: string; cause: string; recommendation: string; technician: string }
+export interface DiagnosisRecord extends DiagnosisInput { at: number; updated_at: number }
+
 // ---------- Checklist de execução: o "O que inclui" do serviço vira a lista que o mecânico marca
 /** done = feito; ok = conferido, sem problema; attention = precisa de atenção logo; urgent = trocar/consertar agora. */
 export type ExecStatus = "done" | "ok" | "attention" | "urgent";
@@ -714,10 +724,13 @@ export interface PublicOs {
   checkin: { at: number; damages: { label: string; note: string }[]; accessories: string[] } | null;
   delivery: { at: number; warranty_until: number; warranty_days: number } | null;
   logistics: { arrival: Arrival; return: ReturnMode; pickup_at: number | null; delivery_at: number | null };
+  /** Relatório de serviço (quando há checklist marcado) e laudo técnico (serviço de diagnóstico com diagnóstico salvo). */
+  report: { green: number; yellow: number; red: number } | null;
+  laudo: boolean;
 }
 
 // ---------- Histórico do pedido
-export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery" | "items" | "logistics" | "execution";
+export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery" | "items" | "logistics" | "execution" | "diagnosis";
 export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
 
 /** GET /api/storage: quanto do armazenamento de fotos já foi usado. */

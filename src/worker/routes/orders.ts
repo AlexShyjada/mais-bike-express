@@ -10,7 +10,8 @@
  *   PUT   /api/orders/:id/delivery  entrega: quem retirou, garantia (move para "entregue")
  *   POST  /api/orders/:id/photos?kind=entrada|saida   foto tirada pela equipe (corpo = a imagem)
  *   DELETE /api/orders/:id/photos/:fileId            apaga uma foto da equipe
- *   GET   /api/orders/:id/documento?tipo=entrada|os  comprovante de entrada / OS para imprimir
+ *   GET   /api/orders/:id/documento?tipo=entrada|os|relatorio|laudo  comprovante de entrada, OS, relatório (semáforo), laudo técnico
+ *   PUT   /api/orders/:id/diagnosis diagnóstico da oficina (constatação, testes, causa, recomendação)
  *   POST  /api/orders/:id/items     acrescenta um serviço à OS { service_id }
  *   DELETE /api/orders/:id/items/:itemId   tira um serviço acrescentado
  *   PUT   /api/orders/:id/items/:itemId/execution   checklist do mecânico (resultado de cada tarefa do "inclui")
@@ -27,7 +28,8 @@ import { HttpError, now, parseBody, uuid } from "../http";
 import { notifyAppointment, notifyCheckin, notifyStage } from "../email/notify";
 import { applyDecision, createQuote, quotesStmt, toQuote, type QuoteRow } from "../quotes";
 import { defaultWarrantyDays, deliveryOnDoneStmts, parseCheckin, parseDelivery, saveCheckin, saveDelivery } from "../intake";
-import { renderDocument } from "../documents";
+import { docKind, renderDocument } from "../documents";
+import { diagnosisSchema, parseDiagnosis, saveDiagnosis } from "../reports";
 import { addDays, availability, isDate, localParts } from "../agenda";
 import { afterLogisticsDone, bookLogistics, liveLogistics, cleanLogistics, logisticsSchema, parseLogistics, pickupService, toPickupConfig } from "../logistics";
 import { MAGIC, isImageType } from "../images";
@@ -121,7 +123,7 @@ orders.get("/:id", async (c) => {
   if (!o) throw new HttpError(404, "Pedido não encontrado.");
   const [items, appts, files, staff, bikes, lines, events, quotes] = await db.batch([
     db.prepare(
-      `SELECT i.*, v.version, v.duration_min, v.buffer_min, v.page FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
+      `SELECT i.*, v.version, v.duration_min, v.buffer_min, v.page, v.report_kind FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
        WHERE i.order_id = ? ORDER BY i.position`
     ).bind(id),
     db.prepare(
@@ -150,7 +152,7 @@ orders.get("/:id", async (c) => {
     items: (items.results as I[]).map((i) => ({
       id: i.id as string, service_id: i.service_id as string, service_name: i.service_name as string, version: i.version as number,
       price_cents: i.price_cents as number | null, answers: JSON.parse(i.answers as string) as Answer[],
-      checklist: parsePage(i.page as string).includes, execution: parseExecution(i.execution),
+      checklist: parsePage(i.page as string).includes, execution: parseExecution(i.execution), report_kind: i.report_kind as "report" | "laudo",
     })),
     appointments: (appts.results as I[]).map((a) => ({
       id: a.id as string, order_item_id: a.order_item_id as string, kind: a.kind as AppointmentInfo["kind"], starts_at: a.starts_at as number,
@@ -168,6 +170,7 @@ orders.get("/:id", async (c) => {
     access_token: (o.access_token as string) ?? null,
     checkin: parseCheckin(o.checkin),
     delivery: parseDelivery(o.delivery),
+    diagnosis: parseDiagnosis(o.diagnosis),
     logistics: parseLogistics(o.logistics),
     pickup: toPickupConfig(await pickupService(db)),
   };
@@ -396,8 +399,7 @@ orders.delete("/:id/photos/:fileId", async (c) => {
 
 // ---------- Documentos para imprimir
 orders.get("/:id/documento", async (c) => {
-  const tipo = c.req.query("tipo") === "os" ? "os" : "entrada";
-  const html = await renderDocument(c.env.DB, c.req.param("id"), tipo, { photos: true });
+  const html = await renderDocument(c.env.DB, c.req.param("id"), docKind(c.req.query("tipo")), { photos: true });
   return c.html(html);
 });
 
@@ -477,6 +479,13 @@ orders.put("/:id/bike", async (c) => {
   if (label !== o.bike_label) stmts.push(eventStmt(db, id, "bike", { from: o.bike_label, to: label }, "painel", t));
   await db.batch(stmts);
   return c.json({ ok: true, bike_id: bikeId });
+});
+
+// ---------- Diagnóstico da oficina (base do laudo técnico)
+
+orders.put("/:id/diagnosis", async (c) => {
+  const body = await parseBody(c, diagnosisSchema);
+  return c.json(await saveDiagnosis(c.env.DB, c.req.param("id"), body));
 });
 
 // ---------- Checklist de execução (o mecânico marca o "inclui" do serviço)

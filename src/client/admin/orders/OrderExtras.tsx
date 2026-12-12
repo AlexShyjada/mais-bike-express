@@ -269,6 +269,7 @@ function eventText(e: OrderEvent): string {
     }
     case "execution":
       return `Checklist de ${d.service}: ${d.done} de ${d.total}${d.flagged ? ` · ${d.flagged} para o cliente ver` : ""}`;
+    case "diagnosis": return d.action === "edited" ? "Laudo técnico corrigido" : "Laudo técnico escrito";
     default: return e.type;
   }
 }

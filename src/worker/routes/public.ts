@@ -6,7 +6,7 @@
  *   POST /api/public/orders                   envia o pedido (e marca o horário, se houver)
  *   GET  /api/public/os/:token                página do cliente (/acompanhar?c=token): etapa e orçamentos
  *   POST /api/public/os/:token/quotes/:rev    o cliente aprova (tudo ou parte) ou recusa o orçamento
- *   GET  /api/public/os/:token/documento?tipo=entrada|os   comprovante de entrada / OS (sem as fotos da equipe)
+ *   GET  /api/public/os/:token/documento?tipo=entrada|os|relatorio|laudo   documentos da OS (sem as fotos da equipe)
  */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -23,7 +23,8 @@ import { StorageFullError, putFile, storageLimit } from "../storage";
 import { notifyNewOrder, notifyQuoteResponse, notifyStage } from "../email/notify";
 import { applyDecision, quotesStmt, toQuote, type QuoteRow } from "../quotes";
 import { parseCheckin, parseDelivery } from "../intake";
-import { renderDocument } from "../documents";
+import { docKind, renderDocument } from "../documents";
+import { hasLaudo, parseDiagnosis, reportItems, reportSummary } from "../reports";
 import { addressSchema, cleanLogistics, logisticsSchema, parseLogistics, pickupService, type PickupRow } from "../logistics";
 
 export const publicApi = new Hono<AppEnv>();
@@ -361,9 +362,9 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
 async function orderByToken(db: D1Database, token: string) {
   if (!TOKEN_RE.test(token)) throw new HttpError(404, "Link inválido ou expirado. Fale com a oficina pelo WhatsApp.");
   const o = await db.prepare(
-    `SELECT o.id, o.number, o.customer_name, o.bike_label, o.created_at, o.checkin, o.delivery, o.logistics, c.name AS stage, c.role AS stage_role
+    `SELECT o.id, o.number, o.customer_name, o.bike_label, o.created_at, o.checkin, o.delivery, o.logistics, o.diagnosis, c.name AS stage, c.role AS stage_role
      FROM orders o JOIN columns c ON c.id = o.column_id WHERE o.access_token = ?`
-  ).bind(token).first<{ id: string; number: number; customer_name: string; bike_label: string; created_at: number; checkin: string | null; delivery: string | null; logistics: string | null; stage: string; stage_role: ColumnRole | null }>();
+  ).bind(token).first<{ id: string; number: number; customer_name: string; bike_label: string; created_at: number; checkin: string | null; delivery: string | null; logistics: string | null; diagnosis: string | null; stage: string; stage_role: ColumnRole | null }>();
   if (!o) throw new HttpError(404, "Link inválido ou expirado. Fale com a oficina pelo WhatsApp.");
   return o;
 }
@@ -380,6 +381,7 @@ publicApi.get("/os/:token", async (c) => {
     ).bind(o.id),
   ]);
   const lg = parseLogistics(o.logistics);
+  const rItems = await reportItems(db, o.id);
   const apptAt = (k: string) => (appts.results as { kind: string; starts_at: number }[]).filter((a) => a.kind === k).at(-1)?.starts_at ?? null;
   const out: PublicOs = {
     number: o.number,
@@ -393,6 +395,8 @@ publicApi.get("/os/:token", async (c) => {
     checkin: null,
     delivery: null,
     logistics: { arrival: lg.arrival, return: lg.return, pickup_at: apptAt("pickup"), delivery_at: apptAt("delivery") },
+    report: reportSummary(rItems),
+    laudo: hasLaudo(rItems, parseDiagnosis(o.diagnosis)),
   };
   const ck = parseCheckin(o.checkin);
   if (ck) {
@@ -409,8 +413,7 @@ publicApi.get("/os/:token", async (c) => {
 
 publicApi.get("/os/:token/documento", async (c) => {
   const o = await orderByToken(c.env.DB, c.req.param("token"));
-  const tipo = c.req.query("tipo") === "os" ? "os" : "entrada";
-  return c.html(await renderDocument(c.env.DB, o.id, tipo, { photos: false }));
+  return c.html(await renderDocument(c.env.DB, o.id, docKind(c.req.query("tipo")), { photos: false }));
 });
 
 const publicDecisionSchema = z.object({

@@ -31,7 +31,7 @@ type TabId = (typeof TABS)[number]["id"];
 
 const toInput = (v: ServiceVersion): ServiceDraftInput => ({
   name: v.name, description: v.description, price_from_cents: v.price_from_cents, scheduling_mode: v.scheduling_mode,
-  appointment_kind: v.appointment_kind, calendar_id: v.calendar_id, duration_min: v.duration_min, slot_step_min: v.slot_step_min,
+  appointment_kind: v.appointment_kind, report_kind: v.report_kind ?? "report", calendar_id: v.calendar_id, duration_min: v.duration_min, slot_step_min: v.slot_step_min,
   buffer_min: v.buffer_min, min_notice_hours: v.min_notice_hours, max_days_ahead: v.max_days_ahead, questions: v.questions, page: v.page,
 });
 
@@ -185,6 +185,14 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
             <NumberField label="Até quantos dias à frente" value={d.max_days_ahead} min={1} onChange={(v) => set("max_days_ahead", v ?? 30)} />
           </div>
         )}
+        <Field label="Ao terminar, o cliente recebe" help="O laudo técnico é para o serviço de diagnóstico: constatação, testes, causa e recomendação, com assinatura do técnico.">
+          {(f) => (
+            <Select {...fieldProps(f)} value={d.report_kind} onChange={(e) => set("report_kind", e.target.value as "report" | "laudo")}>
+              <option value="report">Relatório do serviço (checklist com verde, amarelo e vermelho)</option>
+              <option value="laudo">Laudo técnico (diagnóstico)</option>
+            </Select>
+          )}
+        </Field>
         {slot && d.duration_min && (
           <p className={s.explain}>
             Quem marca às 8:00 ocupa um profissional até {fmtMin(480 + d.duration_min + d.buffer_min)}. Com uma pessoa só na agenda,
