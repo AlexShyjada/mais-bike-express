@@ -16,6 +16,7 @@ import { ServicesPage } from "./services/ServicesPage";
 import { ServiceEditor } from "./services/ServiceEditor";
 import { AgendaPage } from "./agenda/AgendaPage";
 import { TeamPage } from "./agenda/TeamPage";
+import { SiteInfoPage } from "./site/SiteInfoPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -71,6 +72,7 @@ const router = createBrowserRouter([
           { path: "agenda/equipe", element: <TeamPage />, handle: { title: "Equipe e escalas", back: "/agenda" } },
           { path: "servicos", element: <ServicesPage />, handle: { title: "Serviços" } },
           { path: "servicos/:id", element: <ServiceEditor />, handle: { title: "Editar serviço", back: "/servicos" } },
+          { path: "site", element: <SiteInfoPage />, handle: { title: "Site e Google", back: "/servicos" } },
           { path: "*", element: <Navigate to="/" replace /> },
         ],
       },

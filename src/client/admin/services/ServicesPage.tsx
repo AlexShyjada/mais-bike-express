@@ -19,6 +19,7 @@ import { PageHeader } from "../Shell";
 import { useShareLink } from "../orders/ShareSheet";
 import { useCreateService, useServices } from "../queries";
 import s from "./Services.module.css";
+import seo from "../site/Seo.module.css";
 
 type Status = "todos" | "no-ar" | "rascunho" | "arquivados" | "com-pedidos";
 const STATUSES: [Status, string, (v: ServiceSummary) => boolean][] = [
@@ -41,11 +42,17 @@ export function ServicesPage() {
   const setStatus = (k: Status) => setParams((p) => { if (k === "todos") p.delete("situacao"); else p.set("situacao", k); return p; }, { replace: true });
   const all = services.data ?? [];
   const list = useMemo(() => all.filter((v) => status[2](v) && (!q || norm(`${v.name} ${v.slug}`).includes(q))), [all, status, q]);
-  const newBtn = <Button size="sm" icon="plus" onClick={() => setCreating(true)}>Novo serviço</Button>;
+  const newBtn = (
+    <div className={seo.headActions}>
+      <Link className={buttonClass({ variant: "outline", size: "sm" })} to="/site"><Icon name="search" size={16} />Site e Google</Link>
+      <Button size="sm" icon="plus" onClick={() => setCreating(true)}>Novo serviço</Button>
+    </div>
+  );
 
   return (
     <>
       <PageHeader title="Serviços" text="Página no site, perguntas ao cliente, preço e horário de cada serviço." action={newBtn} />
+      <Link className={seo.mobileLink} to="/site"><Icon name="search" size={16} />Site e Google: endereço, horário e bairros</Link>
       {services.isPending ? (
         <div className={s.grid}>{[0, 1, 2].map((i) => <Skeleton key={i} style={{ height: 260 }} />)}</div>
       ) : services.isError ? (
