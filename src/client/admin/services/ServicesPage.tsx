@@ -1,10 +1,14 @@
-/** Serviços: cartões com capa e ações diretas (mesma estrutura de Formulários na Papeloteca). */
-import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+/**
+ * Serviços: cartões com capa e ações diretas (mesma estrutura de Formulários na Papeloteca).
+ * Filtro: busca por nome e chips de situação (No ar, Rascunho, Arquivados, Com pedidos). URL: ?q=&situacao=.
+ */
+import { useDeferredValue, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import type { ServiceSummary } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { plural } from "../../lib/format";
 import { Button, buttonClass, Fab } from "../../ui/Button";
-import { Badge } from "../../ui/Chip";
+import { Badge, Chip } from "../../ui/Chip";
 import { Card } from "../../ui/Card";
 import { EmptyState, ErrorState, Skeleton } from "../../ui/Feedback";
 import { Field, Input, fieldProps } from "../../ui/Field";
@@ -16,10 +20,27 @@ import { useShareLink } from "../orders/ShareSheet";
 import { useCreateService, useServices } from "../queries";
 import s from "./Services.module.css";
 
+type Status = "todos" | "no-ar" | "rascunho" | "arquivados" | "com-pedidos";
+const STATUSES: [Status, string, (v: ServiceSummary) => boolean][] = [
+  ["todos", "Ativos", (v) => !v.archived],
+  ["no-ar", "No ar", (v) => !v.archived && !!v.published_version],
+  ["rascunho", "Rascunho", (v) => !v.archived && !v.published_version],
+  ["com-pedidos", "Com pedidos", (v) => v.order_count > 0],
+  ["arquivados", "Arquivados", (v) => v.archived],
+];
+const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 export function ServicesPage() {
   const services = useServices();
   const share = useShareLink();
   const [creating, setCreating] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const [query, setQuery] = useState(params.get("q") ?? "");
+  const q = norm(useDeferredValue(query.trim()));
+  const status = (STATUSES.find(([k]) => k === params.get("situacao")) ?? STATUSES[0]);
+  const setStatus = (k: Status) => setParams((p) => { if (k === "todos") p.delete("situacao"); else p.set("situacao", k); return p; }, { replace: true });
+  const all = services.data ?? [];
+  const list = useMemo(() => all.filter((v) => status[2](v) && (!q || norm(`${v.name} ${v.slug}`).includes(q))), [all, status, q]);
   const newBtn = <Button size="sm" icon="plus" onClick={() => setCreating(true)}>Novo serviço</Button>;
 
   return (
@@ -32,8 +53,27 @@ export function ServicesPage() {
       ) : !services.data.length ? (
         <EmptyState icon="form" title="Nenhum serviço" text="Crie o primeiro serviço para o formulário de pedido." action={newBtn} />
       ) : (
+        <>
+        <div className={s.filters}>
+          <form className={s.search} role="search" onSubmit={(e) => e.preventDefault()}>
+            <Icon name="search" size={18} />
+            <label className="sr-only" htmlFor="svc-q">Buscar serviços</label>
+            <input id="svc-q" type="search" placeholder="Buscar serviço" value={query} autoComplete="off" enterKeyHint="search"
+              onChange={(e) => { setQuery(e.target.value); setParams((p) => { if (e.target.value) p.set("q", e.target.value); else p.delete("q"); return p; }, { replace: true }); }} />
+          </form>
+          <div className={s.chips} role="group" aria-label="Filtrar por situação">
+            {STATUSES.map(([k, label, test]) => (
+              <Chip key={k} aria-pressed={status[0] === k} onClick={() => setStatus(k)}>{label} <span className={s.count}>{all.filter(test).length}</span></Chip>
+            ))}
+          </div>
+        </div>
+        <p className="sr-only" role="status">{plural(list.length, "serviço", "serviços")}</p>
+        {!list.length ? (
+          <EmptyState icon="search" title="Nenhum serviço encontrado" text={q ? `Nada com “${query.trim()}” em ${status[1].toLowerCase()}.` : `Nenhum serviço em ${status[1].toLowerCase()}.`}
+            action={<Button variant="outline" size="sm" onClick={() => { setQuery(""); setParams(new URLSearchParams(), { replace: true }); }}>Limpar filtros</Button>} />
+        ) : (
         <div className={s.grid}>
-          {services.data.map((v) => {
+          {list.map((v) => {
             const live = !!v.published_version && !v.archived;
             return (
               <Card as="article" key={v.id} className={s.card} data-archived={v.archived || undefined}>
@@ -67,6 +107,8 @@ export function ServicesPage() {
             );
           })}
         </div>
+        )}
+        </>
       )}
       <Fab icon="plus" onClick={() => setCreating(true)}>Novo serviço</Fab>
       {creating && <NewService onClose={() => setCreating(false)} />}
