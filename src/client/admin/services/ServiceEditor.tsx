@@ -5,12 +5,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
-  CHOICE_TYPES, QUESTION_TYPES, QUESTION_TYPE_LABELS, SITE_PHOTOS,
-  type Question, type QuestionType, type ServiceAdmin, type ServiceDraftInput, type ServicePage, type ServiceVersion,
+  SITE_PHOTOS,
+  type ServiceAdmin, type ServiceDraftInput, type ServicePage, type ServiceVersion,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { centsToInput, parseMoney, plural } from "../../lib/format";
-import { Button, IconButton, buttonClass } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { useConfirm } from "../../ui/Confirm";
 import { ErrorState, Skeleton } from "../../ui/Feedback";
@@ -19,8 +19,11 @@ import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
 import { PageHeader } from "../Shell";
 import { useCalendars, useService, useServiceAction } from "../queries";
+import { ListEditor } from "./ListEditor";
+import { QuestionsEditor, focusProblem, questionProblems } from "./QuestionsEditor";
 import { CategoryPicker } from "./CategoryPicker";
 import s from "./Services.module.css";
+import c from "./Config.module.css";
 import { SeoSection } from "./SeoSection";
 
 /** As 3 frentes do cadastro do serviço. ?aba=… fica na URL (o voltar do Android respeita). */
@@ -35,6 +38,7 @@ const toInput = (v: ServiceVersion): ServiceDraftInput => ({
   name: v.name, description: v.description, price_from_cents: v.price_from_cents, scheduling_mode: v.scheduling_mode,
   appointment_kind: v.appointment_kind, report_kind: v.report_kind ?? "report", calendar_id: v.calendar_id, duration_min: v.duration_min, slot_step_min: v.slot_step_min,
   buffer_min: v.buffer_min, min_notice_hours: v.min_notice_hours, max_days_ahead: v.max_days_ahead, questions: v.questions, page: v.page,
+  checklist: v.checklist ?? [],
 });
 
 export function ServiceEditor() {
@@ -50,6 +54,7 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
   const [d, setD] = useState<ServiceDraftInput>(() => toInput(base));
   const [price, setPrice] = useState(base.price_from_cents == null ? "" : centsToInput(base.price_from_cents));
   const [error, setError] = useState<string | null>(null);
+  const [checkQuestions, setCheckQuestions] = useState(false);
   const action = useServiceAction();
   const calendars = useCalendars();
   const toast = useToast();
@@ -82,6 +87,16 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
   const saveDraft = () => {
     const cents = price.trim() ? parseMoney(price) : null;
     if (price.trim() && cents == null) return setError("Preço inválido.");
+    // Perguntas incompletas: mostra o erro no próprio cartão e leva até ele
+    const problems = questionProblems(d.questions);
+    setCheckQuestions(true);
+    if (problems.length) {
+      const p = problems[0];
+      setTab("perguntas");
+      setError(`Pergunta ${p.index + 1}: ${p.message[0].toLowerCase()}${p.message.slice(1)}${problems.length > 1 ? ` (e mais ${problems.length - 1} ${problems.length > 2 ? "ajustes" : "ajuste"})` : ""}`);
+      focusProblem(p);
+      return Promise.resolve(false);
+    }
     return run("draft", "Rascunho salvo.", { ...d, price_from_cents: cents });
   };
 
@@ -96,6 +111,8 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
   };
 
   const slot = d.scheduling_mode === "slot";
+  /** O serviço de coleta configura a agenda de busca/entrega da jornada; não é escolhido no formulário. */
+  const pickup = d.appointment_kind === "pickup";
 
   return (
     <div className={s.editor}>
@@ -131,7 +148,7 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
           <span className="muted small">{plural(d.questions.length, "pergunta", "perguntas")}</span>
         </div>
         <p className={s.note}>Perguntas fixas, que o formulário sempre faz e não podem ser excluídas: nome, WhatsApp, e-mail, dados da bike, “Deseja contratar a coleta da bike?” (com endereço pelo CEP){slot ? ", dia e horário" : ""}. Aqui entram só as perguntas deste serviço.</p>
-        <QuestionsEditor questions={d.questions} onChange={(q) => set("questions", q)} />
+        <QuestionsEditor questions={d.questions} onChange={(q) => set("questions", q)} showErrors={checkQuestions} />
       </section>
 
       </div>
@@ -149,12 +166,20 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
 
 
       <section className={s.block} aria-labelledby="sec-agenda">
-        <div className={s.sectionHead}><h2 id="sec-agenda">Horário</h2></div>
+        <div className={s.sectionHead}><h2 id="sec-agenda">Agendamento</h2></div>
         <Card className="stack">
-        <Field as="fieldset" label="Como o cliente agenda">
+        {pickup && (
+          <p className={c.banner} role="note"><Icon name="truck" size={18} />
+            <span><strong>Este é o serviço de coleta.</strong> A agenda, a duração e o preço daqui valem para a pergunta fixa “Deseja contratar a coleta da bike?”, em todos os pedidos. Ele não aparece na lista de serviços do formulário.</span>
+          </p>
+        )}
+        <Field as="fieldset" label="Como o cliente traz a bike">
           {() => (
             <div className={s.segmented}>
-              {([["none", "Sem horário", "Cliente leva a bike na oficina"], ["slot", "Escolhe horário", "Só mostra horários com alguém livre"]] as const).map(([v, t, sub]) => (
+              {([
+                ["none", "Sem horário marcado", pickup ? "Coleta sem agenda (não recomendado)" : "Deixa na oficina quando puder ou pede coleta"],
+                ["slot", "Com horário marcado", pickup ? "O cliente escolhe o horário da coleta" : "Escolhe dia e hora livres na agenda"],
+              ] as const).map(([v, t, sub]) => (
                 <label key={v} className={s.segment}>
                   <input type="radio" name="mode" checked={d.scheduling_mode === v} onChange={() => set("scheduling_mode", v)} />
                   <span><strong>{t}</strong><small>{sub}</small></span>
@@ -163,48 +188,87 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
             </div>
           )}
         </Field>
+        {!slot && !pickup && <p className={c.hint}>Pode ser somado a outros serviços no mesmo pedido. A coleta, quando o cliente pede, é marcada na etapa de logística do formulário.</p>}
         {slot && (
-          <div className={s.grid2}>
-            <Field label="Agenda (equipe)" required help="Quem pode atender: a escala de cada profissional define os horários.">
-              {(f) => (
-                <Select {...fieldProps(f)} value={d.calendar_id ?? ""} onChange={(e) => set("calendar_id", e.target.value || null)}>
-                  <option value="">Escolha…</option>
-                  {(calendars.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </Select>
-              )}
-            </Field>
-            <Field label="No horário marcado…">
-              {(f) => (
-                <Select {...fieldProps(f)} value={d.appointment_kind} onChange={(e) => set("appointment_kind", e.target.value as "service" | "pickup")}>
-                  <option value="pickup">a equipe busca a bike (coleta)</option>
-                  <option value="service">o cliente vem à oficina</option>
-                </Select>
-              )}
-            </Field>
-            <NumberField label="Ocupa o profissional por (min)" help="Ex.: 120 numa coleta de 2h." value={d.duration_min} min={5} onChange={(v) => set("duration_min", v)} />
-            <NumberField label="Horários de quanto em quanto (min)" help="30 → 8:00, 8:30, 9:00…" value={d.slot_step_min} min={5} onChange={(v) => set("slot_step_min", v ?? 30)} />
-            <NumberField label="Folga depois (min)" help="Deslocamento até o próximo atendimento." value={d.buffer_min} min={0} onChange={(v) => set("buffer_min", v ?? 0)} />
-            <NumberField label="Antecedência mínima (horas)" value={d.min_notice_hours} min={0} onChange={(v) => set("min_notice_hours", v ?? 0)} />
-            <NumberField label="Até quantos dias à frente" value={d.max_days_ahead} min={1} onChange={(v) => set("max_days_ahead", v ?? 30)} />
+          <div className={c.reveal}>
+            <div className={c.group}>
+              <h3 className={c.groupTitle}>Quem atende</h3>
+              <Field label="Agenda da equipe" required help="A escala de cada pessoa dessa agenda define os horários livres.">
+                {(f) => (
+                  <Select {...fieldProps(f)} value={d.calendar_id ?? ""} onChange={(e) => set("calendar_id", e.target.value || null)}>
+                    <option value="">Escolha…</option>
+                    {(calendars.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  </Select>
+                )}
+              </Field>
+            </div>
+            <div className={c.group}>
+              <h3 className={c.groupTitle}>Duração</h3>
+              <div className={s.grid2}>
+                <NumberField label="Ocupa a pessoa por (min)" required help={pickup ? "Ida, busca e volta. Ex.: 120." : "Tempo do atendimento com o cliente."} value={d.duration_min} min={5} onChange={(v) => set("duration_min", v)} />
+                <NumberField label="Folga depois (min)" help="Deslocamento ou preparo até o próximo." value={d.buffer_min} min={0} onChange={(v) => set("buffer_min", v ?? 0)} />
+                <NumberField label="Horários de quanto em quanto (min)" help="30 → 8:00, 8:30, 9:00…" value={d.slot_step_min} min={5} onChange={(v) => set("slot_step_min", v ?? 30)} />
+              </div>
+              {d.duration_min ? (
+                <p className={c.example}>
+                  Quem marca às 8:00 ocupa uma pessoa até {fmtMin(480 + d.duration_min + d.buffer_min)}. Com uma pessoa só na agenda,
+                  {" "}{blocked(d.duration_min + d.buffer_min, d.slot_step_min)} deixam de aparecer; com mais gente, continuam livres até todos estarem ocupados.
+                </p>
+              ) : null}
+            </div>
+            <div className={c.group}>
+              <h3 className={c.groupTitle}>Janela para marcar</h3>
+              <div className={s.grid2}>
+                <NumberField label="Antecedência mínima (horas)" help="0 = pode marcar para hoje." value={d.min_notice_hours} min={0} onChange={(v) => set("min_notice_hours", v ?? 0)} />
+                <NumberField label="Até quantos dias à frente" help="Ex.: 30 = um mês de agenda aberta." value={d.max_days_ahead} min={1} onChange={(v) => set("max_days_ahead", v ?? 30)} />
+              </div>
+            </div>
+            {!pickup && <p className={c.hint}>Serviços com horário marcado não entram como “serviço a mais” em outro pedido.</p>}
           </div>
-        )}
-        <Field label="Ao terminar, o cliente recebe" help="O laudo técnico é para o serviço de diagnóstico: constatação, testes, causa e recomendação, com assinatura do técnico.">
-          {(f) => (
-            <Select {...fieldProps(f)} value={d.report_kind} onChange={(e) => set("report_kind", e.target.value as "report" | "laudo")}>
-              <option value="report">Relatório do serviço (checklist com verde, amarelo e vermelho)</option>
-              <option value="laudo">Laudo técnico (diagnóstico)</option>
-            </Select>
-          )}
-        </Field>
-        {slot && d.duration_min && (
-          <p className={s.explain}>
-            Quem marca às 8:00 ocupa um profissional até {fmtMin(480 + d.duration_min + d.buffer_min)}. Com uma pessoa só na agenda,
-            {" "}{blocked(d.duration_min + d.buffer_min, d.slot_step_min)} deixam de aparecer; com mais gente, continuam livres até todos estarem ocupados.
-          </p>
         )}
       </Card>
       </section>
 
+      {!pickup && (
+      <section className={s.block} aria-labelledby="sec-entrega">
+        <div className={s.sectionHead}><h2 id="sec-entrega">Entrega do serviço</h2></div>
+        <Card className="stack">
+        <Field as="fieldset" label="Ao terminar, o cliente recebe">
+          {() => (
+            <div className={s.segmented}>
+              {([
+                ["report", "Relatório do serviço", "Checklist do que está incluso, com verde, amarelo e vermelho"],
+                ["laudo", "Laudo técnico", "Para diagnóstico: constatação, testes, causa e recomendação, assinado"],
+              ] as const).map(([v, t, sub]) => (
+                <label key={v} className={s.segment}>
+                  <input type="radio" name="report" checked={d.report_kind === v} onChange={() => set("report_kind", v)} />
+                  <span><strong>{t}</strong><small>{sub}</small></span>
+                </label>
+              ))}
+            </div>
+          )}
+        </Field>
+        {d.report_kind === "laudo" && (
+          <p className={c.hint}>A ficha do pedido ganha o bloco Laudo, e o cliente recebe o documento no link de acompanhamento.</p>
+        )}
+        <div className={c.group}>
+          <h3 className={c.groupTitle} id="sec-checklist">Checklist do mecânico</h3>
+          <p className={c.hint} style={{ marginTop: 0 }}>
+            O que o mecânico marca em cada pedido deste serviço (feito, OK, atenção ou urgente). {d.report_kind === "report" ? "É a base do relatório que o cliente recebe." : "Ajuda a registrar os testes do laudo."} Cada versão publicada guarda a sua lista; pedidos antigos não mudam.
+          </p>
+          <ListEditor items={d.checklist} onChange={(l) => set("checklist", l)} itemLabel="Item do checklist" addLabel="Adicionar item"
+            placeholder="Ex.: Regular freio dianteiro" />
+          {!d.checklist.some((x) => x.trim()) && (
+            <p className={c.warn} role="note"><Icon name="alert" size={16} />
+              <span>Sem itens, o mecânico não tem o que marcar e o relatório sai vazio.
+                {d.page.includes.length > 0 && <> <button type="button" className={c.link} onClick={() => set("checklist", [...d.page.includes])}>Começar com “O que está incluso” ({d.page.includes.length})</button></>}
+              </span>
+            </p>
+          )}
+        </div>
+      </Card>
+      </section>
+      )}
 
       <section className={s.block} aria-labelledby="sec-arquivo">
         <div className={s.sectionHead}><h2 id="sec-arquivo">Arquivar</h2></div>
@@ -253,9 +317,9 @@ function blocked(span: number, step: number) {
   return list.length ? list.join(", ") : "nenhum outro horário";
 }
 
-function NumberField({ label, help, value, min, onChange }: { label: string; help?: string; value: number | null; min: number; onChange: (v: number | null) => void }) {
+function NumberField({ label, help, required, value, min, onChange }: { label: string; help?: string; required?: boolean; value: number | null; min: number; onChange: (v: number | null) => void }) {
   return (
-    <Field label={label} help={help}>
+    <Field label={label} help={help} required={required}>
       {(f) => <Input {...fieldProps(f)} inputMode="numeric" pattern="[0-9]*" value={value ?? ""} onChange={(e) => {
         const n = e.target.value.replace(/\D/g, "");
         onChange(n === "" ? null : Math.max(Number(n), min));
@@ -304,7 +368,7 @@ function PageSection({ page, name, onChange, serviceId, categoryId }: {
       <Field label="Texto de abertura" help="Um ou dois parágrafos (deixe uma linha em branco entre eles). Vazio = usa a descrição.">
         {(f) => <Textarea {...fieldProps(f)} rows={4} maxLength={2000} value={page.intro} onChange={(e) => set("intro", e.target.value)} />}
       </Field>
-      <Field label="O que está incluso" help="Um item por linha. Aparece na página e vira o checklist que o mecânico marca em cada pedido deste serviço (cada versão publicada guarda a sua lista).">
+      <Field label="O que está incluso" help="Um item por linha. Aparece na página do serviço no site. O checklist do mecânico fica em Configurações.">
         {(f) => <Textarea {...fieldProps(f)} rows={5} value={includes} onChange={(e) => {
           setIncludes(e.target.value);
           set("includes", e.target.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 20));
@@ -330,138 +394,5 @@ function PageSection({ page, name, onChange, serviceId, categoryId }: {
       <p className={s.explain}>Até 6 serviços em destaque aparecem na home, na ordem da lista de serviços.</p>
     </Card>
     </section>
-  );
-}
-
-// ---------- Perguntas
-
-const newQuestion = (type: QuestionType = "short_text"): Question => ({
-  id: `q-${crypto.randomUUID().slice(0, 8)}`, type, label: "", help: "", required: false,
-  config: CHOICE_TYPES.includes(type) ? { choices: ["Opção 1"] } : type === "images" ? { max_files: 4 } : {},
-});
-
-/** Perguntas: um cartão aberto por pergunta, como o editor de formulário da Papeloteca. */
-function QuestionsEditor({ questions, onChange }: { questions: Question[]; onChange: (q: Question[]) => void }) {
-  const update = (i: number, q: Question) => onChange(questions.map((x, j) => (j === i ? q : x)));
-  const move = (i: number, dir: -1 | 1) => {
-    const j = i + dir;
-    if (j < 0 || j >= questions.length) return;
-    const next = [...questions];
-    [next[i], next[j]] = [next[j], next[i]];
-    // Uma condição não pode apontar para uma pergunta que ficou depois: remove
-    onChange(next.map((q, k) => (q.show_if && next.findIndex((x) => x.id === q.show_if!.question_id) >= k ? { ...q, show_if: undefined } : q)));
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-qid="${questions[i].id}"] [data-act="${dir < 0 ? "up" : "down"}"]:not(:disabled)`)?.focus());
-  };
-  const remove = (i: number) => {
-    const id = questions[i].id;
-    onChange(questions.filter((_, j) => j !== i).map((q) => (q.show_if?.question_id === id ? { ...q, show_if: undefined } : q)));
-  };
-  const duplicate = (i: number) => {
-    const copy = { ...questions[i], id: crypto.randomUUID(), config: { ...questions[i].config } };
-    onChange([...questions.slice(0, i + 1), copy, ...questions.slice(i + 1)]);
-  };
-  const add = () => {
-    const q = newQuestion();
-    onChange([...questions, q]);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-qid="${q.id}"] input`)?.focus());
-  };
-
-  return (
-    <>
-      {questions.length === 0 && <p className={s.note}>Nenhuma pergunta extra. O cliente só responde as perguntas padrão.</p>}
-      <ol className={s.questions}>
-        {questions.map((q, i) => (
-          <QuestionCard key={q.id} q={q} index={i} total={questions.length} previous={questions.slice(0, i)}
-            onChange={(nq) => update(i, nq)} onMove={(d) => move(i, d)} onDuplicate={() => duplicate(i)} onRemove={() => remove(i)} />
-        ))}
-      </ol>
-      <Button variant="outline" block icon="plus" className={s.addBtn} onClick={add}>Adicionar pergunta</Button>
-    </>
-  );
-}
-
-function QuestionCard({ q, index, total, previous, onChange, onMove, onDuplicate, onRemove }: {
-  q: Question; index: number; total: number; previous: Question[];
-  onChange: (q: Question) => void; onMove: (d: -1 | 1) => void; onDuplicate: () => void; onRemove: () => void;
-}) {
-  const n = index + 1;
-  const isChoice = CHOICE_TYPES.includes(q.type);
-  const refs = previous.filter((p) => CHOICE_TYPES.includes(p.type) && p.config.choices?.length);
-  const ref = q.show_if && previous.find((p) => p.id === q.show_if!.question_id);
-  const [choicesText, setChoicesText] = useState((q.config.choices ?? []).join("\n"));
-
-  return (
-    <Card as="li" data-qid={q.id}>
-      <div className={s.qHead}>
-        <span className={s.qNum}>Pergunta {n}</span>
-        <span className="spacer" />
-        <label className="sr-only" htmlFor={`qt-${q.id}`}>Tipo da pergunta {n}</label>
-        <Select id={`qt-${q.id}`} compact className={s.qType} value={q.type} onChange={(e) => {
-          const type = e.target.value as QuestionType;
-          const choices = CHOICE_TYPES.includes(type) ? (q.config.choices?.length ? q.config.choices : ["Opção 1"]) : undefined;
-          if (choices) setChoicesText(choices.join("\n"));
-          onChange({ ...q, type, config: { ...(choices && { choices }), ...(type === "images" && { max_files: q.config.max_files ?? 4 }) } });
-        }}>
-          {QUESTION_TYPES.map((t) => <option key={t} value={t}>{QUESTION_TYPE_LABELS[t]}</option>)}
-        </Select>
-      </div>
-      <div className={s.qBody}>
-        <Field label="Pergunta">{(f) => <Input {...fieldProps(f)} value={q.label} maxLength={300} placeholder="Ex.: Qual o problema da bike?" onChange={(e) => onChange({ ...q, label: e.target.value })} />}</Field>
-        <Field label="Texto de ajuda" optional>{(f) => <Input {...fieldProps(f)} compact value={q.help} maxLength={600} onChange={(e) => onChange({ ...q, help: e.target.value })} />}</Field>
-        {isChoice && (
-          <Field label="Opções" help="Uma opção por linha.">
-            {(f) => <Textarea {...fieldProps(f)} rows={4} value={choicesText} onChange={(e) => {
-              setChoicesText(e.target.value);
-              onChange({ ...q, config: { choices: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean) } });
-            }} />}
-          </Field>
-        )}
-        {q.type === "images" && (
-          <Field label="Máximo de fotos">
-            {(f) => <Input {...fieldProps(f)} compact className={s.maxFiles} type="number" inputMode="numeric" min={1} max={20} value={q.config.max_files ?? 4}
-              onChange={(e) => onChange({ ...q, config: { max_files: Math.min(Math.max(Number(e.target.value) || 1, 1), 20) } })} />}
-          </Field>
-        )}
-        {q.type === "address" && <p className={s.explain}>Pede rua/nº/complemento, bairro e ponto de referência (o bairro ajuda a agrupar coletas).</p>}
-        {refs.length > 0 && (
-          <Field as="fieldset" label="Mostrar só quando…" optional>
-            {() => (
-              <div className={s.cond}>
-                <Select compact aria-label="Pergunta da condição" value={q.show_if?.question_id ?? ""} onChange={(e) => {
-                  const id = e.target.value;
-                  const r = refs.find((p) => p.id === id);
-                  onChange({ ...q, show_if: r ? { question_id: id, equals: [r.config.choices![0]] } : undefined });
-                }}>
-                  <option value="">Sempre mostrar</option>
-                  {refs.map((p) => <option key={p.id} value={p.id}>{p.label || "Pergunta sem texto"}</option>)}
-                </Select>
-                {ref && (
-                  <div className={s.condValues} role="group" aria-label="Respostas que mostram esta pergunta">
-                    <span className={s.explain}>for respondida com:</span>
-                    {ref.config.choices!.map((c) => (
-                      <label key={c} className={s.check}>
-                        <input type="checkbox" checked={q.show_if!.equals.includes(c)} onChange={(e) => {
-                          const eq = e.target.checked ? [...q.show_if!.equals, c] : q.show_if!.equals.filter((x) => x !== c);
-                          onChange({ ...q, show_if: { ...q.show_if!, equals: eq.length ? eq : [c] } });
-                        }} />
-                        {c}
-                      </label>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </Field>
-        )}
-      </div>
-      <div className={s.qFoot}>
-        <Switch label={<span className="small">Obrigatória</span>} checked={q.required} onChange={(e) => onChange({ ...q, required: e.target.checked })} />
-        <span className="spacer" />
-        <IconButton icon="up" label={`Mover pergunta ${n} para cima`} data-act="up" disabled={index === 0} onClick={() => onMove(-1)} />
-        <IconButton icon="down" label={`Mover pergunta ${n} para baixo`} data-act="down" disabled={index === total - 1} onClick={() => onMove(1)} />
-        <IconButton icon="duplicate" label={`Duplicar pergunta ${n}`} onClick={onDuplicate} />
-        <IconButton icon="trash" label={`Excluir pergunta ${n}`} onClick={onRemove} />
-      </div>
-    </Card>
   );
 }

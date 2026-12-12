@@ -8,10 +8,11 @@
  *   POST /api/public/os/:token/quotes/:rev    o cliente aprova (tudo ou parte) ou recusa o orçamento
  *   GET  /api/public/os/:token/documento?tipo=entrada|os|relatorio|laudo   documentos da OS (sem as fotos da equipe)
  */
+import { getCheckinItems } from "../settings";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
-  CHECKIN_ITEMS, IMAGE_TYPES, MAX_UPLOAD_BYTES, bikeLabel, parsePage, minToLabel, normalizePhone, visibleQuestions,
+  checkinRows, IMAGE_TYPES, OTHER_PREFIX, isOther, otherText, MAX_UPLOAD_BYTES, bikeLabel, parsePage, minToLabel, normalizePhone, visibleQuestions,
   type AddressValue, type Answer, type AnswerValue, type ColumnRole, type PublicDay, type PublicOrderResult, type PublicOs, type PublicService, type Question,
 } from "../../shared/types";
 import { addDays, assertSlot, availability, bookStatements, dayStart, isDate, isSlotTaken, localParts, type SlotService } from "../agenda";
@@ -122,7 +123,7 @@ const orderSchema = z.object({
   customer: z.object({
     name: z.string().trim().min(2, "Informe seu nome.").max(120),
     phone: z.string().trim().max(40),
-    email: z.string().trim().max(160).optional().default(""),
+    email: z.string().trim().max(160).default(""),
   }),
   bike: bikeSchema,
   service_version_id: z.string().min(1).max(64),
@@ -160,12 +161,19 @@ function cleanAnswer(q: Question, raw: unknown): AnswerValue {
     case "long_text": return str(3000);
     case "single_choice":
     case "dropdown": {
-      const s = str(200);
-      if (s && !choices.includes(s)) fail("escolha uma das opções.");
+      const s = str(OTHER_PREFIX.length + 200);
+      if (s && q.config.allow_other && s === OTHER_PREFIX.trim()) fail("escreva sua resposta em Outro.");
+      if (s && q.config.allow_other && isOther(s)) {
+        if (!otherText(s).trim()) fail("escreva sua resposta em Outro.");
+        return s;
+      }
+      if (s && (s.length > 200 || !choices.includes(s))) fail("escolha uma das opções.");
       return s;
     }
     case "multiple_choice": {
-      if (!Array.isArray(raw) || raw.some((x) => typeof x !== "string" || !choices.includes(x))) fail("escolha entre as opções.");
+      const okItem = (x: unknown) => typeof x === "string" && (choices.includes(x) || (!!q.config.allow_other && isOther(x) && x.length <= OTHER_PREFIX.length + 200));
+      if (!Array.isArray(raw) || raw.some((x) => !okItem(x)) || raw.filter(isOther).length > 1) fail("escolha entre as opções.");
+      if ((raw as string[]).some((x) => isOther(x) && !otherText(x).trim())) fail("escreva sua resposta em Outro.");
       return [...new Set(raw as string[])];
     }
     case "date": {
@@ -230,8 +238,10 @@ publicApi.post("/orders", async (c) => {
 
   const phone = normalizePhone(body.customer.phone);
   if (!phone) throw new HttpError(422, "WhatsApp inválido. Use DDD + número.", { fields: { phone: "inválido" } });
-  const email = body.customer.email || null;
-  if (email && !isEmail(email)) throw new HttpError(422, "E-mail inválido.", { fields: { email: "inválido" } });
+  // E-mail obrigatório: orçamento, aceite e garantia chegam por ele
+  const email = body.customer.email;
+  if (!email) throw new HttpError(422, "Informe seu e-mail.", { fields: { email: "obrigatório" } });
+  if (!isEmail(email)) throw new HttpError(422, "E-mail inválido.", { fields: { email: "inválido" } });
 
   // Só a versão EM USO aceita pedidos novos (quem estava com a página aberta numa versão antiga recarrega)
   const row = await db.prepare(VERSION_SELECT + " AND v.id = ?").bind(body.service_version_id).first<VersionRow>();
@@ -307,11 +317,12 @@ publicApi.post("/orders", async (c) => {
   if (!firstCol) throw new HttpError(500, "Nenhuma etapa configurada no quadro.");
 
   // Bike: reaproveita a do cliente se for a mesma (tipo + marca + modelo); senão cadastra
-  const bike = body.bike;
+  const bike = { ...body.bike, kind_other: body.bike.kind === "outra" ? body.bike.kind_other : "" };
+  if (bike.kind === "outra" && !bike.kind_other) throw new HttpError(422, "Escreva qual é o tipo da bike.", { fields: { bike_kind_other: "obrigatório" } });
   const found = existing
     ? await db.prepare(
-        "SELECT id, kind, brand, model, rim, color FROM bikes WHERE customer_id = ? AND kind = ? AND lower(brand) = lower(?) AND lower(model) = lower(?) ORDER BY updated_at DESC LIMIT 1"
-      ).bind(customerId, bike.kind, bike.brand, bike.model).first<typeof bike & { id: string }>()
+        "SELECT id, kind, kind_other, brand, model, rim, color FROM bikes WHERE customer_id = ? AND kind = ? AND lower(kind_other) = lower(?) AND lower(brand) = lower(?) AND lower(model) = lower(?) ORDER BY updated_at DESC LIMIT 1"
+      ).bind(customerId, bike.kind, bike.kind_other, bike.brand, bike.model).first<typeof bike & { id: string }>()
     : null;
   const sameBike = found?.id ?? null;
   const bikeId = sameBike ?? uuid();
@@ -329,8 +340,8 @@ publicApi.post("/orders", async (c) => {
     sameBike
       ? db.prepare("UPDATE bikes SET rim = CASE WHEN ? != '' THEN ? ELSE rim END, color = CASE WHEN ? != '' THEN ? ELSE color END, updated_at = ? WHERE id = ?")
           .bind(bike.rim, bike.rim, bike.color, bike.color, t, bikeId)
-      : db.prepare("INSERT INTO bikes (id, customer_id, kind, brand, model, rim, color, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
-          .bind(bikeId, customerId, bike.kind, bike.brand, bike.model, bike.rim, bike.color, t, t),
+      : db.prepare("INSERT INTO bikes (id, customer_id, kind, kind_other, brand, model, rim, color, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .bind(bikeId, customerId, bike.kind, bike.kind_other, bike.brand, bike.model, bike.rim, bike.color, t, t),
     db.prepare(
       `INSERT INTO orders (id, number, customer_id, customer_name, customer_phone, customer_email, service_id, column_id, position, title, bike_id, bike_label, ip_hash, logistics, created_at, updated_at)
        SELECT ?, COALESCE(MAX(number), 1000) + 1, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?), ?, ?, ?, ?, ?, ?, ? FROM orders`
@@ -428,7 +439,7 @@ publicApi.get("/os/:token", async (c) => {
   if (ck) {
     out.checkin = {
       at: ck.at,
-      damages: CHECKIN_ITEMS.filter((i) => ck.items[i.id]?.status === "damage").map((i) => ({ label: i.label, note: ck.items[i.id]?.note ?? "" })),
+      damages: checkinRows(await getCheckinItems(db), ck.items).filter((i) => i.status === "damage").map((i) => ({ label: i.label, note: i.note })),
       accessories: [...ck.accessories, ...(ck.other_accessories ? [ck.other_accessories] : [])],
     };
   }

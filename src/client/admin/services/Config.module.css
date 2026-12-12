@@ -1,0 +1,17 @@
+/* Configurações do serviço: divulgação progressiva (M3), grupos com subtítulo (Atlassian), avisos inline (HIG). */
+.reveal { display: grid; gap: var(--s-5); padding-top: var(--s-2); animation: reveal 200ms var(--m3-ease); }
+@keyframes reveal { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .reveal { animation: none; } }
+.group { display: grid; gap: var(--s-3); padding-top: var(--s-4); border-top: 1px solid var(--m3-outline-variant); }
+.groupTitle { margin: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.06em; }
+.example { margin: 0; padding: var(--s-3); border-radius: var(--m3-r-sm); background: var(--m3-surface-container-low); font-size: var(--fs-sm); line-height: 1.5; color: var(--text-secondary); }
+.banner, .warn { display: flex; gap: var(--s-2); align-items: flex-start; margin: 0; padding: var(--s-3); border-radius: var(--m3-r-sm); font-size: var(--fs-sm); line-height: 1.5; }
+.banner { margin-bottom: var(--s-4); background: var(--m3-primary-container); color: var(--m3-on-primary-container); }
+.warn { background: var(--warning-soft); color: var(--text); }
+.warn > svg { color: var(--warning); flex: none; margin-top: 2px; }
+.banner > svg { flex: none; margin-top: 1px; }
+.link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link:focus-visible { outline: 2px solid var(--m3-primary); outline-offset: 2px; border-radius: 2px; }
+/* Texto logo abaixo de um grupo de escolhas (o fieldset zera a margem do .stack) */
+.hint { margin: var(--s-3) 0 0 !important; font-size: var(--fs-sm); color: var(--text-secondary); line-height: 1.5; }
+.spaced { margin-top: var(--s-3) !important; }

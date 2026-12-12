@@ -1,6 +1,6 @@
 /** Campos das perguntas de cada serviço (todos os tipos), no estilo da ficha. */
 import { useEffect, useRef, useState } from "react";
-import { addressText, formatCep, formatPhone, normalizePhone, type AddressValue, type AnswerValue, type PublicLimits, type Question } from "../../shared/types";
+import { OTHER_PREFIX, addressText, formatCep, isOther, otherText, formatPhone, normalizePhone, type AddressValue, type AnswerValue, type PublicLimits, type Question } from "../../shared/types";
 import { prepareImage, uploadImage } from "../lib/image";
 import { lookupCep, mergeCep } from "../lib/cep";
 
@@ -43,6 +43,8 @@ export function QuestionField({ q, value, error, limits, onChange, onUploading }
     case "multiple_choice": {
       const multi = q.type === "multiple_choice";
       const sel = multi ? ((value as string[]) ?? []) : value;
+      const other = multi ? (sel as string[]).find(isOther) : isOther(sel) ? sel : undefined;
+      const setOther = (v: string | undefined) => onChange(multi ? [...(sel as string[]).filter((x) => !isOther(x)), ...(v == null ? [] : [v])] : v ?? null);
       control = (
         <div className="choices" role={multi ? "group" : "radiogroup"} aria-labelledby={`${id}-label`} aria-describedby={describedBy}>
           {(q.config.choices ?? []).map((c) => {
@@ -55,18 +57,30 @@ export function QuestionField({ q, value, error, limits, onChange, onUploading }
               </button>
             );
           })}
+          {q.config.allow_other && (
+            <OtherChoice id={id} multi={multi} value={other} onChange={setOther} />
+          )}
         </div>
       );
       break;
     }
-    case "dropdown":
+    case "dropdown": {
+      const v = (value as string) ?? "";
       control = (
-        <select id={id} className="input" value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value || null)} {...common}>
-          <option value="">Escolha…</option>
-          {(q.config.choices ?? []).map((c) => <option key={c}>{c}</option>)}
-        </select>
+        <>
+          <select id={id} className="input" value={isOther(v) ? "__outro" : v} onChange={(e) => onChange(e.target.value === "__outro" ? OTHER_PREFIX : e.target.value || null)} {...common}>
+            <option value="">Escolha…</option>
+            {(q.config.choices ?? []).map((c) => <option key={c}>{c}</option>)}
+            {q.config.allow_other && <option value="__outro">Outro…</option>}
+          </select>
+          {isOther(v) && (
+            <input className="input other-text" aria-label="Escreva sua resposta" placeholder="Escreva sua resposta" maxLength={200} autoFocus
+              value={otherText(v)} onChange={(e) => onChange(OTHER_PREFIX + e.target.value)} />
+          )}
+        </>
       );
       break;
+    }
     case "address":
       control = <AddressFields id={id} value={value as AddressValue | null} error={error} describedBy={describedBy} onChange={onChange} />;
       break;
@@ -90,6 +104,25 @@ export function QuestionField({ q, value, error, limits, onChange, onUploading }
       {control}
       {error && <p className="error" id={`${id}-err`}>{error}</p>}
     </div>
+  );
+}
+
+/** "Outro" com texto livre: a resposta fica "Outro: <texto>". */
+function OtherChoice({ id, multi, value, onChange }: { id: string; multi: boolean; value: string | undefined; onChange: (v: string | undefined) => void }) {
+  const on = value != null;
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" role={multi ? "checkbox" : "radio"} aria-checked={on} className="choice row"
+        onClick={() => { onChange(on && multi ? undefined : value ?? OTHER_PREFIX); if (!on) requestAnimationFrame(() => inputRef.current?.focus()); }}>
+        <span className={multi ? "box" : "dot"} aria-hidden="true" />
+        <span>Outro</span>
+      </button>
+      {on && (
+        <input ref={inputRef} id={`${id}-outro`} className="input other-text" aria-label="Escreva sua resposta (Outro)" placeholder="Escreva sua resposta" maxLength={200}
+          value={otherText(value)} onChange={(e) => onChange(OTHER_PREFIX + e.target.value)} />
+      )}
+    </>
   );
 }
 

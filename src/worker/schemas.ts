@@ -14,12 +14,13 @@ export const questionSchema = z
       .object({
         choices: z.array(text(200)).max(50).optional(),
         max_files: z.coerce.number().int().optional(),
+        allow_other: z.boolean().optional(),
       })
       .default({}),
     show_if: z.object({ question_id: z.string().regex(/^[\w-]{1,64}$/), equals: z.array(text(200)).min(1).max(50) }).optional(),
   })
   .transform((q, ctx) => {
-    const config: { choices?: string[]; max_files?: number } = {};
+    const config: { choices?: string[]; max_files?: number; allow_other?: boolean } = {};
     if (CHOICE_TYPES.includes(q.type)) {
       const choices = [...new Set((q.config.choices ?? []).filter(Boolean))];
       if (!choices.length) {
@@ -27,6 +28,7 @@ export const questionSchema = z
         return z.NEVER;
       }
       config.choices = choices;
+      if (q.config.allow_other) config.allow_other = true;
     }
     if (q.type === "images") config.max_files = Math.min(Math.max(q.config.max_files ?? 5, 1), 20);
     return { id: q.id ?? crypto.randomUUID(), type: q.type, label: q.label, help: q.help, required: q.required, config, ...(q.show_if && { show_if: q.show_if }) };

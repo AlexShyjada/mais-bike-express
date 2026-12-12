@@ -50,6 +50,7 @@ export const eventStmt = (db: D1Database, orderId: string, type: OrderEvent["typ
 
 export const bikeSchema = z.object({
   kind: z.enum(BIKE_KINDS),
+  kind_other: z.string().trim().max(40).default(""),
   brand: z.string().trim().max(60).default(""),
   model: z.string().trim().max(80).default(""),
   rim: z.string().trim().max(12).default(""),
@@ -87,8 +88,8 @@ orders.get("/", async (c) => {
   const prog = new Map<string, { done: number; total: number; flagged: number }>();
   if (results.length) {
     const { results: its } = await c.env.DB.prepare(
-      `SELECT i.order_id, json_extract(v.page, '$.includes') AS includes, i.execution FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
-       WHERE i.order_id IN (SELECT value FROM json_each(?)) AND json_array_length(json_extract(v.page, '$.includes')) > 0`
+      `SELECT i.order_id, v.checklist AS includes, i.execution FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
+       WHERE i.order_id IN (SELECT value FROM json_each(?)) AND json_array_length(v.checklist) > 0`
     ).bind(JSON.stringify(results.map((r) => r.id))).all<{ order_id: string; includes: string; execution: string | null }>();
     for (const it of its) {
       const p = execProgress(JSON.parse(it.includes) as string[], parseExecution(it.execution));
@@ -128,7 +129,7 @@ orders.get("/:id", async (c) => {
   if (!o) throw new HttpError(404, "Pedido não encontrado.");
   const [items, appts, files, staff, bikes, lines, events, quotes] = await db.batch([
     db.prepare(
-      `SELECT i.*, v.version, v.duration_min, v.buffer_min, v.page, v.report_kind FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
+      `SELECT i.*, v.version, v.duration_min, v.buffer_min, v.page, v.checklist, v.report_kind FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
        WHERE i.order_id = ? ORDER BY i.position`
     ).bind(id),
     db.prepare(
@@ -141,7 +142,7 @@ orders.get("/:id", async (c) => {
       `SELECT DISTINCT u.id, u.name, s.calendar_id FROM users u JOIN staff_schedules s ON s.user_id = u.id WHERE u.active = 1 ORDER BY u.name`
     ),
     db.prepare(
-      `SELECT b.id, b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, (SELECT COUNT(*) FROM orders x WHERE x.bike_id = b.id) AS order_count
+      `SELECT b.id, b.kind, b.kind_other, b.brand, b.model, b.rim, b.color, b.serial, b.notes, (SELECT COUNT(*) FROM orders x WHERE x.bike_id = b.id) AS order_count
        FROM bikes b WHERE b.customer_id = ? ORDER BY b.updated_at DESC`
     ).bind(o.customer_id),
     db.prepare("SELECT id, kind, description, quantity, unit_cents, optional, part_origin, declined FROM order_lines WHERE order_id = ? ORDER BY position").bind(id),
@@ -157,7 +158,7 @@ orders.get("/:id", async (c) => {
     items: (items.results as I[]).map((i) => ({
       id: i.id as string, service_id: i.service_id as string, service_name: i.service_name as string, version: i.version as number,
       price_cents: i.price_cents as number | null, answers: JSON.parse(i.answers as string) as Answer[],
-      checklist: parsePage(i.page as string).includes, execution: parseExecution(i.execution), report_kind: i.report_kind as "report" | "laudo",
+      checklist: JSON.parse((i.checklist as string) || "[]") as string[], execution: parseExecution(i.execution), report_kind: i.report_kind as "report" | "laudo",
     })),
     appointments: (appts.results as I[]).map((a) => ({
       id: a.id as string, order_item_id: a.order_item_id as string, kind: a.kind as AppointmentInfo["kind"], starts_at: a.starts_at as number,
@@ -321,9 +322,8 @@ orders.post("/:id/quotes/:revision/decision", async (c) => {
 });
 
 // ---------- Entrada da bike
-const itemIds = CHECKIN_ITEMS.map((i) => i.id) as [string, ...string[]];
 const checkinSchema = z.object({
-  items: z.partialRecord(z.enum(itemIds), z.object({
+  items: z.record(z.string().regex(/^[\w-]{1,40}$/), z.object({
     status: z.enum(["ok", "damage", "na"]),
     note: z.string().trim().max(200).default(""),
   })).default({}),
@@ -475,12 +475,12 @@ orders.put("/:id/bike", async (c) => {
   if (bikeId) {
     const own = await db.prepare("SELECT id FROM bikes WHERE id = ? AND customer_id = ?").bind(bikeId, o.customer_id).first();
     if (!own) throw new HttpError(404, "Bike não encontrada para este cliente.");
-    stmts.push(db.prepare("UPDATE bikes SET kind=?, brand=?, model=?, rim=?, color=?, serial=?, notes=?, updated_at=? WHERE id=?")
-      .bind(b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, t, bikeId));
+    stmts.push(db.prepare("UPDATE bikes SET kind=?, kind_other=?, brand=?, model=?, rim=?, color=?, serial=?, notes=?, updated_at=? WHERE id=?")
+      .bind(b.kind, b.kind === "outra" ? b.kind_other : "", b.brand, b.model, b.rim, b.color, b.serial, b.notes, t, bikeId));
   } else {
     bikeId = uuid();
-    stmts.push(db.prepare("INSERT INTO bikes (id, customer_id, kind, brand, model, rim, color, serial, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(bikeId, o.customer_id, b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, t, t));
+    stmts.push(db.prepare("INSERT INTO bikes (id, customer_id, kind, kind_other, brand, model, rim, color, serial, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(bikeId, o.customer_id, b.kind, b.kind === "outra" ? b.kind_other : "", b.brand, b.model, b.rim, b.color, b.serial, b.notes, t, t));
   }
   stmts.push(db.prepare("UPDATE orders SET bike_id = ?, bike_label = ?, updated_at = ? WHERE id = ?").bind(bikeId, label, t, id));
   if (label !== o.bike_label) stmts.push(eventStmt(db, id, "bike", { from: o.bike_label, to: label }, "painel", t));
@@ -527,11 +527,11 @@ orders.put("/:id/items/:itemId/execution", async (c) => {
   const db = c.env.DB;
   const id = c.req.param("id");
   const it = await db.prepare(
-    "SELECT i.id, i.service_name, i.execution, v.page FROM order_items i JOIN service_versions v ON v.id = i.service_version_id WHERE i.id = ? AND i.order_id = ?"
-  ).bind(c.req.param("itemId"), id).first<{ id: string; service_name: string; execution: string | null; page: string }>();
+    "SELECT i.id, i.service_name, i.execution, v.checklist FROM order_items i JOIN service_versions v ON v.id = i.service_version_id WHERE i.id = ? AND i.order_id = ?"
+  ).bind(c.req.param("itemId"), id).first<{ id: string; service_name: string; execution: string | null; checklist: string }>();
   if (!it) throw new HttpError(404, "Serviço não encontrado nesta OS.");
-  const checklist = parsePage(it.page).includes;
-  if (!checklist.length) throw new HttpError(409, "Este serviço não tem checklist. Preencha \"O que inclui\" na página do serviço.");
+  const checklist = JSON.parse(it.checklist || "[]") as string[];
+  if (!checklist.length) throw new HttpError(409, "Este serviço não tem checklist. Cadastre os itens em Serviços → Configurações → Checklist do mecânico.");
   const tasks: ExecutionRecord["tasks"] = {};
   for (const [k, v] of Object.entries(body.tasks)) {
     if (Number(k) >= checklist.length) throw new HttpError(422, "Tarefa que não existe neste serviço.");

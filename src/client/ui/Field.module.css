@@ -3,7 +3,7 @@ fieldset.field { border: 0; padding: 0; margin: 0; }
 .label { display: block; font-weight: 600; margin-bottom: var(--s-2); padding: 0; }
 .optional { font-weight: 400; color: var(--text-secondary); font-size: var(--fs-sm); }
 .req { color: var(--m3-primary); margin-left: 2px; }
-.help { color: var(--text-secondary); font-size: var(--fs-sm); margin: calc(-1 * var(--s-1)) 0 var(--s-3); }
+.help { color: var(--text-secondary); font-size: var(--fs-sm); margin: var(--s-1) 0 0; line-height: 1.4; }
 .error { display: flex; gap: var(--s-2); align-items: flex-start; color: var(--error); font-size: var(--fs-xs); margin-top: var(--s-1); padding: 0 var(--s-4); }
 
 /* ---------- Celular: campo "outlined" do Material 3 (56dp, raio 4dp, foco 2dp na cor primária) ---------- */

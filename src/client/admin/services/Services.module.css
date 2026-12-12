@@ -144,3 +144,10 @@
   .search input { font-size: var(--fs-sm); }
   .search:focus-within { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
 }
+
+.headActions {
+  display: flex;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+  align-items: center;
+}

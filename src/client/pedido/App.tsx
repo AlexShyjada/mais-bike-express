@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ARRIVAL_LABELS, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, DEFAULT_LOGISTICS, RETURN_LABELS, addressText, bikeLabel, formatPhone, minToLabel, normalizePhone, visibleQuestions,
+  ARRIVAL_LABELS, isOther, otherText, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, DEFAULT_LOGISTICS, RETURN_LABELS, addressText, bikeLabel, formatPhone, minToLabel, normalizePhone, visibleQuestions,
   type AddressValue, type Arrival, type Logistics, type Question, type ReturnMode, type BikeInput, type BikeKind, type AnswerValue, type PublicDay, type PublicLimits, type PublicOrderResult, type PublicService,
 } from "../../shared/types";
 import { SHOP } from "../../shared/shop";
@@ -162,7 +162,7 @@ export function App() {
   const setCustomer = (patch: Partial<Customer>) => setDraft((d) => ({ ...d, customer: { ...d.customer, ...patch } }));
   // Corrigir um campo tira o erro dele na hora
   const clearError = (key: string) => setErrors((e) => { if (!(key in e)) return e; const { [key]: _drop, ...rest } = e; return rest; });
-  const setBike = (patch: Partial<BikeInput>) => { setDraft((d) => ({ ...d, bike: { ...d.bike, ...patch } })); if (patch.kind) clearError("bike_kind"); };
+  const setBike = (patch: Partial<BikeInput>) => { setDraft((d) => ({ ...d, bike: { ...d.bike, ...patch } })); if (patch.kind) clearError("bike_kind"); if (patch.kind_other != null) clearError("bike_kind_other"); };
   /** Marca/desmarca um serviço. Principal = o que tem horário (ou o primeiro); as respostas acompanham cada serviço. */
   const toggleService = (s: PublicService) => {
     setDraft((d) => {
@@ -221,7 +221,8 @@ export function App() {
     if (s === "dados") {
       if (draft.customer.name.trim().length < 2) e.name = "Informe seu nome.";
       if (!normalizePhone(draft.customer.phone)) e.phone = "Informe o WhatsApp com DDD, ex.: (71) 9 8812-4410.";
-      if (draft.customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(draft.customer.email.trim())) e.email = "E-mail inválido.";
+      if (!draft.customer.email.trim()) e.email = "Informe seu e-mail: é por ele que enviamos o orçamento e a garantia.";
+      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(draft.customer.email.trim())) e.email = "E-mail inválido. Confira se tem @ e o domínio (ex.: nome@gmail.com).";
     }
     if (s === "servico" && !service) e.service = "Escolha pelo menos um serviço.";
     if (s === "logistica") {
@@ -233,9 +234,11 @@ export function App() {
     }
     if (s === "bike") {
       if (!draft.bike.kind) e.bike_kind = "Escolha o tipo de bike.";
+      else if (draft.bike.kind === "outra" && !draft.bike.kind_other?.trim()) e.bike_kind_other = "Escreva qual é o tipo da bike.";
       for (const q of visible) {
         const v = draft.answers[q.id];
         if (q.required && isEmpty(v)) e[q.id] = "Resposta obrigatória.";
+        else if ((Array.isArray(v) ? v : [v]).some((x) => isOther(x) && !otherText(x).trim())) e[q.id] = "Escreva sua resposta em Outro.";
         else if (q.type === "address" && !isEmpty(v)) {
           const m = addrProblem(v as AddressValue);
           if (m) e[q.id] = m;
@@ -293,14 +296,6 @@ export function App() {
     }
   };
 
-  const newOrder = () => {
-    // Outro pedido: mesmo cliente, bike e logística (endereços); serviço e horário de novo
-    setDraft({ ...EMPTY, customer: draft.customer, bike: draft.bike, extraIds: [], extraAnswers: {}, logistics: draft.logistics, sameAddress: draft.sameAddress, answered: draft.answered });
-    setResult(null);
-    history.replaceState({ step: "servico" }, "");
-    setStepState("servico");
-  };
-
   // ---------- Render
   if (loadError) {
     return (
@@ -314,7 +309,7 @@ export function App() {
     );
   }
 
-  if (step === "feito" && result) return <Done result={result} customer={draft.customer} onNew={newOrder} />;
+  if (step === "feito" && result) return <Done result={result} customer={draft.customer} />;
 
   const total = steps.length;
   const ctaLabel = step === "dados" ? "Escolher serviço" : step === "revisao" ? (sending ? "Enviando…" : "Enviar pedido")
@@ -358,13 +353,13 @@ export function App() {
           {step === "dados" && (
             <>
               <h1 className="title" ref={headingRef} tabIndex={-1}>Primeiro, quem é você?</h1>
-              <p className="lead">Usamos o WhatsApp para confirmar o pedido e avisar cada etapa.</p>
+              <p className="lead">Usamos o WhatsApp para confirmar o pedido e avisar cada etapa, e o e-mail para enviar o orçamento e a garantia.</p>
               <TextField id="name" label="Nome completo" autoComplete="name" value={draft.customer.name} error={errors.name}
                 onChange={(v) => setCustomer({ name: v })} placeholder="Como devemos te chamar" />
               <TextField id="phone" label="WhatsApp" type="tel" inputMode="tel" autoComplete="tel" value={draft.customer.phone} error={errors.phone}
                 onChange={(v) => setCustomer({ phone: v })} onBlur={() => { const n = normalizePhone(draft.customer.phone); if (n) setCustomer({ phone: formatPhone(n) }); }}
                 placeholder="(71) 9 0000-0000" />
-              <TextField id="email" label="E-mail (opcional)" type="email" inputMode="email" autoComplete="email" value={draft.customer.email} error={errors.email}
+              <TextField id="email" label="E-mail" type="email" inputMode="email" autoComplete="email" value={draft.customer.email} error={errors.email}
                 onChange={(v) => setCustomer({ email: v })} placeholder="voce@email.com" />
               {/* Armadilha para robôs: pessoas não veem este campo */}
               <div className="hp" aria-hidden="true"><label htmlFor="website">Site</label><input id="website" tabIndex={-1} autoComplete="off" /></div>
@@ -436,7 +431,7 @@ export function App() {
           {step === "bike" && service && (
             <>
               <h1 className="title" ref={headingRef} tabIndex={-1}>Sua bike</h1>
-              <BikeFields bike={draft.bike} error={errors.bike_kind} onChange={setBike} />
+              <BikeFields bike={draft.bike} error={errors.bike_kind} otherError={errors.bike_kind_other} onChange={setBike} />
               {visible.length > 0 && <h2 className="section">{extras.length ? `Sobre: ${service.name}` : "Sobre o serviço"}</h2>}
               {visible.map((q) => (
                 <QuestionField key={q.id} q={q} value={draft.answers[q.id] ?? null} error={errors[q.id]} limits={limits}
@@ -471,7 +466,7 @@ export function App() {
               <dl className="review">
                 <ReviewRow label="Cliente" value={draft.customer.name} onEdit={() => goTo("dados")} />
                 <ReviewRow label="WhatsApp" value={normalizePhone(draft.customer.phone) ? formatPhone(normalizePhone(draft.customer.phone)!) : draft.customer.phone} onEdit={() => goTo("dados")} />
-                {draft.customer.email && <ReviewRow label="E-mail" value={draft.customer.email} onEdit={() => goTo("dados")} />}
+                {<ReviewRow label="E-mail" value={draft.customer.email} onEdit={() => goTo("dados")} />}
                 <ReviewRow label={extras.length ? "Serviços" : "Serviço"} value={[service.name, ...extras.map((x) => x.name)].join(" + ")} onEdit={() => goTo("servico")} />
                 <ReviewRow label="Bike" value={bikeLabel(draft.bike)} onEdit={() => goTo("bike")} />
                 {pickupSvc && (() => {
@@ -544,7 +539,7 @@ function TextField(p: {
       <label htmlFor={p.id} className="label">{p.label}</label>
       <input id={p.id} className="input" type={p.type ?? "text"} inputMode={p.inputMode} autoComplete={p.autoComplete} placeholder={p.placeholder}
         value={p.value} onChange={(e) => p.onChange(e.target.value)} onBlur={p.onBlur}
-        aria-invalid={!!p.error} aria-describedby={p.error ? `${p.id}-err` : undefined} />
+        aria-required="true" aria-invalid={!!p.error} aria-describedby={p.error ? `${p.id}-err` : undefined} />
       {p.error && <p className="error" id={`${p.id}-err`}>{p.error}</p>}
     </div>
   );
@@ -724,7 +719,7 @@ function LogisticsStep({ lg, answered, sameAddress, pickupSvc, errors, limits, h
   );
 }
 
-function Done({ result, customer, onNew }: { result: PublicOrderResult; customer: Customer; onNew: () => void }) {
+function Done({ result, customer }: { result: PublicOrderResult; customer: Customer }) {
   const h = useRef<HTMLHeadingElement>(null);
   useEffect(() => h.current?.focus(), []);
   const phone = normalizePhone(customer.phone);
@@ -756,15 +751,15 @@ function Done({ result, customer, onNew }: { result: PublicOrderResult; customer
           </ol>
         </div>
       </div>
-      <div className="cta-bar stack">
-        {wa && <a className="cta" href={wa} target="_blank" rel="noopener">Falar no WhatsApp</a>}
-        <button type="button" className="cta secondary" onClick={onNew}>Fazer outro pedido</button>
+      {/* Só o próximo passo útil: falar com a oficina (sem "fazer outro pedido") */}
+      <div className="cta-bar">
+        {wa ? <a className="cta" href={wa} target="_blank" rel="noopener">Falar no WhatsApp</a> : <a className="cta" href="/">Voltar ao site</a>}
       </div>
     </Page>
   );
 }
 
-function BikeFields({ bike, error, onChange }: { bike: BikeInput; error?: string; onChange: (p: Partial<BikeInput>) => void }) {
+function BikeFields({ bike, error, otherError, onChange }: { bike: BikeInput; error?: string; otherError?: string; onChange: (p: Partial<BikeInput>) => void }) {
   return (
     <>
       <div className="field" data-field="bike_kind" role="group" aria-labelledby="bike-kind-label">
@@ -778,6 +773,14 @@ function BikeFields({ bike, error, onChange }: { bike: BikeInput; error?: string
           ))}
         </div>
         {error && <p className="error" id="bike-kind-err">{error}</p>}
+        {bike.kind === "outra" && (
+          <div className="field other-kind" data-field="bike_kind_other">
+            <label className="label" htmlFor="bike-kind-other">Qual tipo?</label>
+            <input id="bike-kind-other" className="input" value={bike.kind_other ?? ""} maxLength={40} placeholder="Dobrável, cargo, BMX, tandem…" autoComplete="off" autoFocus
+              onChange={(e) => onChange({ kind_other: e.target.value })} aria-required="true" aria-invalid={!!otherError} aria-describedby={otherError ? "bike-kind-other-err" : undefined} />
+            {otherError && <p className="error" id="bike-kind-other-err">{otherError}</p>}
+          </div>
+        )}
       </div>
       <div className="pair">
         <div className="field">
@@ -791,12 +794,12 @@ function BikeFields({ bike, error, onChange }: { bike: BikeInput; error?: string
       </div>
       <div className="pair">
         <div className="field">
-          <label className="label" htmlFor="bike-rim">Aro</label>
-          <p className="hint" id="bike-rim-help">Está escrito na lateral do pneu.</p>
+          <label className="label" htmlFor="bike-rim">Aro <span className="opt">(opcional)</span></label>
           <select id="bike-rim" className="input" aria-describedby="bike-rim-help" value={bike.rim} onChange={(e) => onChange({ rim: e.target.value })}>
             <option value="">Não sei</option>
             {BIKE_RIMS.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
+          <p className="hint below" id="bike-rim-help">Está escrito na lateral do pneu.</p>
         </div>
         <div className="field">
           <label className="label" htmlFor="bike-color">Cor <span className="opt">(opcional)</span></label>

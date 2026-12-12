@@ -40,10 +40,10 @@ export type ReportItem = { service_name: string; checklist: string[]; execution:
 
 export async function reportItems(db: D1Database, orderId: string): Promise<ReportItem[]> {
   const { results } = await db.prepare(
-    `SELECT i.service_name, i.execution, v.page, v.report_kind FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
+    `SELECT i.service_name, i.execution, v.checklist, v.report_kind FROM order_items i JOIN service_versions v ON v.id = i.service_version_id
      WHERE i.order_id = ? ORDER BY i.position`
-  ).bind(orderId).all<{ service_name: string; execution: string | null; page: string; report_kind: ReportKind }>();
-  return results.map((r) => ({ service_name: r.service_name, checklist: parsePage(r.page).includes, execution: parseExecution(r.execution), report_kind: r.report_kind }));
+  ).bind(orderId).all<{ service_name: string; execution: string | null; checklist: string; report_kind: ReportKind }>();
+  return results.map((r) => ({ service_name: r.service_name, checklist: JSON.parse(r.checklist || "[]") as string[], execution: parseExecution(r.execution), report_kind: r.report_kind }));
 }
 
 export const LIGHT: Record<ExecStatus, "green" | "yellow" | "red"> = { done: "green", ok: "green", attention: "yellow", urgent: "red" };
