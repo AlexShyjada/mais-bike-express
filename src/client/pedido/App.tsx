@@ -239,14 +239,6 @@ export function App() {
     }
   };
 
-  const newOrder = () => {
-    // Outro pedido: mesmo cliente, bike e logística (endereços); serviço e horário de novo
-    setDraft({ ...EMPTY, customer: draft.customer, bike: draft.bike, extraIds: [], logistics: draft.logistics, sameAddress: draft.sameAddress, answered: draft.answered });
-    setResult(null);
-    history.replaceState({ step: "servico" }, "");
-    setStepState("servico");
-  };
-
   // ---------- Render
   if (loadError) {
     return (
@@ -260,7 +252,7 @@ export function App() {
     );
   }
 
-  if (step === "feito" && result) return <Done result={result} customer={draft.customer} onNew={newOrder} />;
+  if (step === "feito" && result) return <Done result={result} customer={draft.customer} />;
 
   const total = steps.length;
   const ctaLabel = step === "dados" ? "Escolher serviço" : step === "revisao" ? (sending ? "Enviando…" : "Enviar pedido")
@@ -597,7 +589,7 @@ function LogisticsStep({ lg, answered, sameAddress, pickupSvc, errors, limits, h
   );
 }
 
-function Done({ result, customer, onNew }: { result: PublicOrderResult; customer: Customer; onNew: () => void }) {
+function Done({ result, customer }: { result: PublicOrderResult; customer: Customer }) {
   const h = useRef<HTMLHeadingElement>(null);
   useEffect(() => h.current?.focus(), []);
   const phone = normalizePhone(customer.phone);
@@ -629,9 +621,9 @@ function Done({ result, customer, onNew }: { result: PublicOrderResult; customer
           </ol>
         </div>
       </div>
-      <div className="cta-bar stack">
-        {wa && <a className="cta" href={wa} target="_blank" rel="noopener">Falar no WhatsApp</a>}
-        <button type="button" className="cta secondary" onClick={onNew}>Fazer outro pedido</button>
+      {/* Só o próximo passo útil: falar com a oficina (sem "fazer outro pedido") */}
+      <div className="cta-bar">
+        {wa ? <a className="cta" href={wa} target="_blank" rel="noopener">Falar no WhatsApp</a> : <a className="cta" href="/">Voltar ao site</a>}
       </div>
     </Page>
   );
