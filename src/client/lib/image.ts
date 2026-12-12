@@ -1,26 +1,59 @@
-// Compressão no navegador: fotos de celular (5–12 MB) ficam com ~200–400 KB antes do upload.
-// Fica pequeno de propósito: sem R2, as fotos são guardadas no D1 (limite de 2 MB por arquivo).
-const MAX_SIDE = 1600;
-const COMPRESS_ABOVE = 500 * 1024;
+// Compressão no navegador antes do upload. Uma foto de celular (3–12 MB, 4000 px) vira ~250–450 KB:
+// poupa a cota grátis da Cloudinary e os dados móveis do cliente.
+// - Lado maior até 1920 px: dá para ler riscos, trincas e números de série com zoom.
+// - WebP qualidade 0,82 (JPEG 0,85 onde o navegador não gera WebP, como o Safari antigo).
+// - Gira conforme a orientação EXIF e regrava a imagem, o que apaga os metadados
+//   (inclusive a localização GPS que o celular grava na foto).
+const MAX_SIDE = 1920;
+const WEBP_QUALITY = 0.82;
+const JPEG_QUALITY = 0.85;
+/** PNG/WebP pequenos que já cabem no tamanho (prints de tela) vão como estão. JPEG sempre é regravado,
+ *  porque é nele que o celular guarda a localização. */
+const KEEP_SMALL = 150 * 1024;
+
+const ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
+
+function encode(canvas: HTMLCanvasElement, type: string, quality: number) {
+  return new Promise<Blob | null>((r) => canvas.toBlob(r, type, quality));
+}
 
 export async function prepareImage(file: File): Promise<File> {
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return file; // GIF passa direto (animação)
-  if (file.size < COMPRESS_ABOVE) return file;
+  if (file.type === "image/gif") return file; // GIF passa direto (animação)
+  // HEIC/HEIF e outros: tenta converter, se o navegador souber abrir (o Safari sabe).
+  if (!file.type.startsWith("image/") && file.type !== "") return file;
+  let bmp: ImageBitmap;
   try {
-    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    return file; // não deu para abrir: o servidor decide se aceita
+  }
+  try {
     const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+    if (scale === 1 && file.size <= KEEP_SMALL && ACCEPTED.includes(file.type) && file.type !== "image/jpeg") return file;
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bmp.width * scale);
     canvas.height = Math.round(bmp.height * scale);
-    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    bmp.close();
-    const type = file.type === "image/jpeg" ? "image/jpeg" : "image/webp"; // WebP mantém transparência
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.8));
-    if (!blob || blob.size >= file.size || !["image/jpeg", "image/webp", "image/png"].includes(blob.type)) return file;
-    const ext = blob.type.split("/")[1].replace("jpeg", "jpg");
-    return new File([blob], `${file.name.replace(/\.\w+$/, "")}.${ext}`, { type: blob.type });
+    const ctx = canvas.getContext("2d")!;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+
+    let blob = await encode(canvas, "image/webp", WEBP_QUALITY);
+    if (!blob || blob.type !== "image/webp") {
+      // Sem WebP: JPEG em fundo branco (JPEG não tem transparência)
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      blob = await encode(canvas, "image/jpeg", JPEG_QUALITY);
+    }
+    if (!blob || !ACCEPTED.includes(blob.type)) return file;
+    // Raro: a imagem já vinha muito comprimida. Fica a menor, desde que o original seja aceito e caiba no tamanho.
+    if (blob.size >= file.size && scale === 1 && ACCEPTED.includes(file.type) && file.type !== "image/jpeg") return file;
+    const ext = blob.type === "image/jpeg" ? "jpg" : "webp";
+    return new File([blob], `${file.name.replace(/\.\w+$/, "") || "foto"}.${ext}`, { type: blob.type });
   } catch {
     return file;
+  } finally {
+    bmp.close();
   }
 }
 
