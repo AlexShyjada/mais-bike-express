@@ -56,6 +56,8 @@ export const pageSchema = z
     includes: z.array(text(160)).max(20).default([]).transform((l) => l.filter(Boolean)),
     turnaround: text(80).default(""),
     featured: z.boolean().default(false),
+    seo_title: text(70).optional(),
+    seo_description: text(170).optional(),
     faq: z
       .array(z.object({ q: text(200), a: text(1000) }))
       .max(12)
@@ -63,3 +65,22 @@ export const pageSchema = z
       .transform((l) => l.filter((f) => f.q && f.a)),
   })
   .default(EMPTY_PAGE) as unknown as z.ZodType<import("../shared/types").ServicePage>;
+
+/** Dados da oficina para o site e o Google (painel › Serviços › Site e Google). */
+export const siteInfoSchema = z.object({
+  site_url: text(120).default("").transform((u) => u.replace(/\/+$/, "")).refine((u) => !u || /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/i.test(u), "Use só o endereço, ex.: https://maisbikexpress.com.br"),
+  street: text(120).default(""),
+  district: text(80).default(""),
+  postal_code: text(9).default("").refine((v) => !v || /^\d{5}-?\d{3}$/.test(v), "CEP com 8 números, ex.: 40000-000"),
+  show_address: z.boolean().default(false),
+  areas: z.array(text(60)).max(60).default([]).transform((l) => [...new Set(l.filter(Boolean))]),
+  google_profile_url: text(300).default("").refine((u) => !u || /^https:\/\//.test(u), "Cole o link completo, começando com https://"),
+  hours: z.array(z.object({
+    weekday: z.number().int().min(0).max(6),
+    opens: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Horário no formato 08:00"),
+    closes: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Horário no formato 18:00"),
+  }).refine((h) => h.closes > h.opens, "O horário de fechar precisa ser depois do de abrir")).max(14).default([]),
+  // Aceita a tag inteira colada do Search Console e guarda só o código
+  google_verification: text(300).default("").transform((v) => (v.match(/content=["']([^"']+)["']/)?.[1] ?? v).trim())
+    .refine((v) => !v || /^[\w-]{10,100}$/.test(v), "Cole a tag ou o código que o Search Console mostrou"),
+});

@@ -23,6 +23,7 @@ import { ListEditor } from "./ListEditor";
 import { QuestionsEditor, focusProblem, questionProblems } from "./QuestionsEditor";
 import s from "./Services.module.css";
 import c from "./Config.module.css";
+import { SeoSection } from "./SeoSection";
 
 /** As 3 frentes do cadastro do serviço. ?aba=… fica na URL (o voltar do Android respeita). */
 const TABS = [
@@ -134,6 +135,7 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
       </section>
 
       <PageSection page={d.page} name={d.name} onChange={(page) => set("page", page)} />
+      <SeoSection page={d.page} name={d.name} slug={svc.slug} description={d.description} onChange={(page) => set("page", page)} />
 
       </div>
 

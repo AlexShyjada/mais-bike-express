@@ -19,6 +19,7 @@ import { PageHeader } from "../Shell";
 import { useShareLink } from "../orders/ShareSheet";
 import { useCreateService, useServices } from "../queries";
 import s from "./Services.module.css";
+import seo from "../site/Seo.module.css";
 
 type Status = "todos" | "no-ar" | "rascunho" | "arquivados" | "com-pedidos";
 const STATUSES: [Status, string, (v: ServiceSummary) => boolean][] = [
@@ -44,6 +45,7 @@ export function ServicesPage() {
   const newBtn = <Button size="sm" icon="plus" onClick={() => setCreating(true)}>Novo serviço</Button>;
   const headActions = (
     <div className={s.headActions}>
+      <Link className={buttonClass({ variant: "outline", size: "sm" })} to="/site"><Icon name="search" size={16} />Site e Google</Link>
       <Link className={buttonClass({ variant: "outline", size: "sm" })} to="/servicos/checklist-entrada"><Icon name="check" size={16} />Checklist de entrada</Link>
       {newBtn}
     </div>
@@ -52,6 +54,7 @@ export function ServicesPage() {
   return (
     <>
       <PageHeader title="Serviços" text="Página no site, perguntas ao cliente, preço e horário de cada serviço." action={headActions} />
+      <Link className={seo.mobileLink} to="/site"><Icon name="search" size={16} />Site e Google: endereço, horário e bairros</Link>
       {services.isPending ? (
         <div className={s.grid}>{[0, 1, 2].map((i) => <Skeleton key={i} style={{ height: 260 }} />)}</div>
       ) : services.isError ? (
