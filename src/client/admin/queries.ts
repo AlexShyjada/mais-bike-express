@@ -381,3 +381,38 @@ export function useRecordFollowUp() {
 }
 
 export const useMetrics = (days: number) => useQuery({ queryKey: ["metrics", days], queryFn: () => api<Metrics>(`/api/metrics?dias=${days}`) });
+
+// ---------- Categorias do catálogo (criadas e excluídas direto no campo Categoria do serviço)
+
+export const useCategories = () =>
+  useQuery({ queryKey: ["categories"], queryFn: () => api<import("../../shared/types").ServiceCategory[]>("/api/categories"), staleTime: 60_000 });
+
+type CategoryOp =
+  | { op: "create"; label: string }
+  | { op: "update"; id: string; label?: string; icon?: string }
+  | { op: "delete"; id: string; moveTo?: string };
+
+export function useCategoryAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: CategoryOp) =>
+      a.op === "create" ? api<{ id: string }>("/api/categories", { method: "POST", body: { label: a.label } })
+      : a.op === "update" ? api("/api/categories/" + encodeURIComponent(a.id), { method: "PATCH", body: { label: a.label, icon: a.icon } })
+      : api("/api/categories/" + encodeURIComponent(a.id) + (a.moveTo ? `?mover_para=${encodeURIComponent(a.moveTo)}` : ""), { method: "DELETE" }),
+    onSettled: (_d, _e, a) => {
+      qc.invalidateQueries({ queryKey: ["categories"] });
+      // Excluir move os serviços: a categoria de cada um pode ter mudado
+      if (a.op === "delete") qc.invalidateQueries({ queryKey: ["services"] });
+    },
+  });
+}
+
+export function useSetServiceCategory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, category_id }: { id: string; category_id: string }) =>
+      api<ServiceAdmin>(`/api/services/${id}/category`, { method: "PUT", body: { category_id } }),
+    onSuccess: (data, v) => qc.setQueryData(["services", v.id], data),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["categories"] }),
+  });
+}

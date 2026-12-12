@@ -239,6 +239,31 @@ select.input { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg
 .section::before { content: ""; flex: none; width: 18px; height: 6px; border-radius: 3px; background: var(--lime); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
 .choices.compact { gap: 8px; }
 .choices.compact .choice.row { padding: 10px 14px; min-height: 52px; }
+
+/* ---------- Escolha dos serviços: busca, chips de categoria, grupos e seleção múltipla ---------- */
+.svc-filter { display: grid; gap: 10px; }
+.svc-filter .input[type="search"] { -webkit-appearance: none; appearance: none; }
+.cat-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 20px 6px; margin: 0 -20px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.cat-chips::-webkit-scrollbar { display: none; }
+.cat-chip {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; scroll-snap-align: start;
+  border: 1.5px solid var(--line); border-radius: 999px; background: #fff; font-weight: 600; font-size: 14px; white-space: nowrap; cursor: pointer;
+}
+.cat-chip:hover { border-color: #9EA195; }
+.cat-chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.cat-n { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cat-chip[aria-pressed="true"] .cat-n { color: var(--lime); }
+.svc-group { display: grid; gap: 10px; }
+.svc-group + .svc-group .cat-title, .svc-group:first-child .cat-title { margin-top: 4px; }
+.svc-group:first-child .cat-title { border-top: 0; padding-top: 4px; }
+.choice.service.multi { position: relative; padding-right: 52px; }
+.choice.service.multi > .box { position: absolute; top: 18px; right: 16px; }
+.choice[aria-disabled="true"] { cursor: not-allowed; background: var(--paper); }
+.choice[aria-disabled="true"] > :not(.blocked-why) { opacity: 0.55; }
+.choice[aria-disabled="true"]:hover { border-color: var(--line); }
+.choice[aria-disabled="true"]:active { transform: none; }
+.blocked-why { font-size: 14px; font-weight: 600; color: var(--ink); }
+.extra-qs { display: grid; gap: 20px; }
 .extra-name { flex: 1; font-size: 16px; font-weight: 600; text-align: left; line-height: 1.25; }
 .extra-price { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); }
 
@@ -262,3 +287,4 @@ select.input { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg
 .addr-pair.city { grid-template-columns: minmax(0, 1fr) 5.5rem; }
 .addr-pair > div { display: grid; gap: 6px; align-content: start; }
 .addr-pair .sub { margin-top: 0; }
+

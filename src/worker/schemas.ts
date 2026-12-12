@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CHOICE_TYPES, COLUMN_COLORS, EMPTY_PAGE, QUESTION_TYPES, SERVICE_CATEGORIES, SITE_PHOTOS } from "../shared/types";
+import { CHOICE_TYPES, COLUMN_COLORS, EMPTY_PAGE, QUESTION_TYPES, SITE_PHOTOS } from "../shared/types";
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -47,7 +47,6 @@ export const moveSchema = z.object({
 /** Conteúdo da página do serviço no site (/servicos/:slug). */
 export const pageSchema = z
   .object({
-    category: z.enum(SERVICE_CATEGORIES.map((c) => c.id) as [string, ...string[]]).catch(EMPTY_PAGE.category),
     photo: z.enum(SITE_PHOTOS.map((p) => p.id) as [string, ...string[]]).catch(EMPTY_PAGE.photo),
     headline: text(120).default(""),
     intro: text(2000).default(""),
