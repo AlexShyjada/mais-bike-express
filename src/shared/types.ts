@@ -617,12 +617,18 @@ export interface StaffMember {
   id: string; name: string; role: StaffRole; active: boolean;
   /** Acesso ao painel: e-mail (null = sem e-mail real), convite pendente ou senha criada. */
   access: { email: string | null; status: "none" | "invited" | "active"; last_login_at: number | null };
+  /** Adm Master (plataforma). */
+  admin: boolean;
   /** Escala semanal por agenda (calendar_id → turnos). */
   schedules: Record<string, ShiftRow[]>;
   /** Folgas que ainda não terminaram. */
   time_off: TimeOff[];
 }
-export interface SessionUser { id: string; name: string; email: string; role: StaffRole }
+/** admin = Adm Master (plataforma): acima do dono(a) da oficina; não faz parte das escalas. */
+export interface SessionUser { id: string; name: string; email: string; role: StaffRole; admin: boolean }
+export const ADMIN_LABEL = "Adm Master";
+/** Quem gerencia a equipe e os acessos: Adm Master e dono(a). */
+export const canManageTeam = (u: Pick<SessionUser, "role" | "admin"> | null | undefined) => !!u && (u.admin || u.role === "owner");
 
 export interface TeamData { staff: StaffMember[]; exceptions: ScheduleException[]; calendars: { id: string; name: string }[] }
 

@@ -17,7 +17,7 @@ import { Field, Input, Select, Switch, fieldProps } from "../../ui/Field";
 import { Sheet, closeNearestDialog } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
 import { PageHeader } from "../Shell";
-import { useMe, useTeam, useTeamAction } from "../queries";
+import { useTeam, useTeamAction } from "../queries";
 import s from "./Team.module.css";
 
 const ROLES = Object.keys(STAFF_ROLE_LABELS) as StaffRole[];
@@ -67,7 +67,7 @@ export function TeamPage() {
               <EmptyState icon="user" title="Ninguém cadastrado" text="Cadastre quem faz coletas e atendimentos para o formulário mostrar horários." />
             ) : (
               <ul className={s.list}>
-                {team.data.staff.map((m) => (
+                {team.data.staff.filter((m) => !m.admin).map((m) => (
                   <li key={m.id} className={s.item} data-inactive={!m.active || undefined}>
                     <button type="button" className={s.itemBtn} onClick={() => setOpen(m.id)}>
                       <span className={s.avatar} aria-hidden="true">{m.name.trim().charAt(0).toUpperCase()}</span>
@@ -166,70 +166,6 @@ function weekError(w: Week): string | null {
   return null;
 }
 
-/** Acesso ao painel: convite por e-mail (a pessoa cria a própria senha pelo link) ou remoção do acesso. */
-function AccessBlock({ member }: { member: StaffMember }) {
-  const act = useTeamAction();
-  const toast = useToast();
-  const confirm = useConfirm();
-  const me = useMe();
-  const [email, setEmail] = useState(member.access.email ?? "");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const status = member.access.status;
-
-  const invite = async () => {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return setError("Digite um e-mail válido.");
-    setBusy(true);
-    try {
-      const r = await act.mutateAsync({ kind: "invite", id: member.id, email: email.trim() }) as { sent: boolean; mail: boolean };
-      toast(r.sent ? `Convite enviado para ${email.trim()}.` : r.mail ? "Não deu para enviar o e-mail agora. Tente de novo." : "E-mail salvo, mas o envio de e-mail ainda não está configurado.", r.sent ? undefined : { type: "error" });
-    } catch (er) {
-      setError(errMsg(er));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const revoke = async () => {
-    const ok = await confirm({
-      title: `Tirar o acesso de ${member.name}?`,
-      message: "A pessoa sai do painel na hora, em todos os aparelhos. Dá para mandar um convite de novo depois.",
-      confirmLabel: "Tirar acesso",
-      danger: true,
-    });
-    if (!ok) return;
-    setBusy(true);
-    try { await act.mutateAsync({ kind: "revoke", id: member.id }); toast("Acesso removido."); }
-    catch (er) { setError(errMsg(er)); }
-    finally { setBusy(false); }
-  };
-
-  return (
-    <fieldset className={s.fieldset}>
-      <legend className={s.h3}>Acesso ao painel</legend>
-      <p className={s.accessText}>
-        {status === "active"
-          ? `Entra com ${member.access.email}${member.access.last_login_at ? ` · último acesso ${fmtSlot(member.access.last_login_at)}` : ""}.`
-          : status === "invited"
-            ? `Convite enviado para ${member.access.email}. O link vale por 3 dias.`
-            : "Sem acesso. Mande um convite: a pessoa recebe um link por e-mail e cria a própria senha."}
-      </p>
-      {status !== "active" && (
-        <div className={s.accessRow}>
-          <Field label="E-mail" error={error ?? undefined}>{(f) => (
-            <Input {...fieldProps(f)} type="email" inputMode="email" autoComplete="off" value={email} maxLength={200}
-              onChange={(e) => { setEmail(e.target.value); setError(null); }} />
-          )}</Field>
-          <Button variant="outline" icon="mail" loading={busy} onClick={invite}>{status === "invited" ? "Reenviar convite" : "Enviar convite"}</Button>
-        </div>
-      )}
-      {status === "active" && member.id !== me?.id && (
-        <div><Button variant="outline" danger loading={busy} onClick={revoke}>Tirar acesso</Button></div>
-      )}
-      {status === "active" && error && <p className={s.error} role="alert">{error}</p>}
-    </fieldset>
-  );
-}
-
 function MemberSheet({ member, data, onClose }: { member: StaffMember; data: TeamData; onClose: () => void }) {
   const act = useTeamAction();
   const toast = useToast();
@@ -288,8 +224,6 @@ function MemberSheet({ member, data, onClose }: { member: StaffMember; data: Tea
           )}</Field>
         </div>
         <Switch label="Ativo: aparece na agenda e recebe pedidos" checked={active} onChange={(e) => setActive(e.target.checked)} />
-
-        <AccessBlock member={member} />
 
         <fieldset className={s.fieldset}>
           <legend className={s.h3}>Escala semanal</legend>

@@ -10,15 +10,15 @@
  *   POST   /api/exceptions              feriado ou horário especial
  *   DELETE /api/exceptions/:id
  */
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { addressText, type AddressValue, type AgendaAppointment, type AgendaDay, type AgendaView, type Answer, type MinRange, type ScheduleException, type StaffMember, type StaffRole, type TeamData, type TimeOff } from "../../shared/types";
+import { canManageTeam, addressText, type AddressValue, type AgendaAppointment, type AgendaDay, type AgendaView, type Answer, type MinRange, type ScheduleException, type StaffMember, type StaffRole, type TeamData, type TimeOff } from "../../shared/types";
 import { parseLogistics } from "../logistics";
 import type { AppEnv } from "../env";
 import { addDays, dayStart, isDate, localParts, weekdayOf } from "../agenda";
 import { HttpError, now, parseBody, uuid } from "../http";
 import { mailEnabled } from "../email/brevo";
-import { issuePasswordLink } from "./auth";
+import { issuePasswordLink, requireOwner } from "./auth";
 
 export const agenda = new Hono<AppEnv>();
 export const team = new Hono<AppEnv>();
@@ -113,7 +113,7 @@ team.get("/", async (c) => {
   const today = localParts(t).date;
   const [users, sched, off, exc, cals] = await db.batch([
     db.prepare(
-      `SELECT u.id, u.name, u.role, u.active, u.email, u.password_hash IS NOT NULL AS has_password, u.last_login_at,
+      `SELECT u.id, u.name, u.role, u.active, u.email, u.platform_admin, u.password_hash IS NOT NULL AS has_password, u.last_login_at,
          EXISTS (SELECT 1 FROM password_tokens t WHERE t.user_id = u.id AND t.purpose = 'invite' AND t.used_at IS NULL AND t.expires_at > ?1) AS invited
        FROM users u ORDER BY u.active DESC, u.name`
     ).bind(t),
@@ -124,7 +124,7 @@ team.get("/", async (c) => {
   ]);
   type S = { user_id: string; calendar_id: string; weekday: number; starts_min: number; ends_min: number };
   const data: TeamData = {
-    staff: (users.results as { id: string; name: string; role: StaffRole; active: number; email: string; has_password: number; last_login_at: number | null; invited: number }[]).map((u) => {
+    staff: (users.results as { id: string; name: string; role: StaffRole; active: number; email: string; platform_admin: number; has_password: number; last_login_at: number | null; invited: number }[]).map((u) => {
       const schedules: StaffMember["schedules"] = {};
       for (const s of (sched.results as S[]).filter((s) => s.user_id === u.id)) {
         (schedules[s.calendar_id] ??= []).push({ weekday: s.weekday, starts_min: s.starts_min, ends_min: s.ends_min });
@@ -134,7 +134,7 @@ team.get("/", async (c) => {
         status: u.has_password ? "active" : u.invited ? "invited" : "none",
         last_login_at: u.last_login_at,
       };
-      return { id: u.id, name: u.name, role: u.role, active: !!u.active, access, schedules, time_off: (off.results as TimeOff[]).filter((o) => o.user_id === u.id) };
+      return { id: u.id, name: u.name, role: u.role, active: !!u.active, admin: !!u.platform_admin, access, schedules, time_off: (off.results as TimeOff[]).filter((o) => o.user_id === u.id) };
     }),
     exceptions: exc.results as ScheduleException[],
     calendars: cals.results as { id: string; name: string }[],
@@ -143,58 +143,117 @@ team.get("/", async (c) => {
 });
 
 const name = z.string().trim().min(1, "Informe o nome.").max(80);
+const emailField = z.string().trim().toLowerCase().email("Digite um e-mail válido.").max(200);
+const deliver = z.enum(["email", "link"]).default("email");
+
+async function emailTaken(db: D1Database, email: string, id: string) {
+  const taken = await db.prepare("SELECT id FROM users WHERE email = ? AND id <> ?").bind(email, id).first();
+  if (taken) throw new HttpError(409, "Este e-mail já é de outra pessoa da equipe.", { fields: { email: "Este e-mail já é de outra pessoa da equipe." } });
+}
+const isManager = (c: Context<AppEnv>) => canManageTeam(c.get("user"));
+/** Conta de Adm Master só é alterada por outro Adm Master. */
+function guardAdmin(c: Context<AppEnv>, target: { platform_admin: number }) {
+  if (target.platform_admin && !c.get("user").admin) throw new HttpError(403, "Só o Adm Master pode alterar a conta de Adm Master.");
+}
+
+/** Novo funcionário. Com e-mail e invite, já sai o convite de acesso (só o dono pode). */
 team.post("/", async (c) => {
-  const b = await parseBody(c, z.object({ name, role: z.enum(ROLES) }));
+  const b = await parseBody(c, z.object({
+    name, role: z.enum(ROLES),
+    email: z.union([emailField, z.literal("")]).optional(),
+    invite: deliver.optional(),
+  }));
+  if ((b.email || b.invite || b.role === "owner") && !isManager(c)) throw new HttpError(403, "Só o Adm Master ou o dono(a) pode dar acesso ao painel.");
+  if (b.invite && !b.email) throw new HttpError(422, "Informe o e-mail para mandar o convite.", { fields: { email: "Informe o e-mail para mandar o convite." } });
+  const db = c.env.DB;
   const id = uuid();
   const t = now();
-  // E-mail é obrigatório no banco; profissional sem acesso ao sistema ganha um endereço interno inválido
-  await c.env.DB.prepare("INSERT INTO users (id, name, email, password_hash, role, active, created_at, updated_at) VALUES (?,?,?,NULL,?,1,?,?)")
-    .bind(id, b.name, `${id}@sem-acesso.invalid`, b.role, t, t).run();
-  return c.json({ id }, 201);
+  if (b.email) await emailTaken(db, b.email, id);
+  // E-mail é obrigatório no banco; quem não usa o painel ganha um endereço interno inválido
+  await db.prepare("INSERT INTO users (id, name, email, password_hash, role, active, created_at, updated_at) VALUES (?,?,?,NULL,?,1,?,?)")
+    .bind(id, b.name, b.email || `${id}@sem-acesso.invalid`, b.role, t, t).run();
+  if (!b.invite) return c.json({ id }, 201);
+  const r = await issuePasswordLink(c.env, c.req.url, { id, name: b.name, email: b.email! }, "invite", { invitedBy: c.get("user").name, deliver: b.invite, maxPerHour: 10 });
+  return c.json({ id, sent: r.sent, link: r.link, hours: r.hours, mail: mailEnabled(c.env) }, 201);
 });
 
 team.patch("/:id", async (c) => {
-  const b = await parseBody(c, z.object({ name: name.optional(), role: z.enum(ROLES).optional(), active: z.boolean().optional() }));
+  const b = await parseBody(c, z.object({
+    name: name.optional(), role: z.enum(ROLES).optional(), active: z.boolean().optional(),
+    email: z.union([emailField, z.literal("")]).optional(),
+  }));
+  const db = c.env.DB;
   const id = c.req.param("id");
+  const me = c.get("user");
+  const target = await db.prepare("SELECT role, email, active, platform_admin, password_hash IS NOT NULL AS has_password FROM users WHERE id = ?")
+    .bind(id).first<{ role: StaffRole; email: string; active: number; platform_admin: number; has_password: number }>();
+  if (!target) throw new HttpError(404, "Profissional não encontrado.");
+  guardAdmin(c, target);
+  const roleChange = b.role !== undefined && b.role !== target.role;
+  const activeChange = b.active !== undefined && b.active !== !!target.active;
+  const emailChange = b.email !== undefined && b.email !== (target.email.endsWith(".invalid") ? "" : target.email);
+  // Quem tem acesso ao painel, função de dono e e-mail: só o dono mexe
+  if ((roleChange && (b.role === "owner" || target.role === "owner" || target.has_password)) || emailChange || (activeChange && target.has_password)) {
+    if (!isManager(c)) throw new HttpError(403, "Só o Adm Master ou o dono(a) pode mudar acesso, função ou e-mail de quem entra no painel.");
+  }
+  if (id === me.id && (b.active === false || (roleChange && !me.admin && b.role !== "owner"))) {
+    throw new HttpError(422, "Você não pode desativar nem tirar a função de dono(a) da sua própria conta.");
+  }
+  if (emailChange && b.email === "" && target.has_password) throw new HttpError(422, "Quem acessa o painel precisa de e-mail. Tire o acesso antes.");
+  if (emailChange && b.email) await emailTaken(db, b.email, id);
   const sets: string[] = [], vals: unknown[] = [];
   if (b.name !== undefined) { sets.push("name = ?"); vals.push(b.name); }
   if (b.role !== undefined) { sets.push("role = ?"); vals.push(b.role); }
   if (b.active !== undefined) { sets.push("active = ?"); vals.push(b.active ? 1 : 0); }
+  if (emailChange) { sets.push("email = ?"); vals.push(b.email || `${id}@sem-acesso.invalid`); }
   if (!sets.length) return c.json({ ok: true });
-  const r = await c.env.DB.prepare(`UPDATE users SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).bind(...vals, now(), id).run();
-  if (!r.meta.changes) throw new HttpError(404, "Profissional não encontrado.");
+  await db.prepare(`UPDATE users SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).bind(...vals, now(), id).run();
   let upcoming = 0;
   if (b.active === false) {
-    const row = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM appointments WHERE user_id = ? AND status IN ${ACTIVE} AND ends_at > ?`).bind(id, now()).first<{ n: number }>();
+    const row = await db.prepare(`SELECT COUNT(*) AS n FROM appointments WHERE user_id = ? AND status IN ${ACTIVE} AND ends_at > ?`).bind(id, now()).first<{ n: number }>();
     upcoming = row?.n ?? 0;
   }
   return c.json({ ok: true, upcoming });
 });
 
-// ---------- Acesso ao painel: convite por e-mail (a pessoa cria a própria senha) e remoção do acesso
-team.post("/:id/access", async (c) => {
-  const b = await parseBody(c, z.object({ email: z.string().trim().toLowerCase().email("Digite um e-mail válido.").max(200) }));
+// ---------- Acesso ao painel (só o dono): convite, link de redefinição, tirar acesso
+team.post("/:id/access", requireOwner, async (c) => {
+  const b = await parseBody(c, z.object({ email: emailField, deliver }));
   const db = c.env.DB;
   const id = c.req.param("id");
-  const user = await db.prepare("SELECT id, name, active FROM users WHERE id = ?").bind(id).first<{ id: string; name: string; active: number }>();
+  const user = await db.prepare("SELECT id, name, active, platform_admin, password_hash IS NOT NULL AS has_password FROM users WHERE id = ?")
+    .bind(id).first<{ id: string; name: string; active: number; platform_admin: number; has_password: number }>();
   if (!user) throw new HttpError(404, "Profissional não encontrado.");
-  if (!user.active) throw new HttpError(422, "Reative o profissional antes de liberar o acesso.");
-  const taken = await db.prepare("SELECT id FROM users WHERE email = ? AND id <> ?").bind(b.email, id).first();
-  if (taken) throw new HttpError(409, "Este e-mail já é de outra pessoa da equipe.", { fields: { email: "Este e-mail já é de outra pessoa da equipe." } });
+  guardAdmin(c, user);
+  if (!user.active) throw new HttpError(422, "Reative o funcionário antes de liberar o acesso.");
+  if (user.has_password) throw new HttpError(409, "Esta pessoa já tem acesso. Use “Redefinir senha”.");
+  await emailTaken(db, b.email, id);
   await db.prepare("UPDATE users SET email = ?, updated_at = ? WHERE id = ?").bind(b.email, now(), id).run();
-  const r = await issuePasswordLink(c.env, c.req.url, { id, name: user.name, email: b.email }, "invite", c.get("user").name);
-  if (r.limited) throw new HttpError(429, "Já mandamos alguns convites nesta última hora. Tente de novo mais tarde.");
-  return c.json({ sent: r.sent, mail: mailEnabled(c.env) });
+  const r = await issuePasswordLink(c.env, c.req.url, { id, name: user.name, email: b.email }, "invite", { invitedBy: c.get("user").name, deliver: b.deliver, maxPerHour: 10 });
+  if (r.limited) throw new HttpError(429, "Já foram 10 links para esta pessoa na última hora. Tente de novo mais tarde.");
+  return c.json({ sent: r.sent, link: r.link, hours: r.hours, mail: mailEnabled(c.env) });
 });
 
-team.delete("/:id/access", async (c) => {
+team.post("/:id/reset", requireOwner, async (c) => {
+  const b = await parseBody(c, z.object({ deliver }));
+  const id = c.req.param("id");
+  const user = await c.env.DB.prepare("SELECT id, name, email, active, platform_admin, password_hash IS NOT NULL AS has_password FROM users WHERE id = ?")
+    .bind(id).first<{ id: string; name: string; email: string; active: number; platform_admin: number; has_password: number }>();
+  if (!user) throw new HttpError(404, "Profissional não encontrado.");
+  guardAdmin(c, user);
+  if (!user.active || !user.has_password) throw new HttpError(422, "Esta pessoa ainda não tem acesso. Mande um convite.");
+  const r = await issuePasswordLink(c.env, c.req.url, user, "reset", { deliver: b.deliver, maxPerHour: 10 });
+  if (r.limited) throw new HttpError(429, "Já foram 10 links para esta pessoa na última hora. Tente de novo mais tarde.");
+  return c.json({ sent: r.sent, link: r.link, hours: r.hours, mail: mailEnabled(c.env) });
+});
+
+team.delete("/:id/access", requireOwner, async (c) => {
   const id = c.req.param("id");
   if (id === c.get("user").id) throw new HttpError(422, "Você não pode tirar o seu próprio acesso.");
   const db = c.env.DB;
-  const owners = await db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND active = 1 AND password_hash IS NOT NULL AND id <> ?").bind(id).first<{ n: number }>();
-  const target = await db.prepare("SELECT role FROM users WHERE id = ?").bind(id).first<{ role: string }>();
+  const target = await db.prepare("SELECT role, platform_admin FROM users WHERE id = ?").bind(id).first<{ role: string; platform_admin: number }>();
   if (!target) throw new HttpError(404, "Profissional não encontrado.");
-  if (target.role === "owner" && !owners?.n) throw new HttpError(422, "Precisa ficar pelo menos um dono(a) com acesso.");
+  guardAdmin(c, target);
   // Sem senha a sessão dele para de valer na hora (a assinatura do cookie depende do hash)
   await db.batch([
     db.prepare("UPDATE users SET password_hash = NULL, updated_at = ? WHERE id = ?").bind(now(), id),
