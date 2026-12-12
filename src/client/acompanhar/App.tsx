@@ -329,8 +329,8 @@ function Reports({ os, token }: { os: PublicOs; token: string }) {
       {r && (
         <ul className="lights" aria-label="Resumo do checklist">
           <li><span className="dot green" aria-hidden="true" /><b>{r.green}</b> em ordem</li>
-          <li><span className="dot yellow" aria-hidden="true" /><b>{r.yellow}</b> {r.yellow === 1 ? "pede" : "pedem"} atenção</li>
-          <li><span className="dot red" aria-hidden="true" /><b>{r.red}</b> {r.red === 1 ? "urgente" : "urgentes"}</li>
+          <li><span className="dot yellow" aria-hidden="true" /><b>{r.yellow}</b>{` ${r.yellow === 1 ? "pede" : "pedem"} atenção`}</li>
+          <li><span className="dot red" aria-hidden="true" /><b>{r.red}</b>{` ${r.red === 1 ? "urgente" : "urgentes"}`}</li>
         </ul>
       )}
       {r && (r.yellow > 0 || r.red > 0) && <p className="note">O que está em amarelo ou vermelho vem explicado no relatório. Nada é feito sem você aprovar.</p>}
@@ -374,9 +374,9 @@ function Page({ children }: { children: React.ReactNode }) {
       <header className="top">
         <span />
         <a href="/" className="brand" aria-label={`${SHOP.name} — início`}>
-          <svg viewBox={LOGO_VIEWBOX} aria-hidden="true"><path fill="currentColor" d={LOGO_MAIS} /><path fill="#C4EF3B" d={LOGO_BAR} /><path fill="currentColor" d={LOGO_BIKEXPRESS} /></svg>
-          <span>Ordem de serviço</span>
+          <svg viewBox={LOGO_VIEWBOX} aria-hidden="true"><path fill="currentColor" d={LOGO_MAIS} /><path fill="#C4EF3B" d={LOGO_BAR} /><path fill="#0B0B0B" d={LOGO_BIKEXPRESS} /></svg>
         </a>
+        <span className="top-chip">Sua OS</span>
       </header>
       <main>{children}</main>
     </div>
