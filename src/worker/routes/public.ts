@@ -290,11 +290,12 @@ publicApi.post("/orders", async (c) => {
   if (!firstCol) throw new HttpError(500, "Nenhuma etapa configurada no quadro.");
 
   // Bike: reaproveita a do cliente se for a mesma (tipo + marca + modelo); senão cadastra
-  const bike = body.bike;
+  const bike = { ...body.bike, kind_other: body.bike.kind === "outra" ? body.bike.kind_other : "" };
+  if (bike.kind === "outra" && !bike.kind_other) throw new HttpError(422, "Escreva qual é o tipo da bike.", { fields: { bike_kind_other: "obrigatório" } });
   const found = existing
     ? await db.prepare(
-        "SELECT id, kind, brand, model, rim, color FROM bikes WHERE customer_id = ? AND kind = ? AND lower(brand) = lower(?) AND lower(model) = lower(?) ORDER BY updated_at DESC LIMIT 1"
-      ).bind(customerId, bike.kind, bike.brand, bike.model).first<typeof bike & { id: string }>()
+        "SELECT id, kind, kind_other, brand, model, rim, color FROM bikes WHERE customer_id = ? AND kind = ? AND lower(kind_other) = lower(?) AND lower(brand) = lower(?) AND lower(model) = lower(?) ORDER BY updated_at DESC LIMIT 1"
+      ).bind(customerId, bike.kind, bike.kind_other, bike.brand, bike.model).first<typeof bike & { id: string }>()
     : null;
   const sameBike = found?.id ?? null;
   const bikeId = sameBike ?? uuid();
@@ -312,8 +313,8 @@ publicApi.post("/orders", async (c) => {
     sameBike
       ? db.prepare("UPDATE bikes SET rim = CASE WHEN ? != '' THEN ? ELSE rim END, color = CASE WHEN ? != '' THEN ? ELSE color END, updated_at = ? WHERE id = ?")
           .bind(bike.rim, bike.rim, bike.color, bike.color, t, bikeId)
-      : db.prepare("INSERT INTO bikes (id, customer_id, kind, brand, model, rim, color, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
-          .bind(bikeId, customerId, bike.kind, bike.brand, bike.model, bike.rim, bike.color, t, t),
+      : db.prepare("INSERT INTO bikes (id, customer_id, kind, kind_other, brand, model, rim, color, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .bind(bikeId, customerId, bike.kind, bike.kind_other, bike.brand, bike.model, bike.rim, bike.color, t, t),
     db.prepare(
       `INSERT INTO orders (id, number, customer_id, customer_name, customer_phone, customer_email, service_id, column_id, position, title, bike_id, bike_label, ip_hash, logistics, created_at, updated_at)
        SELECT ?, COALESCE(MAX(number), 1000) + 1, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MIN(position), 1) - 1 FROM orders WHERE column_id = ?), ?, ?, ?, ?, ?, ?, ? FROM orders`

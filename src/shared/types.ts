@@ -661,12 +661,14 @@ export const BIKE_KIND_LABELS: Record<BikeKind, string> = {
   urbana: "Urbana", mtb: "MTB", speed: "Speed", eletrica: "Elétrica", infantil: "Infantil", outra: "Outra",
 };
 export const BIKE_RIMS = ["12", "16", "20", "24", "26", "27,5", "29", "700c"] as const;
-export interface BikeInput { kind: BikeKind; brand: string; model: string; rim: string; color: string }
+/** kind_other: o que o cliente escreveu quando o tipo é "Outra" (ex.: "Dobrável"). */
+export interface BikeInput { kind: BikeKind; kind_other?: string; brand: string; model: string; rim: string; color: string }
 export interface Bike extends BikeInput { id: string; serial: string; notes: string; order_count?: number }
 /** "MTB Caloi Explorer · aro 29 · preta" */
 export function bikeLabel(b: Partial<BikeInput> | null | undefined) {
   if (!b) return "";
-  const name = [b.kind ? BIKE_KIND_LABELS[b.kind as BikeKind] : "", b.brand, b.model].map((x) => (x ?? "").trim()).filter(Boolean).join(" ");
+  const kind = b.kind === "outra" && b.kind_other?.trim() ? b.kind_other.trim() : b.kind ? BIKE_KIND_LABELS[b.kind as BikeKind] : "";
+  const name = [kind, b.brand, b.model].map((x) => (x ?? "").trim()).filter(Boolean).join(" ");
   return [name, b.rim ? `aro ${b.rim}` : "", (b.color ?? "").trim().toLowerCase()].filter(Boolean).join(" · ");
 }
 

@@ -50,6 +50,7 @@ export const eventStmt = (db: D1Database, orderId: string, type: OrderEvent["typ
 
 export const bikeSchema = z.object({
   kind: z.enum(BIKE_KINDS),
+  kind_other: z.string().trim().max(40).default(""),
   brand: z.string().trim().max(60).default(""),
   model: z.string().trim().max(80).default(""),
   rim: z.string().trim().max(12).default(""),
@@ -141,7 +142,7 @@ orders.get("/:id", async (c) => {
       `SELECT DISTINCT u.id, u.name, s.calendar_id FROM users u JOIN staff_schedules s ON s.user_id = u.id WHERE u.active = 1 ORDER BY u.name`
     ),
     db.prepare(
-      `SELECT b.id, b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, (SELECT COUNT(*) FROM orders x WHERE x.bike_id = b.id) AS order_count
+      `SELECT b.id, b.kind, b.kind_other, b.brand, b.model, b.rim, b.color, b.serial, b.notes, (SELECT COUNT(*) FROM orders x WHERE x.bike_id = b.id) AS order_count
        FROM bikes b WHERE b.customer_id = ? ORDER BY b.updated_at DESC`
     ).bind(o.customer_id),
     db.prepare("SELECT id, kind, description, quantity, unit_cents, optional, part_origin, declined FROM order_lines WHERE order_id = ? ORDER BY position").bind(id),
@@ -475,12 +476,12 @@ orders.put("/:id/bike", async (c) => {
   if (bikeId) {
     const own = await db.prepare("SELECT id FROM bikes WHERE id = ? AND customer_id = ?").bind(bikeId, o.customer_id).first();
     if (!own) throw new HttpError(404, "Bike não encontrada para este cliente.");
-    stmts.push(db.prepare("UPDATE bikes SET kind=?, brand=?, model=?, rim=?, color=?, serial=?, notes=?, updated_at=? WHERE id=?")
-      .bind(b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, t, bikeId));
+    stmts.push(db.prepare("UPDATE bikes SET kind=?, kind_other=?, brand=?, model=?, rim=?, color=?, serial=?, notes=?, updated_at=? WHERE id=?")
+      .bind(b.kind, b.kind === "outra" ? b.kind_other : "", b.brand, b.model, b.rim, b.color, b.serial, b.notes, t, bikeId));
   } else {
     bikeId = uuid();
-    stmts.push(db.prepare("INSERT INTO bikes (id, customer_id, kind, brand, model, rim, color, serial, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(bikeId, o.customer_id, b.kind, b.brand, b.model, b.rim, b.color, b.serial, b.notes, t, t));
+    stmts.push(db.prepare("INSERT INTO bikes (id, customer_id, kind, kind_other, brand, model, rim, color, serial, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(bikeId, o.customer_id, b.kind, b.kind === "outra" ? b.kind_other : "", b.brand, b.model, b.rim, b.color, b.serial, b.notes, t, t));
   }
   stmts.push(db.prepare("UPDATE orders SET bike_id = ?, bike_label = ?, updated_at = ? WHERE id = ?").bind(bikeId, label, t, id));
   if (label !== o.bike_label) stmts.push(eventStmt(db, id, "bike", { from: o.bike_label, to: label }, "painel", t));

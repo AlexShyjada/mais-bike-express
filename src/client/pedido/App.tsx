@@ -139,7 +139,7 @@ export function App() {
   const setCustomer = (patch: Partial<Customer>) => setDraft((d) => ({ ...d, customer: { ...d.customer, ...patch } }));
   // Corrigir um campo tira o erro dele na hora
   const clearError = (key: string) => setErrors((e) => { if (!(key in e)) return e; const { [key]: _drop, ...rest } = e; return rest; });
-  const setBike = (patch: Partial<BikeInput>) => { setDraft((d) => ({ ...d, bike: { ...d.bike, ...patch } })); if (patch.kind) clearError("bike_kind"); };
+  const setBike = (patch: Partial<BikeInput>) => { setDraft((d) => ({ ...d, bike: { ...d.bike, ...patch } })); if (patch.kind) clearError("bike_kind"); if (patch.kind_other != null) clearError("bike_kind_other"); };
   const setAnswer = (id: string, v: AnswerValue) => { setDraft((d) => ({ ...d, answers: { ...d.answers, [id]: v } })); clearError(id); };
   // Trocar como a bike chega muda qual agenda vale: o horário escolhido deixa de servir
   const setLogistics = (patch: Partial<Logistics>) => {
@@ -185,6 +185,7 @@ export function App() {
     }
     if (s === "bike") {
       if (!draft.bike.kind) e.bike_kind = "Escolha o tipo de bike.";
+      else if (draft.bike.kind === "outra" && !draft.bike.kind_other?.trim()) e.bike_kind_other = "Escreva qual é o tipo da bike.";
       for (const q of visible) {
         const v = draft.answers[q.id];
         if (q.required && isEmpty(v)) e[q.id] = "Resposta obrigatória.";
@@ -367,7 +368,7 @@ export function App() {
           {step === "bike" && service && (
             <>
               <h1 className="title" ref={headingRef} tabIndex={-1}>Sua bike</h1>
-              <BikeFields bike={draft.bike} error={errors.bike_kind} onChange={setBike} />
+              <BikeFields bike={draft.bike} error={errors.bike_kind} otherError={errors.bike_kind_other} onChange={setBike} />
               {visible.length > 0 && <h2 className="section">Sobre o serviço</h2>}
               {visible.map((q) => (
                 <QuestionField key={q.id} q={q} value={draft.answers[q.id] ?? null} error={errors[q.id]} limits={limits}
@@ -636,7 +637,7 @@ function Done({ result, customer, onNew }: { result: PublicOrderResult; customer
   );
 }
 
-function BikeFields({ bike, error, onChange }: { bike: BikeInput; error?: string; onChange: (p: Partial<BikeInput>) => void }) {
+function BikeFields({ bike, error, otherError, onChange }: { bike: BikeInput; error?: string; otherError?: string; onChange: (p: Partial<BikeInput>) => void }) {
   return (
     <>
       <div className="field" data-field="bike_kind" role="group" aria-labelledby="bike-kind-label">
@@ -650,6 +651,14 @@ function BikeFields({ bike, error, onChange }: { bike: BikeInput; error?: string
           ))}
         </div>
         {error && <p className="error" id="bike-kind-err">{error}</p>}
+        {bike.kind === "outra" && (
+          <div className="field other-kind" data-field="bike_kind_other">
+            <label className="label" htmlFor="bike-kind-other">Qual tipo?</label>
+            <input id="bike-kind-other" className="input" value={bike.kind_other ?? ""} maxLength={40} placeholder="Dobrável, cargo, BMX, tandem…" autoComplete="off" autoFocus
+              onChange={(e) => onChange({ kind_other: e.target.value })} aria-required="true" aria-invalid={!!otherError} aria-describedby={otherError ? "bike-kind-other-err" : undefined} />
+            {otherError && <p className="error" id="bike-kind-other-err">{otherError}</p>}
+          </div>
+        )}
       </div>
       <div className="pair">
         <div className="field">
@@ -663,12 +672,12 @@ function BikeFields({ bike, error, onChange }: { bike: BikeInput; error?: string
       </div>
       <div className="pair">
         <div className="field">
-          <label className="label" htmlFor="bike-rim">Aro</label>
-          <p className="hint" id="bike-rim-help">Está escrito na lateral do pneu.</p>
+          <label className="label" htmlFor="bike-rim">Aro <span className="opt">(opcional)</span></label>
           <select id="bike-rim" className="input" aria-describedby="bike-rim-help" value={bike.rim} onChange={(e) => onChange({ rim: e.target.value })}>
             <option value="">Não sei</option>
             {BIKE_RIMS.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
+          <p className="hint below" id="bike-rim-help">Está escrito na lateral do pneu.</p>
         </div>
         <div className="field">
           <label className="label" htmlFor="bike-color">Cor <span className="opt">(opcional)</span></label>

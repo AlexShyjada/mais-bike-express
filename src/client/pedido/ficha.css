@@ -243,3 +243,7 @@ select.input { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg
 .addr-pair .sub { margin-top: 0; }
 .other-text { margin-top: 2px; }
 select + .other-text { margin-top: 10px; }
+/* Ajuda embaixo do campo: em .pair os campos da mesma linha ficam alinhados pelo topo */
+.hint.below { margin-top: 6px; }
+.pair { align-items: start; }
+.other-kind { margin-top: 12px; }

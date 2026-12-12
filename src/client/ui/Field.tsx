@@ -37,8 +37,9 @@ export function Field({ label, help, error, required, optional, as = "label", cl
   );
   const body = (
     <>
-      {help && <p className={s.help} id={helpId}>{help}</p>}
+      {/* Ajuda embaixo do campo (supporting text do Material / helper do Atlassian): campos lado a lado ficam alinhados */}
       {children({ id, describedBy, invalid: !!error })}
+      {help && <p className={s.help} id={helpId}>{help}</p>}
       {error && (
         <p className={s.error} id={errorId}>
           <Icon name="alert" size={16} />

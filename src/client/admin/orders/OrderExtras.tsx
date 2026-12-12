@@ -69,10 +69,10 @@ export function ServicesBlock({ o }: { o: OrderDetail }) {
 
 // ---------- Bike
 
-type BikeForm = { id: string | null; kind: BikeKind; brand: string; model: string; rim: string; color: string; serial: string; notes: string };
+type BikeForm = { id: string | null; kind: BikeKind; kind_other: string; brand: string; model: string; rim: string; color: string; serial: string; notes: string };
 const toForm = (b: Bike | null): BikeForm =>
-  b ? { id: b.id, kind: b.kind, brand: b.brand, model: b.model, rim: b.rim, color: b.color, serial: b.serial, notes: b.notes }
-    : { id: null, kind: "outra", brand: "", model: "", rim: "", color: "", serial: "", notes: "" };
+  b ? { id: b.id, kind: b.kind, kind_other: b.kind_other ?? "", brand: b.brand, model: b.model, rim: b.rim, color: b.color, serial: b.serial, notes: b.notes }
+    : { id: null, kind: "outra", kind_other: "", brand: "", model: "", rim: "", color: "", serial: "", notes: "" };
 
 export function BikeBlock({ o }: { o: OrderDetail }) {
   const [editing, setEditing] = useState(false);
@@ -116,6 +116,9 @@ export function BikeBlock({ o }: { o: OrderDetail }) {
                 {BIKE_KINDS.map((k) => <option key={k} value={k}>{BIKE_KIND_LABELS[k]}</option>)}
               </Select>
             )}</Field>
+            {f.kind === "outra" && (
+              <Field label="Qual tipo?">{(ids) => <Input {...fieldProps(ids)} value={f.kind_other} maxLength={40} placeholder="Dobrável, cargo, BMX…" onChange={(e) => set({ kind_other: e.target.value })} />}</Field>
+            )}
             <Field label="Aro">{(ids) => (
               <Select {...fieldProps(ids)} value={f.rim} onChange={(e) => set({ rim: e.target.value })}>
                 <option value="">Não informado</option>

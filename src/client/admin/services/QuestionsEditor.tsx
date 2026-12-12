@@ -73,6 +73,27 @@ export function focusProblem(p: QuestionProblem) {
   });
 }
 
+// ---------- Perguntas padrão (o formulário já faz: não repetir aqui)
+
+const STANDARD: { name: string; test: (q: Question, l: string) => boolean }[] = [
+  { name: "Tipo da bike", test: (_, l) => /\btipo (de|da) (sua )?bike\b/.test(l) || l === "tipo" },
+  { name: "Marca e modelo da bike", test: (_, l) => /\b(marca|modelo)\b.*\b(da|de) (sua )?bike\b/.test(l) },
+  { name: "Aro", test: (_, l) => /^aro\b|\baro da (roda|bike)\b|\bqual (o )?aro\b/.test(l) },
+  { name: "Cor da bike", test: (_, l) => /\bcor da (sua )?bike\b/.test(l) },
+  { name: "Nome", test: (_, l) => /^(qual (é )?)?(o )?(seu )?nome( completo)?\??$/.test(l) },
+  { name: "WhatsApp", test: (q, l) => q.type === "phone" || /\bwhats ?app\b|\btelefone\b|\bcelular\b/.test(l) },
+  { name: "E-mail", test: (q, l) => q.type === "email" || /\be-?mail\b/.test(l) },
+  { name: "Coleta e endereço", test: (q, l) => q.type === "address" || /\bcoleta\b|\bbusqu?(e|ar) (a|sua) (bike|caixa)\b|\bendere[cç]o\b/.test(l) },
+  { name: "Dia e horário", test: (_, l) => /\b(dia e hor[aá]rio|qual (o melhor )?hor[aá]rio|que horas)\b/.test(l) },
+];
+
+/** Nome da pergunta padrão que esta pergunta extra parece repetir (ou null). */
+export function repeatsStandard(q: Question): string | null {
+  const l = q.label.trim().toLowerCase().normalize("NFC");
+  if (!l && !["phone", "email", "address"].includes(q.type)) return null;
+  return STANDARD.find((s) => s.test(q, l))?.name ?? null;
+}
+
 // ---------- Condições
 
 /** Mantém as condições coerentes depois de qualquer mudança. Devolve as perguntas e quantas condições caíram. */
@@ -215,6 +236,7 @@ function QuestionCard({ q, index, all, problems, onChange, onMove, onDuplicate, 
   const controls = all.map((x, i) => (x.show_if?.question_id === q.id ? i + 1 : 0)).filter(Boolean);
   const labelErr = problems.find((p) => p.field === "label")?.message;
   const choicesErr = problems.find((p) => p.field === "choices");
+  const repeats = repeatsStandard(q);
 
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: q.id });
   const style = { transform: CSS.Translate.toString(transform), transition };
@@ -257,6 +279,12 @@ function QuestionCard({ q, index, all, problems, onChange, onMove, onDuplicate, 
             </span>
           )}
         </div>
+      )}
+
+      {repeats && (
+        <p className={s.repeat} role="note"><Icon name="alert" size={16} />
+          <span>O formulário já pergunta <strong>{repeats}</strong> para todo pedido. Remova esta pergunta ou mude o que ela pede, para o cliente não responder duas vezes.</span>
+        </p>
       )}
 
       <div className={s.body}>

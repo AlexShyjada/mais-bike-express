@@ -59,3 +59,6 @@
 /* "Outro": linha fixa no fim da lista, com texto livre do cliente */
 .otherPreview { flex: 1; min-height: 48px; display: flex; align-items: center; padding: 0 var(--s-4); border: 1px dashed var(--m3-outline); border-radius: var(--m3-r-xs); color: var(--text-secondary); }
 .otherPreview em { margin-left: 4px; font-style: normal; }
+/* Aviso: repete uma pergunta padrão (não bloqueia; Atlassian "warning" inline) */
+.repeat { display: flex; gap: var(--s-2); align-items: flex-start; margin: 0 0 var(--s-4); padding: var(--s-3); border-radius: var(--m3-r-sm); background: var(--warning-soft); font-size: var(--fs-sm); line-height: 1.5; }
+.repeat > svg { flex: none; margin-top: 2px; color: var(--warning); }
