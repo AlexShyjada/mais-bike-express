@@ -526,6 +526,24 @@ export interface ReturnItem extends Omit<FollowUp, "due_at" | "since"> {
   last_service_at: number | null;
 }
 /** Intervalos padrão (editáveis aqui até a oficina definir os dela). */
+/** GET /api/follow-ups/customers — aba Clientes (todos os clientes, de quem está há mais tempo sem serviço). */
+export interface CustomerRow {
+  id: string;
+  name: string;
+  phone: string;
+  email: string | null;
+  bikes: string[];
+  orders: number;
+  /** Último serviço entregue; null = nenhum concluído ainda. */
+  last_service_at: number | null;
+  /** Pedido mais recente (para abrir a ficha). */
+  last_order_id: string;
+  last_order_number: number;
+  /** Bike na oficina agora (pedido aberto, não entregue nem cancelado). */
+  in_shop: boolean;
+  /** Itens em atenção/urgente esperando o cliente voltar. */
+  returns: number;
+}
 export const FOLLOW_UP_DEFAULTS = { revision_months: 6, urgent_days: 7, attention_days: 60, pickup_days: 7, pickup_repeat_days: 7 };
 
 // ---------- Métricas

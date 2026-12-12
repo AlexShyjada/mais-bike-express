@@ -267,3 +267,54 @@
 .sinceService { margin: 0; font-size: var(--fs-sm); }
 .sinceService strong { font-size: var(--fs-md); }
 @media (min-width: 744px) { .returns { padding: 0 var(--s-6) var(--s-6) 0; } }
+
+/* Clientes: Precisam voltar | Todos (segmented control, Atlassian/M3) */
+.viewSwitch { display: inline-flex; justify-self: start; padding: 2px; gap: 2px; border-radius: var(--r-sm); background: var(--m3-surface-container-high); }
+.viewSwitch button {
+  display: inline-flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 0 var(--s-3); border: 0; border-radius: calc(var(--r-sm) - 2px);
+  background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer;
+}
+.viewSwitch button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.viewSwitch button span { font-variant-numeric: tabular-nums; color: var(--text-secondary); font-weight: 500; }
+.viewSwitch button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.tags { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.tags:empty { display: none; }
+
+/* ---------- Ficha da OS em tela inteira: coluna lateral + abas, cada área com rolagem própria (sem scroll infinito) */
+.os { flex: 1; min-height: 0; display: flex; }
+.osSide {
+  flex: 0 0 360px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: var(--s-4);
+  padding: var(--s-5); border-right: 1px solid var(--border); background: var(--m3-surface-container-low, var(--surface));
+}
+.osCard { display: grid; gap: var(--s-2); }
+.osCard + .osCard { padding-top: var(--s-4); border-top: 1px solid var(--m3-outline-variant); }
+.osSideInline { display: grid; gap: var(--s-4); padding-bottom: var(--s-5); margin-bottom: var(--s-5); border-bottom: 1px solid var(--m3-outline-variant); }
+.osMain { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* Abas (M3 primary tabs no celular, Atlassian tabs no desktop): rolam na horizontal, setas trocam de aba */
+.osTabs {
+  flex: none; display: flex; gap: var(--s-1); overflow-x: auto; scrollbar-width: none; padding: 0 var(--s-3);
+  border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.osTab {
+  position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--s-2); height: 48px; padding: 0 var(--s-3);
+  border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.osTab:hover { color: var(--text); }
+.osTab[aria-selected="true"] { color: var(--text); }
+.osTab[aria-selected="true"]::after { content: ""; position: absolute; left: var(--s-2); right: var(--s-2); bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--text); }
+.osTab:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; border-radius: var(--r-sm); }
+.osTabMeta {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 11px; font-weight: 700;
+  background: var(--m3-surface-container-high); color: var(--text-secondary); font-variant-numeric: tabular-nums;
+}
+.osTabMeta[data-tone="green"] { background: color-mix(in srgb, var(--col-green) 22%, var(--surface)); color: var(--text); }
+.osTabMeta[data-tone="yellow"] { background: color-mix(in srgb, var(--col-yellow) 22%, var(--surface)); color: var(--text); }
+.osTabMeta[data-tone="teal"] { background: color-mix(in srgb, var(--col-teal) 22%, var(--surface)); color: var(--text); }
+.osPanel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.osPanelInner { max-width: 880px; padding: var(--s-5) var(--s-4) var(--s-8, 64px); }
+.osTitleName { display: none; }
+@media (min-width: 744px) {
+  .osTabs { padding: 0 var(--s-5); }
+  .osPanelInner { padding: var(--s-6) var(--s-6) var(--s-8, 64px); }
+  .osTitleName { display: inline; font-weight: 500; color: var(--text-secondary); }
+}

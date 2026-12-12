@@ -4,7 +4,8 @@
  */
 import { z } from "zod";
 import {
-  FOLLOW_UP_DEFAULTS, PAYMENT_METHODS, paymentSummary,
+  FOLLOW_UP_DEFAULTS, PAYMENT_METHODS, bikeLabel, paymentSummary,
+  type BikeInput, type CustomerRow,
   type BikeVisit, type FollowUp, type FollowUpAction, type FollowUpKind, type Metrics, type PaymentEntry,
   type PaymentRecord, type PaymentSummary, type QuoteLine, type Recommendation, type ReturnItem, type StageTime,
 } from "../shared/types";
@@ -234,6 +235,41 @@ export async function returns(db: D1Database, t = now()): Promise<ReturnItem[]> 
   }
   // Atrasados e mais próximos primeiro; sem data por último
   return out.sort((a, b) => (a.due_at ?? Infinity) - (b.due_at ?? Infinity));
+}
+
+/** Aba Clientes: todos os clientes com o último serviço, pedidos e retornos pendentes. Quem está há mais tempo sem serviço vem primeiro. */
+export async function customers(db: D1Database, t = now()): Promise<CustomerRow[]> {
+  const [cs, os, bikes] = await db.batch([
+    db.prepare("SELECT id, name, phone, email FROM customers"),
+    db.prepare(`SELECT o.id, o.number, o.customer_id, o.created_at, o.delivered_at, c.role FROM orders o JOIN columns c ON c.id = o.column_id ORDER BY o.created_at`),
+    db.prepare("SELECT customer_id, kind, brand, model, rim, color FROM bikes ORDER BY created_at"),
+  ]);
+  const ret = await returns(db, t);
+  const retBy = new Map<string, number>();
+  const orderCustomer = new Map<string, string>();
+  const by = new Map<string, { orders: number; last: number | null; lastId: string; lastNumber: number; inShop: boolean }>();
+  for (const o of os.results as { id: string; number: number; customer_id: string; created_at: number; delivered_at: number | null; role: string | null }[]) {
+    orderCustomer.set(o.id, o.customer_id);
+    const cur = by.get(o.customer_id) ?? { orders: 0, last: null, lastId: o.id, lastNumber: o.number, inShop: false };
+    if (o.role === "canceled") { by.set(o.customer_id, cur); continue; }
+    cur.orders += 1;
+    cur.lastId = o.id; cur.lastNumber = o.number;
+    if (o.delivered_at) cur.last = Math.max(cur.last ?? 0, o.delivered_at);
+    else cur.inShop = true;
+    by.set(o.customer_id, cur);
+  }
+  for (const r of ret) { const cid = orderCustomer.get(r.order_id); if (cid) retBy.set(cid, (retBy.get(cid) ?? 0) + r.recommendations.length); }
+  const bikeBy = new Map<string, string[]>();
+  for (const b of bikes.results as unknown as (BikeInput & { customer_id: string })[]) bikeBy.set(b.customer_id, [...(bikeBy.get(b.customer_id) ?? []), bikeLabel(b)]);
+  const out: CustomerRow[] = [];
+  for (const c of cs.results as { id: string; name: string; phone: string; email: string | null }[]) {
+    const o = by.get(c.id);
+    if (!o || !o.orders) continue;
+    out.push({ id: c.id, name: c.name, phone: c.phone, email: c.email, bikes: bikeBy.get(c.id) ?? [], orders: o.orders, last_service_at: o.last,
+      last_order_id: o.lastId, last_order_number: o.lastNumber, in_shop: o.inShop, returns: retBy.get(c.id) ?? 0 });
+  }
+  // Mais tempo sem serviço primeiro; quem nunca concluiu (ou está com a bike aqui) vai para o fim
+  return out.sort((a, b) => (a.in_shop ? 1 : 0) - (b.in_shop ? 1 : 0) || (a.last_service_at ?? Infinity) - (b.last_service_at ?? Infinity));
 }
 
 const addMonths = (ms: number, n: number) => { const d = new Date(ms); d.setUTCMonth(d.getUTCMonth() + n); return d.getTime(); };
