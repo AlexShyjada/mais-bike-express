@@ -102,6 +102,10 @@
   --dur: 200ms;
 
   --header-h: 64px;
+  --sidebar-w: 220px;
+  /* Item ativo da barra lateral: lime de fundo com texto preto (no escuro, lime vira o texto) */
+  --nav-active-bg: var(--brand-soft);
+  --nav-active-fg: var(--ink);
   --tabbar-h: 64px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -114,6 +118,7 @@
     --brand: var(--lime);
     --brand-strong: var(--lime);
     --brand-soft: #1C2208;
+    --nav-active-fg: var(--lime);
     --text: #f7f7f7;
     --text-secondary: #b0b0b0;
     --text-disabled: #6a6a6a;

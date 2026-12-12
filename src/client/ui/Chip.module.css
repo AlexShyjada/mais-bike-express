@@ -4,14 +4,14 @@
   display: inline-flex; align-items: center; gap: var(--s-2); flex: none;
   height: 32px; padding: 0 var(--s-4);
   border: 1px solid var(--m3-outline); border-radius: var(--m3-r-sm);
-  background: transparent; color: var(--text);
+  background-color: transparent; color: var(--text);
   font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; text-decoration: none; cursor: pointer;
 }
 .chip::before { content: ""; position: absolute; inset: -8px 0; } /* alvo 48dp */
 .chip::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: currentColor; opacity: 0; z-index: -1; transition: opacity var(--dur); }
 .chip:hover::after { opacity: 0.08; }
 .chip:focus-visible::after, .chip:active::after { opacity: 0.1; }
-.chip[aria-pressed="true"] { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); border-color: transparent; }
+.chip[aria-pressed="true"] { background-color: var(--m3-secondary-container); color: var(--m3-on-secondary-container); border-color: transparent; }
 .select {
   -webkit-appearance: none; appearance: none; padding-right: 32px; max-width: 70vw; text-overflow: ellipsis;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23555'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
@@ -23,10 +23,10 @@
 
 /* Desktop: chip em pílula (Airbnb) */
 @media (min-width: 744px) {
-  .chip { height: 40px; border-color: var(--border); border-radius: var(--r-pill); background: var(--surface); transition: border-color var(--dur); }
+  .chip { height: 40px; border-color: var(--border); border-radius: var(--r-pill); background-color: var(--surface); transition: border-color var(--dur); }
   .chip::after { display: none; }
   .chip:hover { border-color: var(--text); }
-  .chip[aria-pressed="true"] { background: var(--text); color: var(--surface); }
+  .chip[aria-pressed="true"] { background-color: var(--text); color: var(--surface); }
   .select { padding-right: 36px; background-position: right 12px center; }
 }
 

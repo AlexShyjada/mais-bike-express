@@ -45,6 +45,21 @@ export function Shell() {
 
   return (
     <div className={s.app}>
+      {/* Desktop/tablet: barra lateral como na Papeloteca (marca no topo, navegação, conta no rodapé) */}
+      <aside className={s.sidebar} aria-label="Barra lateral">
+        <Link to="/" className={s.sideBrand} aria-label="Mais Bike — início"><Logo /></Link>
+        <nav className={s.sideNav} aria-label="Principal">
+          {NAV.map((n) => (
+            <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => [s.sideItem, isActive && s.active].filter(Boolean).join(" ")}>
+              <Icon name={n.icon} size={20} />
+              <span>{n.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <AccountMenu variant="sidebar" />
+      </aside>
+
+      {/* Celular: top app bar M3 */}
       <header className={s.topbar} data-scrolled={scrolled}>
         {handle.back && (
           <Link to={handle.back} className={`${iconButtonClass} ${s.back}`} aria-label="Voltar">
@@ -52,19 +67,11 @@ export function Shell() {
           </Link>
         )}
         <Link to="/" className={s.brand} data-has-back={!!handle.back} aria-label="Mais Bike — início">
-          <span className={s.brandMark}><LogoMark /></span>
-          <span className={s.brandFull}><Logo /></span>
+          <LogoMark />
         </Link>
         <span className={s.pageTitle} aria-hidden="true">{handle.title}</span>
-        <nav className={s.topnav} aria-label="Principal">
-          {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => (isActive ? s.active : undefined)}>
-              {n.label}
-            </NavLink>
-          ))}
-        </nav>
         <div className={s.actions}>
-          <AccountMenu />
+          <AccountMenu variant="icon" />
         </div>
       </header>
 
@@ -88,7 +95,7 @@ export function Shell() {
   );
 }
 
-function AccountMenu() {
+function AccountMenu({ variant }: { variant: "icon" | "sidebar" }) {
   const [open, setOpen] = useState(false);
   const [installHelp, setInstallHelp] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -119,14 +126,21 @@ function AccountMenu() {
   const toggle = () => setOpen((o) => !o);
 
   return (
-    <div className={s.menuWrap} ref={wrap}>
-      <IconButton className={s.accountIcon} icon="user" label="Conta" aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggle(); }} />
-      <button className={s.profile} type="button" aria-label="Conta" aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggle(); }}>
-        <Icon name="menu" size={16} />
-        <span className={s.avatar}><Icon name="user" size={16} /></span>
-      </button>
+    <div className={variant === "sidebar" ? s.accountWrap : s.menuWrap} ref={wrap}>
+      {variant === "icon" ? (
+        <IconButton icon="user" label="Conta" aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggle(); }} />
+      ) : (
+        <button className={s.account} type="button" aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggle(); }}>
+          <span className={s.avatar} aria-hidden="true">M</span>
+          <span className={s.accountText}>
+            <strong>Mais Bike</strong>
+            <span>Administrador</span>
+          </span>
+          <span className="sr-only">: abrir menu da conta</span>
+        </button>
+      )}
       {open && (
-        <div className={s.menu} role="menu" onKeyDown={onMenuKey}>
+        <div className={[s.menu, variant === "sidebar" && s.menuUp].filter(Boolean).join(" ")} role="menu" onKeyDown={onMenuKey}>
           <ThemeChoices />
           <hr className={s.menuSep} />
           {!isStandalone() && (
@@ -202,15 +216,13 @@ function InstallHelp({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Cabeçalho de página: título + ação no desktop. No celular o título já está no top app bar. */
+/** Cabeçalho de página (Papeloteca): título + texto curto ao lado + ação à direita. No celular o título fica no top app bar. */
 export function PageHeader({ title, text, action }: { title: string; text?: string; action?: ReactNode }) {
   return (
     <>
       <div className={s.pageHead}>
-        <div>
-          <h1>{title}</h1>
-          {text && <p>{text}</p>}
-        </div>
+        <h1>{title}</h1>
+        {text && <p>{text}</p>}
         <span className="spacer" />
         {action && <div className={s.pageHeadAction}>{action}</div>}
       </div>

@@ -9,13 +9,11 @@
 }
 .topbar[data-scrolled="true"] { background: var(--m3-surface-container); } /* M3: muda de cor ao rolar */
 .brand { display: flex; color: var(--brand); text-decoration: none; }
-.brandFull { display: none; }
 .brand[data-has-back="true"] { display: none; } /* celular: seta voltar no lugar da marca (M3 top app bar) */
 .back { margin-left: calc(-1 * var(--s-3)); }
 .pageTitle { flex: 1; min-width: 0; font-size: var(--fs-xl); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: var(--s-3); }
-.topnav { display: none; }
+.sidebar { display: none; }
 .actions { margin-left: auto; display: flex; align-items: center; }
-.profile { display: none; }
 
 /* ---------- Celular: barra de navegação M3 (80dp, indicador em pílula 64×32) ---------- */
 .navbar {
@@ -71,44 +69,62 @@
 .pageHeadAction { display: none; }
 .pageHeadMobileText { color: var(--text-secondary); margin-bottom: var(--s-4); font-size: var(--fs-sm); }
 
-/* ---------- Tablet/desktop: cabeçalho Airbnb ---------- */
+/* ---------- Tablet/desktop: barra lateral (estrutura da Papeloteca) ---------- */
 @media (min-width: 744px) {
-  .topbar, .topbar[data-scrolled="true"] {
-    gap: var(--s-3); height: var(--header-h); padding: 0 var(--gutter);
-    background: var(--surface); border-bottom: 1px solid var(--border);
+  .app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); flex-direction: row; }
+  .topbar { display: none; }
+  .navbar { display: none; }
+
+  .sidebar {
+    position: sticky; top: 0; height: 100dvh; z-index: 20;
+    display: flex; flex-direction: column; gap: var(--s-5);
+    padding: var(--s-5) var(--s-3) var(--s-3);
+    background: var(--surface-subtle); border-right: 1px solid var(--border);
   }
-  .brandMark { display: none; }
-  .brandFull { display: inline-flex; }
-  .brand[data-has-back="true"] { display: flex; }
-  .back, .pageTitle { display: none; }
-  .topnav { display: flex; gap: var(--s-1); margin-left: var(--s-6); }
-  .topnav a {
-    position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--s-4);
-    border-radius: var(--r-pill); color: var(--text-secondary); font-weight: 500; text-decoration: none;
+  .sideBrand { display: flex; padding: 0 var(--s-3); color: var(--text); text-decoration: none; }
+  .sideBrand svg { height: 40px; }
+  .sideNav { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .sideItem {
+    display: flex; align-items: center; gap: var(--s-3);
+    min-height: 40px; padding: 0 var(--s-3); border-radius: var(--r-sm);
+    color: var(--text-secondary); font-size: var(--fs-sm); font-weight: 500; text-decoration: none;
+    transition: background-color var(--dur), color var(--dur);
   }
-  .topnav a:hover { background: var(--surface-hover); color: var(--text); }
-  .topnav a.active { color: var(--text); font-weight: 600; }
-  .topnav a.active::after { content: ""; position: absolute; left: var(--s-4); right: var(--s-4); bottom: -10px; height: 2px; background: var(--text); }
-  .accountIcon { display: none; }
-  .profile {
-    display: inline-flex; align-items: center; gap: var(--s-3);
-    height: 44px; padding: 5px 5px 5px 12px; border: 1px solid var(--border); border-radius: var(--r-pill);
-    background: var(--surface); cursor: pointer; transition: box-shadow var(--dur);
+  .sideItem:hover { background: var(--surface-hover); color: var(--text); }
+  .sideItem:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+  .sideItem.active { background: var(--nav-active-bg); color: var(--nav-active-fg); font-weight: 600; }
+
+  .accountWrap { position: relative; }
+  .account {
+    display: flex; align-items: center; gap: var(--s-3); width: 100%;
+    padding: var(--s-2); border: 0; border-radius: var(--r-sm); background: none;
+    color: var(--text); text-align: left; cursor: pointer;
   }
-  .profile:hover { box-shadow: var(--shadow-sm); }
-  .avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--text); color: var(--surface); }
+  .account:hover { background: var(--surface-hover); }
+  .account:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+  .avatar {
+    width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center;
+    background: var(--accent); color: var(--on-accent); font-size: var(--fs-sm); font-weight: 700;
+  }
+  .accountText { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .accountText strong { font-size: var(--fs-sm); }
+  .accountText span { font-size: var(--fs-xs); color: var(--text-secondary); }
+
   .menu { min-width: 240px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-md); border: 1px solid var(--border); }
+  .menuUp { top: auto; bottom: calc(100% + 4px); left: 0; right: auto; }
   .menuItem:hover, .menuItem:focus-visible { background: var(--surface-subtle); }
   .menuSep { background: var(--border); }
 
-  .navbar { display: none; }
-  .main { padding: var(--s-5) var(--gutter) var(--s-7); }
-  .mainFlush { padding-left: 0; padding-right: 0; }
-  .offline { top: auto; bottom: var(--s-5); left: var(--s-5); transform: none; background: var(--text); color: var(--surface); }
+  .main { min-width: 0; padding: var(--s-5) var(--s-6) var(--s-7); }
+  /* Quadro: ocupa a altura da tela e encosta na borda direita (colunas cortadas = há mais para rolar) */
+  .mainFlush { height: 100dvh; display: flex; flex-direction: column; padding: var(--s-5) 0 var(--s-2) var(--s-6); overflow: hidden; }
+  .offline { top: auto; bottom: var(--s-5); left: calc(var(--sidebar-w) + var(--s-5)); transform: none; background: var(--text); color: var(--surface); }
 
   .pageHead { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
+  .pageHead { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; min-height: 40px; margin-bottom: var(--s-5); }
+  .pageHead h1 { font-size: var(--fs-xl); font-weight: 700; line-height: 1.2; }
+  .pageHead p { color: var(--text-secondary); font-size: var(--fs-sm); }
   .pageHeadAction { display: block; }
-  .pageHead { display: flex; align-items: flex-end; gap: var(--s-3); flex-wrap: wrap; margin-bottom: var(--s-5); }
-  .pageHead p { margin-top: var(--s-1); color: var(--text-secondary); }
   .pageHeadMobileText { display: none; }
 }
+@media (min-width: 1128px) { .app { --sidebar-w: 248px; } }
