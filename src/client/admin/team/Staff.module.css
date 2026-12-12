@@ -1,0 +1,104 @@
+/*
+ * Equipe. Celular: lista M3 (linha de 72dp, avatar, duas linhas de texto, chevron) + FAB.
+ * Desktop: tabela densa (Atlassian dynamic table): cabeçalho fixo, linhas de 56px, hover, chevron.
+ */
+.page { display: grid; gap: var(--s-4); max-width: 1280px; }
+.skeletons { display: grid; gap: var(--s-2); }
+
+.table { display: grid; }
+.thead { display: none; }
+.row {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s-3);
+  width: 100%; min-height: 72px; padding: var(--s-2) var(--s-4); margin: 0 calc(-1 * var(--s-4));
+  width: calc(100% + 2 * var(--s-4));
+  border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  border-bottom: 1px solid var(--m3-outline-variant);
+}
+.row:hover { background: var(--m3-surface-container-low); }
+.row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.row[data-inactive] .who { opacity: 0.6; }
+.who { display: flex; align-items: center; gap: var(--s-4); min-width: 0; }
+.avatar {
+  flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--lime); color: var(--ink); font-weight: 700;
+}
+.avatar[data-admin] { background: var(--ink); color: var(--lime); }
+:global(:root[data-theme="dark"]) .avatar[data-admin] { background: var(--surface-hover); }
+.whoText { display: grid; min-width: 0; }
+.whoText strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.whoText span { font-size: var(--fs-sm); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.you { font-weight: 400; color: var(--text-secondary); }
+.whoText .mobileMeta { color: var(--text); }
+.cellRole, .cellStatus, .cellLast { display: none; }
+.chev { color: var(--text-secondary); display: grid; }
+.footNote { margin: 0; font-size: var(--fs-sm); color: var(--text-secondary); }
+.footNote a { color: var(--text); font-weight: 600; }
+
+.mobileOnly { }
+.desktopOnly { display: none; }
+
+/* ---------- Fichas */
+.form { display: grid; gap: var(--s-4); }
+.grid2 { display: grid; gap: var(--s-3); }
+.lead { margin: 0 0 var(--s-4); line-height: 1.5; }
+.note { margin: 0; display: flex; gap: var(--s-2); align-items: flex-start; font-size: var(--fs-sm); color: var(--text-secondary); line-height: 1.5; }
+.note svg { flex: none; margin-top: 2px; }
+.error { margin: 0; color: var(--error); font-weight: 600; font-size: var(--fs-sm); flex-basis: 100%; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2); }
+.h3 { margin: 0; font-size: var(--fs-md); font-weight: 700; }
+
+.choices { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-2); min-width: 0; }
+.legend { padding: 0; margin-bottom: var(--s-2); font-weight: 600; }
+.choice {
+  display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3);
+  border: 1px solid var(--m3-outline-variant); border-radius: var(--m3-r-md); cursor: pointer;
+}
+.choice:has(input:checked) { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.choice input { margin: 3px 0 0; width: 18px; height: 18px; accent-color: var(--ink); flex: none; }
+:global(:root[data-theme="dark"]) .choice input { accent-color: var(--lime); }
+.choice span { display: grid; gap: 2px; }
+.choice small { color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.4; }
+
+.access { display: grid; gap: var(--s-3); padding-top: var(--s-4); border-top: 1px solid var(--m3-outline-variant); }
+.accessHead { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.accessActions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.accessActions > * { flex: 1 1 100%; }
+
+.linkBox { display: grid; gap: var(--s-2); padding: var(--s-4); border-radius: var(--m3-r-md); background: var(--brand-soft); }
+.linkTitle { margin: 0; display: flex; align-items: center; gap: var(--s-2); font-weight: 600; font-size: var(--fs-sm); }
+.linkInput {
+  width: 100%; min-height: 44px; padding: 0 var(--s-3); border: 1px solid var(--m3-outline-variant); border-radius: var(--r-sm);
+  background: var(--surface); color: var(--text); font: 13px/1 "JetBrains Mono", ui-monospace, monospace;
+}
+.linkActions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.waBtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 40px; padding: 0 var(--s-4);
+  border-radius: var(--r-pill); border: 1px solid var(--m3-outline); color: var(--text); font-weight: 600; font-size: var(--fs-sm); text-decoration: none;
+}
+.waBtn:hover { background: var(--surface-hover); }
+.linkHint { margin: 0; font-size: var(--fs-xs); color: var(--text-secondary); }
+
+.scheduleLink { display: inline-flex; align-items: center; gap: var(--s-2); justify-self: start; min-height: 44px; color: var(--text); font-weight: 600; font-size: var(--fs-sm); }
+
+@media (min-width: 744px) {
+  .mobileOnly { display: none; }
+  .desktopOnly { display: inline-flex; }
+  .grid2 { grid-template-columns: 1fr 1fr; }
+  .accessActions > * { flex: 0 0 auto; }
+  .waBtn { border-radius: var(--r-sm); min-height: 36px; }
+
+  .table { border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+  .thead, .row { grid-template-columns: minmax(240px, 2.2fr) 1fr 1.1fr 1fr 32px; gap: var(--s-4); padding: 0 var(--s-4); margin: 0; width: 100%; }
+  .thead {
+    display: grid; align-items: center; min-height: 40px;
+    font-size: var(--fs-xs); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary);
+    border-bottom: 1px solid var(--border); background: var(--surface-subtle);
+  }
+  .row { min-height: 64px; border-bottom: 1px solid var(--border); }
+  .row:last-child { border-bottom: 0; }
+  .row:hover { background: var(--surface-subtle); }
+  .avatar { width: 36px; height: 36px; font-size: var(--fs-sm); }
+  .whoText .mobileMeta { display: none; }
+  .cellRole, .cellStatus, .cellLast { display: block; font-size: var(--fs-sm); }
+  .cellLast { color: var(--text-secondary); }
+}
