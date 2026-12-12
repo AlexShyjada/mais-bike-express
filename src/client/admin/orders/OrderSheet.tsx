@@ -5,7 +5,7 @@ import {
   type AddressValue, type Answer, type AppointmentStatus, type Column, type OrderDetail,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
-import { fmtDateTime, fmtMoney, fmtSlot, fmtTime, waLink } from "../../lib/format";
+import { fmtDateTime, fmtSlot, fmtTime, waLink } from "../../lib/format";
 import { Button, buttonClass } from "../../ui/Button";
 import { Badge } from "../../ui/Chip";
 import { useConfirm } from "../../ui/Confirm";
@@ -15,7 +15,13 @@ import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
 import { useColumns, useOrder, useUpdateAppointment, useUpdateOrder } from "../queries";
-import { BikeBlock, BudgetBlock, HistoryBlock } from "./OrderExtras";
+import { BikeBlock, BudgetBlock, HistoryBlock, ServicesBlock } from "./OrderExtras";
+import { QuoteBlock } from "./QuoteBlock";
+import { CheckinBlock, DeliveryBlock } from "./IntakeBlocks";
+import { LogisticsBlock } from "./Logistics";
+import { ExecutionBlock } from "./Execution";
+import { DiagnosisBlock } from "./Diagnosis";
+import { PaymentBlock } from "./Payment";
 import s from "./Orders.module.css";
 
 const STATUS_CHOICES: AppointmentStatus[] = ["requested", "confirmed", "in_progress", "done", "no_show", "canceled"];
@@ -48,14 +54,14 @@ export function OrderSheet({ id, onClose }: { id: string; onClose: () => void })
   );
 }
 
-/** Mesma ordem da ficha da Papeloteca: cabeçalho → decisão do orçamento → etapa → respostas → notas internas. */
+/** Ordem da ficha: cabeçalho → etapa → agenda → chegada e volta → respostas → entrada → bike → orçamento → aprovação → entrega → notas → histórico. */
 function Detail({ o }: { o: OrderDetail }) {
   const columns = useColumns();
   const update = useUpdateOrder();
   const toast = useToast();
   const [notes, setNotes] = useState(o.notes);
   const [status, setStatus] = useState("");
-  const cols = (columns.data ?? []).filter((c) => c.service_id === o.service_id);
+  const cols = columns.data ?? [];
   const move = (column_id: string) => update.mutate({ id: o.id, column_id }, {
     onSuccess: () => toast(`Movido para “${cols.find((c) => c.id === column_id)?.name}”`),
     onError: (e) => toast(errorMessage(e), { type: "error" }),
@@ -76,11 +82,12 @@ function Detail({ o }: { o: OrderDetail }) {
   }, [notes]);
 
   const item = o.items[0];
+  const customerFiles = o.files.filter((f) => !f.kind || f.kind === "cliente");
 
   return (
     <>
       <section className={s.section}>
-        <p className="muted small">{item?.service_name ?? "Pedido"} · feito em {fmtDateTime(o.created_at)}</p>
+        <p className="muted small">{o.items.map((i) => i.service_name).join(" + ") || "Pedido"} · feito em {fmtDateTime(o.created_at)}</p>
         <h2 className={s.title}>{o.customer_name}</h2>
         <div className="row row-wrap" style={{ marginTop: 8 }}>
           <Badge large href={waLink(o.customer_phone)} target="_blank" rel="noopener"><Icon name="phone" size={14} />{formatPhone(o.customer_phone)}</Badge>
@@ -89,7 +96,8 @@ function Detail({ o }: { o: OrderDetail }) {
         </div>
       </section>
 
-      <QuoteDecision o={o} columns={cols} onMove={move} />
+      {/* Pedidos antigos, de antes do orçamento com link: a equipe ainda decide pelo cliente */}
+      {!o.quotes.length && <QuoteDecision o={o} columns={cols} onMove={move} />}
 
       <section className={s.section}>
         <Field label="Etapa">
@@ -101,12 +109,15 @@ function Detail({ o }: { o: OrderDetail }) {
         </Field>
       </section>
 
-      {o.appointments.length > 0 && (
+      {/* Horário de atendimento na oficina; coleta e entrega ficam em "Chegada e volta" */}
+      {o.appointments.some((a) => a.kind === "service") && (
         <section className={s.section} aria-labelledby="d-agenda">
           <h3 id="d-agenda" className={s.sectionTitle}>Agenda</h3>
-          {o.appointments.map((a) => <AppointmentRow key={a.id} a={a} staff={o.staff.filter((p) => p.calendar_id === a.calendar_id)} />)}
+          {o.appointments.filter((a) => a.kind === "service").map((a) => <AppointmentRow key={a.id} a={a} staff={o.staff.filter((p) => p.calendar_id === a.calendar_id)} />)}
         </section>
       )}
+
+      <LogisticsBlock o={o} />
 
       {item && (
         <section className={s.section} aria-labelledby="d-respostas">
@@ -120,21 +131,29 @@ function Detail({ o }: { o: OrderDetail }) {
               </div>
             ))}
           </dl>
-          {o.files.length > 0 && (
+          {customerFiles.length > 0 && (
             <div className={s.gallery}>
-              {o.files.map((f) => (
+              {customerFiles.map((f) => (
                 <a key={f.id} href={`/files/${f.id}`} target="_blank" rel="noopener" aria-label={`Abrir foto ${f.filename} em nova aba`}>
                   <img src={`/files/${f.id}`} alt={f.filename || "Foto da bike"} loading="lazy" />
                 </a>
               ))}
             </div>
           )}
-          <p className="muted xsmall" style={{ marginTop: 12 }}>Versão {item.version} do serviço · {item.price_cents ? `a partir de ${fmtMoney(item.price_cents)}` : "sob orçamento"}</p>
+          <p className="muted xsmall" style={{ marginTop: 12 }}>Respostas de {item.service_name}, versão {item.version} do serviço</p>
         </section>
       )}
 
+      <ServicesBlock o={o} />
+
+      <CheckinBlock o={o} />
+      <DiagnosisBlock o={o} />
       <BikeBlock o={o} />
       <BudgetBlock o={o} />
+      <QuoteBlock o={o} />
+      <ExecutionBlock o={o} columns={cols} />
+      <DeliveryBlock o={o} />
+      <PaymentBlock o={o} />
 
       <section className={s.section}>
         <Field label={<span className="row">Notas internas <span className="spacer" /><span className={s.saved} aria-live="polite">{status}</span></span>} help="Visível só para a equipe.">
@@ -170,7 +189,7 @@ function QuoteDecision({ o, columns, onMove }: { o: OrderDetail; columns: Column
   );
 }
 
-function AppointmentRow({ a, staff }: { a: OrderDetail["appointments"][number]; staff: OrderDetail["staff"] }) {
+export function AppointmentRow({ a, staff }: { a: OrderDetail["appointments"][number]; staff: OrderDetail["staff"] }) {
   const upd = useUpdateAppointment();
   const toast = useToast();
   const run = (body: { status?: AppointmentStatus; user_id?: string }, msg: string) =>

@@ -3,7 +3,7 @@
  * Pedidos antigos continuam com a versão (e as perguntas) da época.
  */
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
   CHOICE_TYPES, QUESTION_TYPES, QUESTION_TYPE_LABELS, SERVICE_CATEGORIES, SITE_PHOTOS,
   type Question, type QuestionType, type ServiceAdmin, type ServiceCategory, type ServiceDraftInput, type ServicePage, type ServiceVersion,
@@ -19,7 +19,6 @@ import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
 import { PageHeader } from "../Shell";
 import { useCalendars, useService, useServiceAction } from "../queries";
-import { StagesSection } from "./Stages";
 import s from "./Services.module.css";
 
 /** As 3 frentes do cadastro do serviço. ?aba=… fica na URL (o voltar do Android respeita). */
@@ -32,7 +31,7 @@ type TabId = (typeof TABS)[number]["id"];
 
 const toInput = (v: ServiceVersion): ServiceDraftInput => ({
   name: v.name, description: v.description, price_from_cents: v.price_from_cents, scheduling_mode: v.scheduling_mode,
-  appointment_kind: v.appointment_kind, calendar_id: v.calendar_id, duration_min: v.duration_min, slot_step_min: v.slot_step_min,
+  appointment_kind: v.appointment_kind, report_kind: v.report_kind ?? "report", calendar_id: v.calendar_id, duration_min: v.duration_min, slot_step_min: v.slot_step_min,
   buffer_min: v.buffer_min, min_notice_hours: v.min_notice_hours, max_days_ahead: v.max_days_ahead, questions: v.questions, page: v.page,
 });
 
@@ -54,9 +53,8 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
   const toast = useToast();
   const confirm = useConfirm();
   const navigate = useNavigate();
-  const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const tab: TabId = (TABS.find((x) => x.id === params.get("aba"))?.id) ?? (location.hash === "#etapas" ? "config" : "pagina");
+  const tab: TabId = (TABS.find((x) => x.id === params.get("aba"))?.id) ?? "pagina";
   const setTab = (id: TabId) => setParams((p) => { p.set("aba", id); return p; }, { replace: true });
 
   const saved = useMemo(() => JSON.stringify(toInput(base)), [base]);
@@ -187,6 +185,14 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
             <NumberField label="Até quantos dias à frente" value={d.max_days_ahead} min={1} onChange={(v) => set("max_days_ahead", v ?? 30)} />
           </div>
         )}
+        <Field label="Ao terminar, o cliente recebe" help="O laudo técnico é para o serviço de diagnóstico: constatação, testes, causa e recomendação, com assinatura do técnico.">
+          {(f) => (
+            <Select {...fieldProps(f)} value={d.report_kind} onChange={(e) => set("report_kind", e.target.value as "report" | "laudo")}>
+              <option value="report">Relatório do serviço (checklist com verde, amarelo e vermelho)</option>
+              <option value="laudo">Laudo técnico (diagnóstico)</option>
+            </Select>
+          )}
+        </Field>
         {slot && d.duration_min && (
           <p className={s.explain}>
             Quem marca às 8:00 ocupa um profissional até {fmtMin(480 + d.duration_min + d.buffer_min)}. Com uma pessoa só na agenda,
@@ -196,7 +202,6 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
       </Card>
       </section>
 
-        <StagesSection serviceId={svc.id} serviceSlug={svc.slug} />
 
       <section className={s.block} aria-labelledby="sec-arquivo">
         <div className={s.sectionHead}><h2 id="sec-arquivo">Arquivar</h2></div>
@@ -296,7 +301,7 @@ function PageSection({ page, name, onChange }: { page: ServicePage; name: string
       <Field label="Texto de abertura" help="Um ou dois parágrafos (deixe uma linha em branco entre eles). Vazio = usa a descrição.">
         {(f) => <Textarea {...fieldProps(f)} rows={4} maxLength={2000} value={page.intro} onChange={(e) => set("intro", e.target.value)} />}
       </Field>
-      <Field label="O que está incluso" help="Um item por linha.">
+      <Field label="O que está incluso" help="Um item por linha. Aparece na página e vira o checklist que o mecânico marca em cada pedido deste serviço (cada versão publicada guarda a sua lista).">
         {(f) => <Textarea {...fieldProps(f)} rows={5} value={includes} onChange={(e) => {
           setIncludes(e.target.value);
           set("includes", e.target.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 20));

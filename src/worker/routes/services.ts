@@ -17,7 +17,6 @@ import { parsePage, type Question, type ServiceAdmin, type ServiceSummary, type 
 import type { AppEnv } from "../env";
 import { HttpError, now, parseBody, slugify, uuid } from "../http";
 import { pageSchema, questionSchema } from "../schemas";
-import { ensureBoardsStmt } from "./columns";
 
 export const services = new Hono<AppEnv>();
 export const calendars = new Hono<AppEnv>();
@@ -63,7 +62,6 @@ services.post("/", async (c) => {
   await db.batch([
     db.prepare("INSERT INTO services (id, slug, position, created_at, updated_at) VALUES (?,?,?,?,?)").bind(id, slug, (max ?? -1) + 1, t, t),
     db.prepare("INSERT INTO service_versions (id, service_id, version, name, created_at) VALUES (?,?,1,?,?)").bind(uuid(), id, name, t),
-    ensureBoardsStmt(db, id), // quadro próprio, copiado do modelo
   ]);
   return c.json({ id }, 201);
 });
@@ -102,6 +100,7 @@ const draftSchema = z
     price_from_cents: z.number().int().min(0).max(100_000_000).nullable().default(null),
     scheduling_mode: z.enum(["none", "slot"]),
     appointment_kind: z.enum(["service", "pickup"]).default("service"),
+    report_kind: z.enum(["report", "laudo"]).default("report"),
     calendar_id: z.string().nullable().default(null),
     duration_min: minutes("Duração", 5, 12 * 60).nullable().default(null),
     slot_step_min: minutes("Intervalo entre horários", 5, 240).default(30),
@@ -141,17 +140,17 @@ services.put("/:id/draft", async (c) => {
   const vals = [
     d.name, d.description, d.price_from_cents, d.scheduling_mode, slot ? d.appointment_kind : "service", slot ? d.calendar_id : null,
     slot ? d.duration_min : null, d.slot_step_min, d.buffer_min, d.min_notice_hours, d.max_days_ahead, JSON.stringify(d.questions),
-    JSON.stringify(d.page),
+    JSON.stringify(d.page), d.report_kind,
   ];
-  const cols = "name = ?, description = ?, price_from_cents = ?, scheduling_mode = ?, appointment_kind = ?, calendar_id = ?, duration_min = ?, slot_step_min = ?, buffer_min = ?, min_notice_hours = ?, max_days_ahead = ?, questions = ?, page = ?";
+  const cols = "name = ?, description = ?, price_from_cents = ?, scheduling_mode = ?, appointment_kind = ?, calendar_id = ?, duration_min = ?, slot_step_min = ?, buffer_min = ?, min_notice_hours = ?, max_days_ahead = ?, questions = ?, page = ?, report_kind = ?";
   if (svc.draft) {
     await db.prepare(`UPDATE service_versions SET ${cols} WHERE id = ? AND published_at IS NULL`).bind(...vals, svc.draft.id).run();
   } else {
     const next = ((await db.prepare("SELECT MAX(version) AS m FROM service_versions WHERE service_id = ?").bind(id).first<number>("m")) ?? 0) + 1;
     await db.prepare(
       `INSERT INTO service_versions (id, service_id, version, name, description, price_from_cents, scheduling_mode, appointment_kind, calendar_id,
-         duration_min, slot_step_min, buffer_min, min_notice_hours, max_days_ahead, questions, page, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+         duration_min, slot_step_min, buffer_min, min_notice_hours, max_days_ahead, questions, page, report_kind, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).bind(uuid(), id, next, ...vals, now()).run();
   }
   await db.prepare("UPDATE services SET updated_at = ? WHERE id = ?").bind(now(), id).run();

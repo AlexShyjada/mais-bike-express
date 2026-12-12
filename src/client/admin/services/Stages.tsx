@@ -1,10 +1,9 @@
 /**
- * Etapas do quadro de UM serviço, editadas dentro do editor do serviço (não há mais módulo global de etapas).
- * Etapas não entram nas versões: valem na hora, para os pedidos novos e os antigos.
+ * Etapas do quadro da oficina (um quadro só: o fluxo é da OS, não do serviço). Abre por cima do quadro,
+ * no menu "…" das colunas. Valem na hora. Etapa com papel (orçamento, entrega…) pode mudar de nome e cor, não sair.
  */
 import { type FormEvent, useState } from "react";
-import { Link } from "react-router";
-import { type Column, COLUMN_COLOR_LABELS, COLUMN_COLORS, type ColumnColor } from "../../../shared/types";
+import { type Column, COLUMN_COLOR_LABELS, COLUMN_COLORS, COLUMN_ROLE_HINTS, type ColumnColor } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { plural } from "../../lib/format";
 import { Button, IconButton } from "../../ui/Button";
@@ -12,18 +11,16 @@ import { choicesClass, Choice, Field, Input } from "../../ui/Field";
 import { colorVar, Dot } from "../../ui/Chip";
 import { useConfirm } from "../../ui/Confirm";
 import { ErrorState, Skeleton } from "../../ui/Feedback";
-import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
 import { useColumns, useDeleteColumn, useReorderColumns, useSaveColumn } from "../queries";
 import s from "./Stages.module.css";
-import sv from "./Services.module.css";
 
 type Editing = { column: Column | null } | null;
 
-export function StagesSection({ serviceId, serviceSlug }: { serviceId: string; serviceSlug: string }) {
+export function StagesSheet({ onClose }: { onClose: () => void }) {
   const all = useColumns();
-  const list = all.data?.filter((c) => c.service_id === serviceId);
+  const list = all.data;
   const reorder = useReorderColumns();
   const del = useDeleteColumn();
   const toast = useToast();
@@ -51,13 +48,8 @@ export function StagesSection({ serviceId, serviceSlug }: { serviceId: string; s
   }
 
   return (
-    <section id="etapas" className={sv.block} aria-labelledby="sec-etapas">
-      <div className={sv.sectionHead}>
-        <h2 id="sec-etapas">Etapas do quadro</h2>
-        <span className="spacer" />
-        <Link to={`/?servico=${serviceSlug}`} className={sv.preview}>Ver o quadro <Icon name="right" size={14} /></Link>
-      </div>
-      <p className={sv.note}>As colunas do quadro de pedidos deste serviço. Pedidos novos entram sempre na primeira etapa. Mudanças aqui valem na hora, sem precisar publicar.</p>
+    <Sheet variant="sheet" title="Etapas do quadro" onClose={onClose}>
+      <p className="muted small">As colunas do quadro da oficina, o caminho de toda bike. Pedidos novos entram na primeira etapa. Mudanças valem na hora.</p>
       {all.isError ? (
         <ErrorState error={all.error} onRetry={() => all.refetch()} />
       ) : !list ? (
@@ -69,26 +61,28 @@ export function StagesSection({ serviceId, serviceSlug }: { serviceId: string; s
               <Dot color={c.color} />
               <div className={s.grow}>
                 <div className={s.name}>{c.name}</div>
-                <div className="muted small">{plural(c.card_count, "pedido", "pedidos")}{i === 0 && " · entrada"}</div>
+                <div className="muted small">
+                  {plural(c.card_count, "pedido", "pedidos")}{i === 0 && " · entrada"}{c.role && ` · ${COLUMN_ROLE_HINTS[c.role]}`}
+                </div>
               </div>
               <div className={s.actions}>
                 <IconButton icon="up" data-act="up" label={`Mover ${c.name} para cima`} disabled={i === 0} onClick={() => moveColumn(i, -1)} />
                 <IconButton icon="down" data-act="down" label={`Mover ${c.name} para baixo`} disabled={i === list.length - 1} onClick={() => moveColumn(i, 1)} />
                 <IconButton icon="edit" data-act="edit" label={`Editar ${c.name}`} onClick={() => setEditing({ column: c })} />
-                <IconButton icon="trash" label={`Excluir ${c.name}`} onClick={() => remove(c)} />
+                <IconButton icon="trash" label={c.role ? `${c.name} tem função no fluxo e não pode ser excluída` : `Excluir ${c.name}`} disabled={!!c.role} onClick={() => remove(c)} />
               </div>
             </li>
           ))}
         </ol>
       )}
-      <div><Button variant="outline" size="sm" icon="plus" onClick={() => setEditing({ column: null })}>Nova etapa</Button></div>
-      {editing && <ColumnSheet column={editing.column} serviceId={serviceId} onClose={() => setEditing(null)} />}
+      <div style={{ marginTop: 16 }}><Button variant="outline" size="sm" icon="plus" onClick={() => setEditing({ column: null })}>Nova etapa</Button></div>
+      {editing && <ColumnSheet column={editing.column} onClose={() => setEditing(null)} />}
       {deleting && list && <MoveAndDeleteSheet column={deleting} columns={list} onClose={() => setDeleting(null)} />}
-    </section>
+    </Sheet>
   );
 }
 
-function ColumnSheet({ column, serviceId, onClose }: { column: Column | null; serviceId: string | null; onClose: () => void }) {
+function ColumnSheet({ column, onClose }: { column: Column | null; onClose: () => void }) {
   const [name, setName] = useState(column?.name ?? "");
   const [color, setColor] = useState<ColumnColor>(column?.color ?? "gray");
   const [error, setError] = useState("");
@@ -100,7 +94,7 @@ function ColumnSheet({ column, serviceId, onClose }: { column: Column | null; se
     e.preventDefault();
     const dialog = e.currentTarget.closest("dialog");
     if (!name.trim()) return setError("Dê um nome para a etapa.");
-    save.mutate({ id: column?.id, name: name.trim(), color, ...(!column && { service_id: serviceId }) }, {
+    save.mutate({ id: column?.id, name: name.trim(), color }, {
       onSuccess: () => { dialog?.close(); toast(column ? "Etapa atualizada" : "Etapa criada"); },
       onError: (ex) => setError(errorMessage(ex)),
     });

@@ -1,33 +1,42 @@
 /**
  * Formulário de pedido público (/pedido), na linha "Ficha de oficina".
- * Etapas: Seus dados → Serviço → Sobre a bike (perguntas do serviço) → Horário (só se o serviço tiver agenda)
- * → Revisão → Confirmação. Cada etapa vira uma entrada no histórico, então o voltar do celular funciona.
+ * Etapas: Seus dados → Serviço → Sobre a bike (perguntas do serviço) → Chegada e volta (se a oficina faz coleta)
+ * → Horário (o da coleta, ou o do serviço com agenda) → Revisão → Confirmação.
+ * Coleta e entrega não são serviços: são a logística de toda OS. O serviço "Coleta" só configura agenda e taxa. Cada etapa vira uma entrada no histórico, então o voltar do celular funciona.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, bikeLabel, formatPhone, minToLabel, normalizePhone, visibleQuestions,
-  type AddressValue, type BikeInput, type BikeKind, type AnswerValue, type PublicDay, type PublicLimits, type PublicOrderResult, type PublicService,
+  ARRIVAL_LABELS, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, DEFAULT_LOGISTICS, RETURN_LABELS, addressText, bikeLabel, formatPhone, minToLabel, normalizePhone, visibleQuestions,
+  type AddressValue, type Arrival, type Logistics, type Question, type ReturnMode, type BikeInput, type BikeKind, type AnswerValue, type PublicDay, type PublicLimits, type PublicOrderResult, type PublicService,
 } from "../../shared/types";
 import { SHOP } from "../../shared/shop";
 import { LOGO_BAR, LOGO_BIKEXPRESS, LOGO_MAIS, LOGO_VIEWBOX } from "../ui/logoPaths";
 import { ApiError, api, errorMessage } from "../lib/api";
 import { QuestionField, answerText, isEmpty } from "./Questions";
 
-type Step = "dados" | "servico" | "bike" | "horario" | "revisao" | "feito";
+type Step = "dados" | "servico" | "bike" | "logistica" | "horario" | "revisao" | "feito";
 type Customer = { name: string; phone: string; email: string };
 type Slot = { date: string; start_min: number };
-interface Draft { customer: Customer; bike: BikeInput; serviceId: string | null; answers: Record<string, AnswerValue>; slot: Slot | null }
+interface Draft {
+  customer: Customer; bike: BikeInput; serviceId: string | null; extraIds: string[]; answers: Record<string, AnswerValue>; slot: Slot | null;
+  logistics: Logistics;
+  /** Entregar no mesmo endereço da coleta. */
+  sameAddress: boolean;
+}
 
 const DRAFT_KEY = "maisbike:pedido";
 const EMPTY_BIKE: BikeInput = { kind: "" as BikeKind, brand: "", model: "", rim: "", color: "" };
-const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, bike: EMPTY_BIKE, serviceId: null, answers: {}, slot: null };
+const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, bike: EMPTY_BIKE, serviceId: null, extraIds: [], answers: {}, slot: null, logistics: DEFAULT_LOGISTICS, sameAddress: true };
+const EMPTY_ADDRESS: AddressValue = { street: "", district: "", reference: "" };
+const addrQ = (id: string, label: string): Question => ({ id, type: "address", label, help: "", required: true, config: {} });
+const isPickupSvc = (s: PublicService) => s.appointment_kind === "pickup" && s.scheduling_mode === "slot";
 const WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const WEEKDAYS_LONG = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
 const loadDraft = (): Draft => {
   try {
     const d = { ...EMPTY, ...JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "{}") };
-    return { ...d, bike: { ...EMPTY_BIKE, ...d.bike } };
+    return { ...d, bike: { ...EMPTY_BIKE, ...d.bike }, logistics: { ...DEFAULT_LOGISTICS, ...d.logistics } };
   } catch {
     return EMPTY;
   }
@@ -37,6 +46,7 @@ export const dateLabel = (date: string) => {
   return `${WEEKDAYS[d.getUTCDay()]} ${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 };
 const apptLabel = (s: PublicService | null) => (s?.appointment_kind === "pickup" ? "Coleta" : "Horário");
+const addrFilled = (a: AddressValue | null) => !!a && !!a.street.trim() && !!a.district.trim();
 const money = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 
 export function App() {
@@ -52,9 +62,22 @@ export function App() {
   const [uploading, setUploading] = useState(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  const service = services?.find((s) => s.id === draft.serviceId) ?? null;
-  const hasSchedule = service?.scheduling_mode === "slot";
-  const steps: Step[] = ["dados", "servico", "bike", ...(hasSchedule || !service ? (["horario"] as Step[]) : []), "revisao"];
+  // A coleta é logística, não um serviço da lista
+  const pickupSvc = services?.find(isPickupSvc) ?? null;
+  const serviceOptions = services?.filter((s) => !isPickupSvc(s)) ?? [];
+  const service = serviceOptions.find((s) => s.id === draft.serviceId) ?? null;
+  const lg = draft.logistics;
+  const pickupOn = !!pickupSvc && lg.arrival === "pickup";
+  // Horário: o da coleta (a gente busca) ou o do serviço com agenda (o cliente traz no horário)
+  const slotService = pickupOn ? pickupSvc : service?.scheduling_mode === "slot" ? service : null;
+  const hasSchedule = !!slotService;
+  // Serviços a mais na mesma visita: os que não pedem horário próprio
+  const extraOptions = serviceOptions.filter((s) => s.id !== draft.serviceId && s.scheduling_mode !== "slot");
+  const extras = extraOptions.filter((s) => draft.extraIds.includes(s.id));
+  const [showExtras, setShowExtras] = useState(() => draft.extraIds.length > 0);
+  const steps: Step[] = [
+    "dados", "servico", "bike", ...(pickupSvc ? (["logistica"] as Step[]) : []), ...(hasSchedule || !service ? (["horario"] as Step[]) : []), "revisao",
+  ];
   const stepIndex = steps.indexOf(step);
 
   useEffect(() => {
@@ -62,12 +85,15 @@ export function App() {
       .then((d) => {
         setServices(d.services);
         setLimits(d.limits);
-        // ?servico=coleta-de-bike (links do site) já escolhe o serviço
+        // ?servico=troca-de-pneu (links do site) já escolhe o serviço; ?servico=coleta-de-bike já marca "Vocês buscam"
         const slug = new URLSearchParams(location.search).get("servico");
         const pre = slug && d.services.find((s) => s.slug === slug);
-        if (pre) setDraft((x) => (x.serviceId ? x : { ...x, serviceId: pre.id }));
-        // Serviço removido/alterado desde o rascunho: volta a pedir a escolha
-        setDraft((x) => (x.serviceId && !d.services.some((s) => s.id === x.serviceId) ? { ...x, serviceId: null, answers: {}, slot: null } : x));
+        if (pre && isPickupSvc(pre)) setDraft((x) => ({ ...x, logistics: { ...x.logistics, arrival: "pickup" }, slot: x.logistics.arrival === "pickup" ? x.slot : null }));
+        else if (pre) setDraft((x) => (x.serviceId ? x : { ...x, serviceId: pre.id }));
+        // Serviço removido/alterado desde o rascunho (ou o rascunho antigo escolheu a Coleta): volta a pedir a escolha
+        setDraft((x) => (x.serviceId && !d.services.some((s) => s.id === x.serviceId && !isPickupSvc(s)) ? { ...x, serviceId: null, answers: {}, slot: null } : x));
+        if (!d.services.some(isPickupSvc)) setDraft((x) => ({ ...x, logistics: DEFAULT_LOGISTICS }));
+        setDraft((x) => ({ ...x, extraIds: (x.extraIds ?? []).filter((id) => d.services.some((s) => s.id === id)) }));
       })
       .catch((e) => setLoadError(errorMessage(e)));
   }, []);
@@ -105,6 +131,19 @@ export function App() {
   const clearError = (key: string) => setErrors((e) => { if (!(key in e)) return e; const { [key]: _drop, ...rest } = e; return rest; });
   const setBike = (patch: Partial<BikeInput>) => { setDraft((d) => ({ ...d, bike: { ...d.bike, ...patch } })); if (patch.kind) clearError("bike_kind"); };
   const setAnswer = (id: string, v: AnswerValue) => { setDraft((d) => ({ ...d, answers: { ...d.answers, [id]: v } })); clearError(id); };
+  // Trocar como a bike chega muda qual agenda vale: o horário escolhido deixa de servir
+  const setLogistics = (patch: Partial<Logistics>) => {
+    setDraft((d) => ({ ...d, logistics: { ...d.logistics, ...patch }, slot: patch.arrival && patch.arrival !== d.logistics.arrival ? null : d.slot }));
+    Object.keys(patch).forEach(clearError);
+  };
+  /** O que vai para a API: endereços só do que se aplica; "mesmo endereço" copia o da coleta. */
+  const logisticsOut = (): Logistics => ({
+    arrival: pickupOn ? "pickup" : "shop",
+    return: pickupSvc && lg.return === "delivery" ? "delivery" : "shop",
+    pickup_address: pickupOn ? lg.pickup_address : null,
+    delivery_address: pickupSvc && lg.return === "delivery" ? (pickupOn && draft.sameAddress ? lg.pickup_address : lg.delivery_address) : null,
+    note: pickupOn || lg.return === "delivery" ? lg.note.trim() : "",
+  });
 
   const visible = useMemo(() => (service ? visibleQuestions(service.questions, draft.answers) : []), [service, draft.answers]);
 
@@ -123,6 +162,11 @@ export function App() {
       if (draft.customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(draft.customer.email.trim())) e.email = "E-mail inválido.";
     }
     if (s === "servico" && !service) e.service = "Escolha um serviço.";
+    if (s === "logistica") {
+      const out = logisticsOut();
+      if (out.arrival === "pickup" && !addrFilled(out.pickup_address)) e.pickup_address = "Informe rua, número e bairro.";
+      if (out.return === "delivery" && !addrFilled(out.delivery_address)) e.delivery_address = "Informe rua, número e bairro.";
+    }
     if (s === "bike") {
       if (!draft.bike.kind) e.bike_kind = "Escolha o tipo de bike.";
       for (const q of visible) {
@@ -156,8 +200,10 @@ export function App() {
           customer: { name: draft.customer.name.trim(), phone: draft.customer.phone, email: draft.customer.email.trim() },
           bike: { ...draft.bike, brand: draft.bike.brand.trim(), model: draft.bike.model.trim(), color: draft.bike.color.trim() },
           service_version_id: service.version_id,
+          extra_service_version_ids: extras.map((x) => x.version_id),
           answers: Object.fromEntries(visible.map((q) => [q.id, draft.answers[q.id] ?? null])),
           slot: hasSchedule ? draft.slot : null,
+          logistics: logisticsOut(),
           website: (document.getElementById("website") as HTMLInputElement | null)?.value || "",
         },
       });
@@ -169,6 +215,7 @@ export function App() {
       const fields = e instanceof ApiError ? e.details?.fields ?? {} : {};
       setSendError(errorMessage(e));
       if (fields.slot) setDraft((d) => ({ ...d, slot: null }));
+      if (fields.arrival) setDraft((d) => ({ ...d, logistics: DEFAULT_LOGISTICS }));
       if (fields.service) location.reload();
     } finally {
       setSending(false);
@@ -176,7 +223,8 @@ export function App() {
   };
 
   const newOrder = () => {
-    setDraft({ ...EMPTY, customer: draft.customer, bike: draft.bike });
+    // Outro pedido: mesmo cliente, bike e logística (endereços); serviço e horário de novo
+    setDraft({ ...EMPTY, customer: draft.customer, bike: draft.bike, extraIds: [], logistics: draft.logistics, sameAddress: draft.sameAddress });
     setResult(null);
     history.replaceState({ step: "servico" }, "");
     setStepState("servico");
@@ -195,13 +243,15 @@ export function App() {
     );
   }
 
-  if (step === "feito" && result) return <Done result={result} customer={draft.customer} service={service} onNew={newOrder} />;
+  if (step === "feito" && result) return <Done result={result} customer={draft.customer} onNew={newOrder} />;
 
   const total = steps.length;
-  const ctaLabel = step === "dados" ? "Escolher serviço" : step === "revisao" ? (sending ? "Enviando…" : "Enviar pedido") : step === "bike" && !hasSchedule ? "Revisar pedido" : step === "horario" ? "Revisar pedido" : "Continuar";
+  const ctaLabel = step === "dados" ? "Escolher serviço" : step === "revisao" ? (sending ? "Enviando…" : "Enviar pedido")
+    : steps[stepIndex + 1] === "revisao" ? "Revisar pedido" : steps[stepIndex + 1] === "horario" && pickupOn ? "Escolher horário da coleta" : "Continuar";
   const footer: [string, string] =
     step === "dados" ? ["Cliente", "Novo pedido"]
-    : step === "horario" ? [apptLabel(service), draft.slot ? `${dateLabel(draft.slot.date)} · ${minToLabel(draft.slot.start_min)}` : "a escolher"]
+    : step === "logistica" ? ["Chegada e volta", `${pickupOn ? "Coleta" : "Na oficina"} · ${logisticsOut().return === "delivery" ? "entrega" : "retirada"}`]
+    : step === "horario" ? [apptLabel(slotService), draft.slot ? `${dateLabel(draft.slot.date)} · ${minToLabel(draft.slot.start_min)}` : "a escolher"]
     : step === "revisao" ? ["Total", service?.price_from_cents ? `a partir de ${money(service.price_from_cents)}` : "sob orçamento"]
     : ["Cliente", draft.customer.name.trim() || "—"];
 
@@ -253,11 +303,11 @@ export function App() {
               <h1 className="title" ref={headingRef} tabIndex={-1}>Qual serviço você precisa?</h1>
               {!services ? <p className="lead" role="status">Carregando serviços…</p> : (
                 <div className="choices" role="radiogroup" aria-label="Serviços" data-field="service">
-                  {services.map((s) => {
+                  {serviceOptions.map((s) => {
                     const on = s.id === draft.serviceId;
                     return (
                       <button type="button" role="radio" aria-checked={on} key={s.id} className="choice service"
-                        onClick={() => setDraft((d) => (d.serviceId === s.id ? d : { ...d, serviceId: s.id, answers: {}, slot: null }))}>
+                        onClick={() => setDraft((d) => (d.serviceId === s.id ? d : { ...d, serviceId: s.id, extraIds: d.extraIds.filter((x) => x !== s.id), answers: {}, slot: null }))}>
                         <span className="choice-name">{s.name}</span>
                         {s.description && <span className="choice-desc">{s.description}</span>}
                         <span className="choice-meta">
@@ -269,6 +319,31 @@ export function App() {
                   })}
                   {errors.service && <p className="error" role="alert">{errors.service}</p>}
                 </div>
+              )}
+              {service && extraOptions.length > 0 && (
+                <>
+                  <h2 className="section">Mais algum serviço na mesma visita?</h2>
+                  <p className="note">Opcional. A oficina avalia tudo junto, confirma os detalhes na entrada da bike e manda um orçamento só.</p>
+                  {!showExtras ? (
+                    <button type="button" className="cta secondary" aria-expanded={false} onClick={() => setShowExtras(true)}>
+                      Escolher mais serviços
+                    </button>
+                  ) : (
+                  <div className="choices compact" role="group" aria-label="Serviços a mais">
+                    {extraOptions.map((s) => {
+                      const on = draft.extraIds.includes(s.id);
+                      return (
+                        <button type="button" role="checkbox" aria-checked={on} key={s.id} className="choice row"
+                          onClick={() => setDraft((d) => ({ ...d, extraIds: on ? d.extraIds.filter((x) => x !== s.id) : [...d.extraIds, s.id].slice(0, 5) }))}>
+                          <span className="box" aria-hidden="true" />
+                          <span className="choice-name extra-name">{s.name}</span>
+                          <span className="extra-price">{s.price_from_cents ? `a partir de ${money(s.price_from_cents)}` : "sob orçamento"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  )}
+                </>
               )}
             </>
           )}
@@ -286,8 +361,13 @@ export function App() {
             </>
           )}
 
-          {step === "horario" && service && (
-            <SlotPicker service={service} slot={draft.slot} error={errors.slot} headingRef={headingRef}
+          {step === "logistica" && pickupSvc && (
+            <LogisticsStep lg={lg} sameAddress={draft.sameAddress} pickupSvc={pickupSvc} errors={errors} limits={limits} headingRef={headingRef}
+              onChange={setLogistics} onSameAddress={(v) => { setDraft((d) => ({ ...d, sameAddress: v })); clearError("delivery_address"); }} />
+          )}
+
+          {step === "horario" && slotService && (
+            <SlotPicker service={slotService} slot={draft.slot} error={errors.slot} headingRef={headingRef}
               onPick={(slot) => setDraft((d) => ({ ...d, slot }))} />
           )}
 
@@ -298,10 +378,20 @@ export function App() {
                 <ReviewRow label="Cliente" value={draft.customer.name} onEdit={() => goTo("dados")} />
                 <ReviewRow label="WhatsApp" value={normalizePhone(draft.customer.phone) ? formatPhone(normalizePhone(draft.customer.phone)!) : draft.customer.phone} onEdit={() => goTo("dados")} />
                 {draft.customer.email && <ReviewRow label="E-mail" value={draft.customer.email} onEdit={() => goTo("dados")} />}
-                <ReviewRow label="Serviço" value={service.name} onEdit={() => goTo("servico")} />
+                <ReviewRow label={extras.length ? "Serviços" : "Serviço"} value={[service.name, ...extras.map((x) => x.name)].join(" + ")} onEdit={() => goTo("servico")} />
                 <ReviewRow label="Bike" value={bikeLabel(draft.bike)} onEdit={() => goTo("bike")} />
+                {pickupSvc && (() => {
+                  const out = logisticsOut();
+                  return (
+                    <>
+                      <ReviewRow label="Chegada" value={out.arrival === "pickup" ? `${ARRIVAL_LABELS.pickup}: ${addressText(out.pickup_address)}` : "Eu levo na oficina"} onEdit={() => goTo("logistica")} />
+                      <ReviewRow label="Volta" value={out.return === "delivery" ? `${RETURN_LABELS.delivery}: ${addressText(out.delivery_address)}` : "Eu retiro na oficina"} onEdit={() => goTo("logistica")} />
+                      {out.note && <ReviewRow label="Para a equipe" value={out.note} onEdit={() => goTo("logistica")} />}
+                    </>
+                  );
+                })()}
                 {hasSchedule && draft.slot && (
-                  <ReviewRow label={apptLabel(service)} value={`${WEEKDAYS_LONG[new Date(draft.slot.date + "T12:00:00Z").getUTCDay()]}, ${dateLabel(draft.slot.date).slice(4)} · ${minToLabel(draft.slot.start_min)}`} onEdit={() => goTo("horario")} />
+                  <ReviewRow label={apptLabel(slotService)} value={`${WEEKDAYS_LONG[new Date(draft.slot.date + "T12:00:00Z").getUTCDay()]}, ${dateLabel(draft.slot.date).slice(4)} · ${minToLabel(draft.slot.start_min)}`} onEdit={() => goTo("horario")} />
                 )}
                 {visible.filter((q) => !isEmpty(draft.answers[q.id])).map((q) => (
                   <ReviewRow key={q.id} label={q.label} value={answerText(q, draft.answers[q.id])} onEdit={() => goTo("bike")} />
@@ -436,16 +526,66 @@ function SlotPicker({ service, slot, error, onPick, headingRef }: {
   );
 }
 
-function Done({ result, customer, service, onNew }: { result: PublicOrderResult; customer: Customer; service: PublicService | null; onNew: () => void }) {
+/** Como a bike chega e como volta (HIG/M3: escolha única em botões grandes, endereço só quando precisa). */
+function LogisticsStep({ lg, sameAddress, pickupSvc, errors, limits, headingRef, onChange, onSameAddress }: {
+  lg: Logistics; sameAddress: boolean; pickupSvc: PublicService; errors: Record<string, string>; limits: PublicLimits | null;
+  headingRef: React.RefObject<HTMLHeadingElement | null>; onChange: (p: Partial<Logistics>) => void; onSameAddress: (v: boolean) => void;
+}) {
+  const fee = pickupSvc.price_from_cents ? `Taxa a partir de ${money(pickupSvc.price_from_cents)} por trajeto, que entra no orçamento.` : "A taxa de coleta e entrega entra no orçamento.";
+  const courier = lg.arrival === "pickup" || lg.return === "delivery";
+  const seg = <T extends string>(id: string, label: string, value: T, options: [T, string, string][], set: (v: T) => void) => (
+    <div className="field" data-field={id} role="group" aria-labelledby={`${id}-label`}>
+      <div className="label" id={`${id}-label`}>{label}</div>
+      <div className="choices grid" role="radiogroup" aria-labelledby={`${id}-label`}>
+        {options.map(([v, name, desc]) => (
+          <button type="button" key={v} role="radio" aria-checked={value === v} className="choice row seg-choice" onClick={() => set(v)}>
+            <span className="dot" aria-hidden="true" />
+            <span><span className="seg-name">{name}</span><span className="seg-desc">{desc}</span></span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <>
+      <h1 className="title" ref={headingRef} tabIndex={-1}>Como a bike chega e volta?</h1>
+      <p className="lead">A gente pode buscar e levar a bike para você. {fee}</p>
+      {seg<Arrival>("arrival", "Como a bike chega", lg.arrival, [["shop", "Eu levo", "na oficina, no horário de funcionamento"], ["pickup", "Vocês buscam", "no meu endereço, em horário marcado"]], (v) => onChange({ arrival: v }))}
+      {lg.arrival === "pickup" && (
+        <QuestionField q={addrQ("pickup_address", "Endereço para buscar")} value={lg.pickup_address ?? EMPTY_ADDRESS} error={errors.pickup_address} limits={limits}
+          onChange={(v) => onChange({ pickup_address: v as AddressValue })} onUploading={() => {}} />
+      )}
+      {seg<ReturnMode>("return", "Como a bike volta", lg.return, [["shop", "Eu retiro", "na oficina, quando ficar pronta"], ["delivery", "Vocês entregam", "a gente combina o horário quando ficar pronta"]], (v) => onChange({ return: v }))}
+      {lg.return === "delivery" && lg.arrival === "pickup" && (
+        <label className="check-line">
+          <input type="checkbox" checked={sameAddress} onChange={(e) => onSameAddress(e.target.checked)} />
+          <span>Entregar no mesmo endereço da coleta</span>
+        </label>
+      )}
+      {lg.return === "delivery" && (lg.arrival !== "pickup" || !sameAddress) && (
+        <QuestionField q={addrQ("delivery_address", "Endereço para entregar")} value={lg.delivery_address ?? EMPTY_ADDRESS} error={errors.delivery_address} limits={limits}
+          onChange={(v) => onChange({ delivery_address: v as AddressValue })} onUploading={() => {}} />
+      )}
+      {courier && (
+        <div className="field">
+          <label className="label" htmlFor="lg-note">Recado para a equipe <span className="opt">(opcional)</span></label>
+          <textarea id="lg-note" className="input" rows={3} maxLength={500} placeholder="Portaria, quem recebe, melhor horário…" value={lg.note} onChange={(e) => onChange({ note: e.target.value })} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function Done({ result, customer, onNew }: { result: PublicOrderResult; customer: Customer; onNew: () => void }) {
   const h = useRef<HTMLHeadingElement>(null);
   useEffect(() => h.current?.focus(), []);
   const phone = normalizePhone(customer.phone);
-  const pickup = service?.appointment_kind === "pickup";
+  const pickup = result.slot_kind === "pickup";
   const steps = [
     "Confirmamos o pedido com você pelo WhatsApp",
     result.slot ? `${pickup ? "Buscamos a bike" : "Te esperamos"} ${dateLabel(result.slot.date)}, às ${result.slot.label}` : "Você traz a bike na oficina",
     "Avaliamos e mandamos o orçamento",
-    "Aprovou? A bike volta pronta para rodar",
+    result.logistics.return === "delivery" ? "Aprovou? A gente entrega a bike pronta no seu endereço" : "Aprovou? A bike volta pronta para rodar",
   ];
   const wa = SHOP.whatsapp && `https://wa.me/${SHOP.whatsapp}?text=${encodeURIComponent(`Oi! Acabei de fazer o pedido #${result.number} (${result.service_name}).`)}`;
   return (

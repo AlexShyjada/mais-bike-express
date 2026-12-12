@@ -41,7 +41,8 @@ export interface DaySlots {
 const ACTIVE = "('requested','confirmed','in_progress')";
 
 /** Horários livres de um serviço para cada dia de [from, from + days). Poucas consultas para o período todo. */
-export async function availability(db: D1Database, svc: SlotService, from: string, days: number, nowMs = Date.now()): Promise<DaySlots[]> {
+/** ignoreApptId: compromisso que está sendo remarcado (não ocupa o próprio profissional). */
+export async function availability(db: D1Database, svc: SlotService, from: string, days: number, nowMs = Date.now(), ignoreApptId = ""): Promise<DaySlots[]> {
   const today = localParts(nowMs).date;
   const lastAllowed = addDays(today, svc.max_days_ahead);
   const earliest = nowMs + svc.min_notice_hours * 3_600_000;
@@ -58,7 +59,7 @@ export async function availability(db: D1Database, svc: SlotService, from: strin
     ).bind(svc.calendar_id),
     db.prepare("SELECT user_id, starts_at, ends_at FROM staff_time_off WHERE starts_at < ? AND ends_at > ?").bind(rangeEnd, rangeStart),
     // Compromissos de QUALQUER agenda ocupam o profissional
-    db.prepare(`SELECT user_id, starts_at, ends_at FROM appointments WHERE status IN ${ACTIVE} AND starts_at < ? AND ends_at > ?`).bind(rangeEnd, rangeStart),
+    db.prepare(`SELECT user_id, starts_at, ends_at FROM appointments WHERE status IN ${ACTIVE} AND starts_at < ? AND ends_at > ? AND id != ?`).bind(rangeEnd, rangeStart, ignoreApptId),
   ]);
   type H = { weekday: number; opens_min: number; closes_min: number };
   type E = { date: string; opens_min: number | null; closes_min: number | null };

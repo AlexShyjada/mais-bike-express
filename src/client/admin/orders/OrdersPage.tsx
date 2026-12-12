@@ -1,10 +1,11 @@
 /**
  * Pedidos — mesma estrutura do Quadro da Papeloteca: cabeçalho (título, contagem, "Enviar formulário"),
  * abas, busca e quadro com colunas na altura da tela (sempre visíveis, mesmo vazias). FAB no celular.
- * Cada serviço tem o seu quadro: as abas escolhem qual. URL: ?servico=<slug>&pedido=<id>.
+ * Um quadro só para a oficina (o fluxo é da OS); as abas filtram por serviço. URL: ?servico=<slug>&pedido=<id>&etapas&painel=lembretes|metricas.
+ * Ao lado da busca: Lembretes (com a contagem do dia) e Métricas.
  */
 import { useDeferredValue, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import type { OrderSummary } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { Button, Fab } from "../../ui/Button";
@@ -13,13 +14,17 @@ import { chipClass } from "../../ui/Chip";
 import { EmptyState, ErrorState, Skeleton } from "../../ui/Feedback";
 import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
-import { useColumns, useOrders, useServices, useUpdateOrder } from "../queries";
+import { useColumns, useFollowUps, useOrders, useServices, useUpdateOrder } from "../queries";
+import { FollowUpsSheet } from "./FollowUps";
+import { MetricsSheet } from "./Metrics";
 import { Board } from "./Board";
 import { OrderSheet } from "./OrderSheet";
 import { ShareSheet } from "./ShareSheet";
+import { StagesSheet } from "../services/Stages";
 import s from "./Board.module.css";
 
 type Tab = { id: string | null; key: string; name: string };
+const ALL: Tab = { id: null, key: "todos", name: "Todos" };
 
 export function OrdersPage() {
   const [query, setQuery] = useState("");
@@ -32,6 +37,10 @@ export function OrdersPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [sharing, setSharing] = useState(false);
+  const followUps = useFollowUps();
+  const due = followUps.data?.length ?? 0;
+  const panel = params.get("painel");
+  const setPanel = (v: "lembretes" | "metricas" | null) => setParams((p) => { if (v) p.set("painel", v); else p.delete("painel"); return p; }, { replace: !v });
 
   const openId = params.get("pedido");
   const open = (id: string) => setParams((p) => { p.set("pedido", id); return p; });
@@ -39,42 +48,44 @@ export function OrdersPage() {
     if (window.history.state?.idx > 0) navigate(-1);
     else setParams((p) => { p.delete("pedido"); return p; }, { replace: true });
   };
+  const editingStages = params.has("etapas");
+  const setEditingStages = (on: boolean) => setParams((p) => { if (on) p.set("etapas", "1"); else p.delete("etapas"); return p; }, { replace: !on });
 
   const all = orders.data ?? [];
   const list = useMemo(() => all.filter((o) =>
     !q || q.length >= 2 || [o.number, o.customer_name, o.service_name, o.district ?? "", o.customer_phone].join(" ").toLowerCase().includes(q.replace(/^#/, ""))
   ), [all, q]);
 
+  // Quantos pedidos têm cada serviço (uma OS com dois serviços conta nos dois filtros)
   const countBy = useMemo(() => {
-    const m = new Map<string | null, number>();
-    for (const o of list) m.set(o.service_id, (m.get(o.service_id) ?? 0) + 1);
+    const m = new Map<string, number>();
+    for (const o of list) for (const id of new Set(o.service_ids)) m.set(id, (m.get(id) ?? 0) + 1);
     return m;
   }, [list]);
 
-  // Quadros: serviços ativos na ordem do site; arquivados só enquanto ainda têm pedidos
+  // Um quadro só para a oficina; as abas filtram por serviço (serviços ativos na ordem do site, arquivados só se ainda têm pedidos)
   const tabs = useMemo<Tab[]>(() => {
-    const onBoard = new Set(all.map((o) => o.service_id));
-    const t: Tab[] = (services.data ?? []).filter((v) => !v.archived || onBoard.has(v.id)).map((v) => ({ id: v.id, key: v.slug, name: v.name }));
-    if (onBoard.has(null)) t.push({ id: null, key: "sem-servico", name: "Sem serviço" });
-    return t;
+    const onBoard = new Set(all.flatMap((o) => o.service_ids));
+    return [ALL, ...(services.data ?? []).filter((v) => !v.archived || onBoard.has(v.id)).map((v) => ({ id: v.id, key: v.slug, name: v.name }))];
   }, [services.data, all]);
 
-  const tab = tabs.find((t) => t.key === params.get("servico")) ?? tabs.find((t) => countBy.get(t.id)) ?? tabs[0];
-  // Abas só para serviços com pedidos (e o aberto); os demais ficam em "Outros serviços", para não virar uma fila de 30 abas
-  const shown = tabs.filter((t) => t.key === tab?.key || countBy.get(t.id));
+  const tab = tabs.find((t) => t.key === params.get("servico")) ?? ALL;
+  // Abas só para serviços com pedidos (e o aberto); os demais ficam em "Outros serviços"
+  const shown = tabs.filter((t) => t === ALL || t.key === tab.key || countBy.get(t.id!));
   const others = tabs.filter((t) => !shown.includes(t));
-  const setTab = (key: string) => setParams((p) => { p.set("servico", key); return p; }, { replace: true });
+  const setTab = (key: string) => setParams((p) => { if (key === ALL.key) p.delete("servico"); else p.set("servico", key); return p; }, { replace: true });
 
-  const cols = useMemo(() => (columns.data ?? []).filter((c) => c.service_id === (tab?.id ?? null)), [columns.data, tab]);
-  const tabOrders = useMemo<OrderSummary[]>(() => list.filter((o) => o.service_id === (tab?.id ?? null)), [list, tab]);
+  const cols = columns.data ?? [];
+  const matches = (o: OrderSummary) => !tab.id || o.service_ids.includes(tab.id);
+  const tabOrders = useMemo<OrderSummary[]>(() => list.filter(matches), [list, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const totals = useMemo(() => {
     const m = new Map<string, number>();
-    for (const o of all) if (o.service_id === (tab?.id ?? null)) m.set(o.column_id, (m.get(o.column_id) ?? 0) + 1);
+    for (const o of all) if (matches(o)) m.set(o.column_id, (m.get(o.column_id) ?? 0) + 1);
     return m;
-  }, [all, tab]);
+  }, [all, tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const searching = q.length > 0;
-  const otherHits = searching && !tabOrders.length ? tabs.filter((t) => t.key !== tab?.key && countBy.get(t.id)) : [];
+  const otherHits = searching && !tabOrders.length && tab.id ? [ALL] : [];
 
   if (columns.isPending || orders.isPending || services.isPending) {
     return (
@@ -100,14 +111,14 @@ export function OrdersPage() {
           action={<Button size="sm" icon="share" onClick={() => setSharing(true)}>Enviar formulário</Button>}
         />
 
-        {/* Abas: um quadro por serviço (no lugar das abas Quadro/Clientes da Papeloteca) */}
+        {/* Abas: filtro por serviço no quadro único da oficina */}
         {tabs.length > 0 && (
-          <nav className={s.serviceTabs} aria-label="Quadro do serviço">
+          <nav className={s.serviceTabs} aria-label="Filtrar por serviço">
             {shown.map((t) => (
-              <button key={t.key} type="button" className={s.serviceTab} aria-current={t.key === tab?.key ? "page" : undefined} onClick={() => setTab(t.key)}>
-                <Icon name="bike" size={18} />
+              <button key={t.key} type="button" className={s.serviceTab} aria-current={t.key === tab.key ? "page" : undefined} onClick={() => setTab(t.key)}>
+                <Icon name={t === ALL ? "columns" : "bike"} size={18} />
                 {t.name}
-                <span className={s.tabBadge}>{countBy.get(t.id) ?? 0}<span className="sr-only"> pedidos</span></span>
+                <span className={s.tabBadge}>{t === ALL ? list.length : countBy.get(t.id!) ?? 0}<span className="sr-only"> pedidos</span></span>
               </button>
             ))}
             {others.length > 0 && (
@@ -123,36 +134,40 @@ export function OrdersPage() {
           </nav>
         )}
 
-        <form className={s.search} role="search" onSubmit={(e) => e.preventDefault()}>
-          <Icon name="search" size={18} />
-          <label className="sr-only" htmlFor="q">Buscar pedidos</label>
-          <input id="q" type="search" placeholder="Buscar por pedido, cliente ou bairro" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
-        </form>
+        <div className={s.searchRow}>
+          <form className={s.search} role="search" onSubmit={(e) => e.preventDefault()}>
+            <Icon name="search" size={18} />
+            <label className="sr-only" htmlFor="q">Buscar pedidos</label>
+            <input id="q" type="search" placeholder="Buscar por pedido, cliente ou bairro" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
+          </form>
+          <button type="button" className={s.toolBtn} onClick={() => setPanel("lembretes")}
+            aria-label={`Lembretes${due ? `: ${due} para hoje` : ""}`}>
+            <Icon name="bell" size={18} /><span className={s.toolText}>Lembretes</span>
+            {due > 0 && <span className={s.toolBadge} aria-hidden="true">{due}</span>}
+          </button>
+          <button type="button" className={s.toolBtn} onClick={() => setPanel("metricas")} aria-label="Métricas">
+            <Icon name="chart" size={18} /><span className={s.toolText}>Métricas</span>
+          </button>
+        </div>
       </div>
 
       {otherHits.length > 0 && (
         <p className={s.hint} role="status">
-          Nada neste quadro. Encontrado em:{" "}
-          {otherHits.map((t, i) => (
-            <span key={t.key}>{i > 0 && ", "}<button type="button" className={s.inlineLink} onClick={() => setTab(t.key)}>{t.name} ({countBy.get(t.id)})</button></span>
-          ))}
+          Nada com o filtro “{tab.name}”.{" "}
+          {list.length > 0 && <button type="button" className={s.inlineLink} onClick={() => setTab(ALL.key)}>Ver em todos os serviços ({list.length})</button>}
         </p>
       )}
 
-      {!tab ? (
-        <EmptyState icon="form" title="Nenhum serviço" text="Crie um serviço para ele ganhar o seu quadro de pedidos."
-          action={<Link className={chipClass} to="/servicos">Ir para Serviços</Link>} />
-      ) : cols.length === 0 ? (
-        <EmptyState icon="columns" title="Nenhuma etapa" text="Crie as etapas deste serviço para começar."
-          action={tab.id ? <Link className={chipClass} to={`/servicos/${tab.id}?aba=config#etapas`}>Criar etapas</Link> : undefined} />
+      {cols.length === 0 ? (
+        <EmptyState icon="columns" title="Nenhuma etapa" text="Crie as etapas do quadro da oficina para começar."
+          action={<button type="button" className={chipClass} onClick={() => setEditingStages(true)}>Criar etapas</button>} />
       ) : (
         <Board
-          key={tab.key}
-          stagesHref={tab.id ? `/servicos/${tab.id}?aba=config#etapas` : undefined}
           columns={cols}
           orders={tabOrders}
           totals={totals}
-          filtering={searching}
+          filtering={searching || !!tab.id}
+          onEditStages={() => setEditingStages(true)}
           onOpen={open}
           onMove={(id, move) => update.mutate({ id, ...move }, {
             onSuccess: () => { if (move.column_id) toast(`Movido para “${cols.find((c) => c.id === move.column_id)?.name}”`); },
@@ -164,6 +179,9 @@ export function OrdersPage() {
       <Fab icon="share" onClick={() => setSharing(true)}>Enviar formulário</Fab>
       {sharing && <ShareSheet onClose={() => setSharing(false)} />}
       {openId && <OrderSheet key={openId} id={openId} onClose={close} />}
+      {editingStages && <StagesSheet onClose={() => setEditingStages(false)} />}
+      {panel === "lembretes" && <FollowUpsSheet onClose={() => setPanel(null)} />}
+      {panel === "metricas" && <MetricsSheet onClose={() => setPanel(null)} />}
     </>
   );
 }

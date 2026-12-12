@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { StorageStatus, BikeInput, OrderLineInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
+import type { DiagnosisInput, DiagnosisRecord, FollowUp, FollowUpAction, FollowUpKind, Metrics, PaymentEntryInput, PaymentSummary, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
 import { api } from "../lib/api";
 
 export const qk = {
@@ -23,7 +23,7 @@ export const useColumns = () => useQuery({ queryKey: qk.columns, queryFn: () => 
 export function useSaveColumn() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id?: string; name: string; color: ColumnColor; service_id?: string | null }) =>
+    mutationFn: ({ id, ...body }: { id?: string; name: string; color: ColumnColor }) =>
       api(id ? `/api/columns/${id}` : "/api/columns", { method: id ? "PUT" : "POST", body }),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.columns }),
   });
@@ -199,3 +199,169 @@ export function useSaveOrderLines() {
     onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
   });
 }
+
+/** Envia o orçamento ao cliente: nova revisão + e-mail com o link para aprovar. */
+export function useSendQuote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...terms }: { orderId: string } & QuoteTermsInput) =>
+      api<{ revision: number; token: string }>(`/api/orders/${orderId}/quotes`, { method: "POST", body: terms }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+/** Registra a resposta que o cliente deu fora do link (WhatsApp, telefone, na oficina). */
+export function useQuoteDecision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, revision, ...body }: { orderId: string; revision: number; channel: Exclude<QuoteChannel, "link"> } & QuoteDecisionInput) =>
+      api<{ quote: Quote }>(`/api/orders/${orderId}/quotes/${revision}/decision`, { method: "POST", body }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+// ---------- Entrada e entrega da bike
+
+export function useSaveCheckin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string } & CheckinInput) => api(`/api/orders/${orderId}/checkin`, { method: "PUT", body }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+export function useSaveDiagnosis() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string } & DiagnosisInput) => api<DiagnosisRecord>(`/api/orders/${orderId}/diagnosis`, { method: "PUT", body }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+export function useSaveDelivery() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string; received_by: string; notes: string; warranty_days: number }) =>
+      api<{ delivery: DeliveryRecord }>(`/api/orders/${orderId}/delivery`, { method: "PUT", body }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: qk.columns });
+    },
+  });
+}
+
+export function useDeleteOrderPhoto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, fileId }: { orderId: string; fileId: string }) => api(`/api/orders/${orderId}/photos/${fileId}`, { method: "DELETE" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+/** Depois de um upload feito fora do react-query (XHR com progresso). */
+export function useRefreshOrder() {
+  const qc = useQueryClient();
+  return (id: string) => qc.invalidateQueries({ queryKey: [...qk.orders, id] });
+}
+
+// ---------- Serviços da OS
+
+export function useAddOrderItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, service_id }: { orderId: string; service_id: string }) => api(`/api/orders/${orderId}/items`, { method: "POST", body: { service_id } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+export function useRemoveOrderItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, itemId }: { orderId: string; itemId: string }) => api(`/api/orders/${orderId}/items/${itemId}`, { method: "DELETE" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+// ---------- Logística: como a bike chega e volta
+
+export function useSaveLogistics() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: Logistics & { orderId: string }) => api<Logistics>(`/api/orders/${orderId}/logistics`, { method: "PUT", body }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: ["agenda"] });
+    },
+  });
+}
+
+/** Horários livres dos coletores (para marcar coleta ou entrega). */
+export const useLogisticsDays = (orderId: string, kind: "pickup" | "delivery", enabled: boolean) =>
+  useQuery({
+    queryKey: ["logistics-days", orderId, kind],
+    queryFn: () => api<{ days: PublicDay[] }>(`/api/orders/${orderId}/logistics/days?kind=${kind}`),
+    enabled,
+    staleTime: 30_000,
+  });
+
+export function useBookLogistics() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string; kind: "pickup" | "delivery"; date: string; start_min: number }) =>
+      api(`/api/orders/${orderId}/logistics/appointments`, { method: "POST", body }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.orders });
+      qc.invalidateQueries({ queryKey: ["agenda"] });
+      qc.invalidateQueries({ queryKey: ["logistics-days"] });
+    },
+  });
+}
+
+// ---------- Checklist de execução
+
+export function useSaveExecution() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, itemId, tasks }: { orderId: string; itemId: string; tasks: Record<string, ExecTask> }) =>
+      api<ExecutionRecord>(`/api/orders/${orderId}/items/${itemId}/execution`, { method: "PUT", body: { tasks } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+// ---------- Pagamento, lembretes e métricas (etapa 7)
+
+export function useAddPayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, ...body }: { orderId: string } & PaymentEntryInput) => api<PaymentSummary>(`/api/orders/${orderId}/payments`, { method: "POST", body }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: qk.orders }); qc.invalidateQueries({ queryKey: ["metrics"] }); },
+  });
+}
+
+export function useRemovePayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, entryId }: { orderId: string; entryId: string }) => api<PaymentSummary>(`/api/orders/${orderId}/payments/${entryId}`, { method: "DELETE" }),
+    onSettled: () => { qc.invalidateQueries({ queryKey: qk.orders }); qc.invalidateQueries({ queryKey: ["metrics"] }); },
+  });
+}
+
+export function useSetDiscount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, discount_cents }: { orderId: string; discount_cents: number }) => api<PaymentSummary>(`/api/orders/${orderId}/payment`, { method: "PUT", body: { discount_cents } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.orders }),
+  });
+}
+
+export const useFollowUps = () => useQuery({ queryKey: ["follow-ups"], queryFn: () => api<FollowUp[]>("/api/follow-ups"), staleTime: 60_000 });
+
+export function useRecordFollowUp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { order_id: string; kind: FollowUpKind; action: FollowUpAction; days?: number }) => api("/api/follow-ups", { method: "POST", body }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["follow-ups"] }),
+  });
+}
+
+export const useMetrics = (days: number) => useQuery({ queryKey: ["metrics", days], queryFn: () => api<Metrics>(`/api/metrics?dias=${days}`) });

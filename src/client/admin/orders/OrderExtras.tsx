@@ -1,17 +1,71 @@
 /** Ficha do pedido: bike, orçamento em itens e histórico. */
 import { useEffect, useState } from "react";
 import {
-  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, ORDER_LINE_KIND_LABELS,
-  bikeLabel, linesTotal,
-  type AppointmentStatus, type Bike, type BikeKind, type OrderDetail, type OrderEvent, type OrderLineInput, type OrderLineKind,
+  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, BIKE_KINDS, BIKE_KIND_LABELS, BIKE_RIMS, ORDER_LINE_KIND_LABELS, PART_ORIGINS, PART_ORIGIN_LABELS,
+  PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS, QUOTE_CHANNEL_LABELS, bikeLabel, linesTotal,
+  type AppointmentStatus, type PaymentKind, type PaymentMethod, type Bike, type BikeKind, type OrderDetail, type OrderEvent, type OrderLineInput, type OrderLineKind, type PartOrigin, type QuoteChannel,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { centsToInput, fmtDateTime, fmtMoney, fmtSlot, parseMoney, relTime } from "../../lib/format";
 import { Button, IconButton } from "../../ui/Button";
-import { Field, Input, Select, Textarea, fieldProps } from "../../ui/Field";
+import { Field, Input, Select, Switch, Textarea, fieldProps } from "../../ui/Field";
 import { useToast } from "../../ui/Toast";
-import { useSaveOrderBike, useSaveOrderLines } from "../queries";
+import { useAddOrderItem, useRemoveOrderItem, useSaveOrderBike, useSaveOrderLines, useServices } from "../queries";
+import { useConfirm } from "../../ui/Confirm";
+import { BikeHistory } from "./Payment";
 import s from "./Orders.module.css";
+
+// ---------- Serviços da OS (uma visita da bike pode ter vários)
+
+export function ServicesBlock({ o }: { o: OrderDetail }) {
+  const services = useServices();
+  const add = useAddOrderItem();
+  const remove = useRemoveOrderItem();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [adding, setAdding] = useState("");
+  const inOs = new Set(o.items.map((i) => i.service_id));
+  const options = (services.data ?? []).filter((v) => !v.archived && v.published_version != null && !inOs.has(v.id));
+
+  async function drop(item: OrderDetail["items"][number]) {
+    const ok = await confirm({ title: `Tirar “${item.service_name}” da OS?`, message: "Os itens do orçamento não mudam: ajuste-os se precisar.", confirmLabel: "Tirar serviço", danger: true });
+    if (ok) remove.mutate({ orderId: o.id, itemId: item.id }, { onSuccess: () => toast("Serviço tirado da OS."), onError: (e) => toast(errorMessage(e), { type: "error" }) });
+  }
+
+  return (
+    <section className={s.block} aria-labelledby="d-servicos">
+      <h3 id="d-servicos" className={s.blockTitle}>Serviços desta OS</h3>
+      <ul className={s.items}>
+        {o.items.map((i, n) => (
+          <li key={i.id}>
+            <div>
+              <strong>{i.service_name}</strong>
+              <span className={s.muted}>{n === 0 ? " · principal" : ""} · {i.price_cents ? `a partir de ${fmtMoney(i.price_cents)}` : "sob orçamento"}</span>
+            </div>
+            {n > 0 && <IconButton icon="trash" label={`Tirar ${i.service_name} da OS`} onClick={() => drop(i)} />}
+          </li>
+        ))}
+      </ul>
+      {options.length > 0 && (
+        <div className={s.addItem}>
+          <Field label="Acrescentar serviço" help="Encontrou mais coisa para fazer na mesma visita? Acrescente aqui e inclua os itens no orçamento.">
+            {(ids) => (
+              <Select {...fieldProps(ids)} value={adding} onChange={(e) => setAdding(e.target.value)}>
+                <option value="">Escolha um serviço</option>
+                {options.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </Select>
+            )}
+          </Field>
+          <Button variant="outline" icon="plus" disabled={!adding} loading={add.isPending}
+            onClick={() => add.mutate({ orderId: o.id, service_id: adding }, {
+              onSuccess: () => { toast("Serviço acrescentado."); setAdding(""); },
+              onError: (e) => toast(errorMessage(e), { type: "error" }),
+            })}>Acrescentar</Button>
+        </div>
+      )}
+    </section>
+  );
+}
 
 // ---------- Bike
 
@@ -43,6 +97,7 @@ export function BikeBlock({ o }: { o: OrderDetail }) {
             {o.bike.notes && <p className={s.pre}>{o.bike.notes}</p>}
             {(o.bike.order_count ?? 0) > 1 && <p className={s.muted}>{o.bike.order_count} pedidos com esta bike.</p>}
             {others.length > 0 && <p className={s.muted}>O cliente tem mais {others.length === 1 ? "1 bike" : `${others.length} bikes`} cadastrada{others.length > 1 ? "s" : ""}.</p>}
+            <BikeHistory o={o} />
           </>
         ) : <p className={s.muted}>Pedido feito antes do cadastro de bikes.</p>
       ) : (
@@ -88,7 +143,7 @@ export function BikeBlock({ o }: { o: OrderDetail }) {
 
 // ---------- Orçamento em itens
 
-type Row = OrderLineInput & { key: string; price: string };
+type Row = OrderLineInput & { key: string; price: string; optional: boolean; part_origin: PartOrigin; declined: boolean };
 let seq = 0;
 const toRows = (o: OrderDetail): Row[] => o.lines.map((l) => ({ ...l, key: l.id, price: centsToInput(l.unit_cents) || "0,00" }));
 
@@ -102,17 +157,23 @@ export function BudgetBlock({ o }: { o: OrderDetail }) {
 
   const change = (next: Row[]) => { setRows(next); setDirty(true); setError(null); };
   const add = (kind: OrderLineKind) =>
-    change([...rows, { key: `n${++seq}`, kind, description: kind === "labor" ? "Mão de obra" : "", quantity: 1, unit_cents: 0, price: "" }]);
+    change([...rows, {
+      key: `n${++seq}`, kind, description: kind === "labor" ? "Mão de obra" : "", quantity: 1, unit_cents: 0, price: "",
+      optional: false, part_origin: kind === "part" ? "original" : "", declined: false,
+    }]);
   const upd = (i: number, p: Partial<Row>) => change(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const parsed = rows.map((r) => ({ ...r, unit_cents: r.price.trim() ? parseMoney(r.price) : 0 }));
-  const total = linesTotal(parsed.map((r) => ({ quantity: r.quantity, unit_cents: r.unit_cents ?? 0 })));
+  const total = linesTotal(parsed.map((r) => ({ quantity: r.quantity, unit_cents: r.unit_cents ?? 0, declined: r.declined })));
 
   const submit = () => {
     const bad = parsed.findIndex((r) => r.unit_cents == null || !r.description.trim() || !(r.quantity >= 1));
     if (bad >= 0) return setError(`Item ${bad + 1}: confira descrição, quantidade e valor.`);
     save.mutate({
       orderId: o.id,
-      lines: parsed.map(({ kind, description, quantity, unit_cents }) => ({ kind, description: description.trim(), quantity, unit_cents: unit_cents! })),
+      lines: parsed.map(({ key, kind, description, quantity, unit_cents, optional, part_origin, declined }) => ({
+        id: key.startsWith("n") ? undefined : key, kind, description: description.trim(), quantity, unit_cents: unit_cents!,
+        optional, part_origin: kind === "part" ? part_origin : "", declined,
+      })),
     }, {
       onSuccess: () => { setDirty(false); toast("Orçamento salvo."); },
       onError: (e) => setError(errorMessage(e)),
@@ -126,7 +187,7 @@ export function BudgetBlock({ o }: { o: OrderDetail }) {
       {rows.length > 0 && (
         <ul className={s.lines}>
           {rows.map((r, i) => (
-              <li key={r.key} className={s.line}>
+              <li key={r.key} className={s.line} data-declined={r.declined || undefined}>
                 <span className={s.lineKind}>{ORDER_LINE_KIND_LABELS[r.kind]}</span>
                 <Input compact aria-label={`Item ${i + 1}: descrição`} value={r.description} maxLength={160} onChange={(e) => upd(i, { description: e.target.value })} />
                 <Input compact aria-label={`Item ${i + 1}: quantidade`} type="number" min={1} max={999} inputMode="numeric" className={s.qty} value={r.quantity}
@@ -134,6 +195,23 @@ export function BudgetBlock({ o }: { o: OrderDetail }) {
                 <Input compact aria-label={`Item ${i + 1}: valor unitário em reais`} inputMode="decimal" className={s.price} placeholder="0,00" value={r.price} onChange={(e) => upd(i, { price: e.target.value })} />
                 <span className={s.lineTotal}>{fmtMoney(r.quantity * (parsed[i].unit_cents ?? 0))}</span>
                 <IconButton icon="trash" label={`Remover item ${i + 1}`} onClick={() => change(rows.filter((_, j) => j !== i))} />
+                <div className={s.lineOpts}>
+                  {r.declined ? (
+                    <>
+                      <span className={s.declined}>Recusado pelo cliente · fora do total</span>
+                      <Button variant="link" size="sm" onClick={() => upd(i, { declined: false })}>Oferecer de novo</Button>
+                    </>
+                  ) : (
+                    <>
+                      <Switch label="Recomendado (o cliente escolhe)" checked={r.optional} onChange={(e) => upd(i, { optional: e.target.checked })} />
+                      {r.kind === "part" && (
+                        <Select compact aria-label={`Item ${i + 1}: procedência da peça`} value={r.part_origin || "original"} onChange={(e) => upd(i, { part_origin: e.target.value as PartOrigin })}>
+                          {PART_ORIGINS.map((po) => <option key={po} value={po}>{PART_ORIGIN_LABELS[po]}</option>)}
+                        </Select>
+                      )}
+                    </>
+                  )}
+                </div>
               </li>
           ))}
         </ul>
@@ -168,11 +246,37 @@ function eventText(e: OrderEvent): string {
     case "notes": return "Anotações editadas";
     case "budget": return `Orçamento: ${money(d.from)} → ${money(d.to)}${d.lines ? ` (${d.lines} ${d.lines === 1 ? "item" : "itens"})` : ""}`;
     case "bike": return `Bike: ${d.to || "—"}`;
+    case "quote": {
+      const ch = d.channel ? ` ${QUOTE_CHANNEL_LABELS[d.channel as QuoteChannel]}` : "";
+      if (d.action === "sent") return `Orçamento enviado ao cliente (revisão ${d.revision}, ${money(d.cents)})`;
+      if (d.action === "approved") return `Orçamento aprovado${ch}: ${money(d.cents)}${d.total != null && (d.cents as number) < (d.total as number) ? ` de ${money(d.total)}` : ""} (revisão ${d.revision})`;
+      return `Orçamento recusado${ch} (revisão ${d.revision})${d.note ? `: ${d.note}` : ""}`;
+    }
+    case "checkin":
+      if (d.action === "edited") return "Entrada da bike corrigida";
+      return `Entrada registrada: ${d.damages ? `${d.damages} ${d.damages === 1 ? "avaria" : "avarias"}` : "sem avarias"}, ${d.accessories ? `${d.accessories} ${d.accessories === 1 ? "acessório" : "acessórios"}` : "sem acessórios"}`;
+    case "delivery":
+      return `${d.action === "edited" ? "Entrega corrigida" : "Entregue"} a ${d.received_by} · garantia de ${d.warranty_days} dias`;
+    case "items": return `${d.action === "removed" ? "Serviço tirado" : "Serviço acrescentado"}: ${d.name}`;
     case "appointment": {
       const what = `${APPOINTMENT_KIND_LABELS[d.kind as keyof typeof APPOINTMENT_KIND_LABELS] ?? "Horário"} de ${fmtSlot(d.starts_at as number)}`;
       if (d.status_to) return `${what}: ${APPOINTMENT_STATUS_LABELS[d.status_to as AppointmentStatus].toLowerCase()}`;
       return `${what}: ${d.user_from} → ${d.user_to}`;
     }
+    case "logistics": {
+      const kind = d.kind === "delivery" ? "Entrega" : "Coleta";
+      if (d.action === "booked") return `${kind} marcada para ${fmtSlot(d.starts_at as number)}`;
+      if (d.action === "rescheduled") return `${kind} remarcada: ${fmtSlot(d.from as number)} → ${fmtSlot(d.starts_at as number)}`;
+      return `Chegada e volta: ${d.arrival_to === "pickup" ? "a gente busca" : "cliente traz"} · ${d.return_to === "delivery" ? "a gente entrega" : "cliente retira"}`;
+    }
+    case "execution":
+      return `Checklist de ${d.service}: ${d.done} de ${d.total}${d.flagged ? ` · ${d.flagged} para o cliente ver` : ""}`;
+    case "payment": {
+      if (d.action === "discount") return d.cents ? `Desconto de ${money(d.cents)}` : "Desconto removido";
+      if (d.action === "removed") return "Lançamento de pagamento desfeito";
+      return `${PAYMENT_KIND_LABELS[d.kind as PaymentKind]} de ${money(d.cents)} · ${PAYMENT_METHOD_LABELS[d.method as PaymentMethod]}`;
+    }
+    case "diagnosis": return d.action === "edited" ? "Laudo técnico corrigido" : "Laudo técnico escrito";
     default: return e.type;
   }
 }

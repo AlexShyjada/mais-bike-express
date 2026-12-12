@@ -181,7 +181,7 @@ function DayGrid({ view, day, today, onOpen }: { view: AgendaView; day: AgendaDa
     return (
       <button type="button" className={s.appt} data-kind={a.kind} data-status={a.status} data-other={other || undefined} data-conflict={conflict || undefined}
         style={{ top: y(r.start), height: Math.max(y(r.end) - y(r.start) - 2, 22) }} onClick={() => onOpen(a)}
-        aria-label={`${APPOINTMENT_KIND_LABELS[a.kind]} das ${fmtMin(r.start)} às ${fmtMin(r.end)}, pedido ${a.order_number}, ${a.customer_name}${a.district ? `, ${a.district}` : ""}. ${APPOINTMENT_STATUS_LABELS[a.status]}`}>
+        aria-label={`${APPOINTMENT_KIND_LABELS[a.kind]} das ${fmtMin(r.start)} às ${fmtMin(r.end)}, pedido ${a.order_number}, ${a.customer_name}${a.address ?? a.district ? `, ${a.address ?? a.district}` : ""}. ${APPOINTMENT_STATUS_LABELS[a.status]}`}>
         <span className={s.apptTime}>{fmtMin(r.start)}–{fmtMin(r.end)} · #{a.order_number}</span>
         <strong>{a.customer_name}</strong>
         <span className={s.apptSub}>{[conflict ? "⚠ na folga: troque o profissional" : null, a.district, other ? a.service_name : null, a.status === "requested" ? "a confirmar" : a.status !== "confirmed" ? APPOINTMENT_STATUS_LABELS[a.status].toLowerCase() : null].filter(Boolean).join(" · ")}</span>
@@ -241,7 +241,7 @@ function DayList({ view, day, onOpen, compact }: { view: AgendaView; day: Agenda
           <span className={s.rowBar} aria-hidden="true" />
           <span className={s.rowBody}>
             <strong>{a.customer_name}</strong>
-            <small>{[showWho ? `${fmtMin(r.start)}–${fmtMin(r.end)}` : null, `#${a.order_number}`, APPOINTMENT_KIND_LABELS[a.kind], a.district, showWho ? name(a.user_id) : null].filter(Boolean).join(" · ")}</small>
+            <small>{[showWho ? `${fmtMin(r.start)}–${fmtMin(r.end)}` : null, `#${a.order_number}`, APPOINTMENT_KIND_LABELS[a.kind], a.address ?? a.district, showWho ? name(a.user_id) : null].filter(Boolean).join(" · ")}</small>
             {conflict && <em data-conflict>Na folga: troque o profissional</em>}
             {a.status !== "confirmed" && <em data-status={a.status}>{a.status === "requested" ? "A confirmar" : APPOINTMENT_STATUS_LABELS[a.status]}</em>}
           </span>

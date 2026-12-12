@@ -109,8 +109,23 @@ export interface FormInput {
   questions: Question[];
 }
 
-/** Etapas com comportamento especial no fluxo de orçamento. */
-export type ColumnRole = "quote_review" | "approved" | "scheduled" | "ready" | "done" | "canceled";
+/** Função da etapa no fluxo da OS. O nome e a cor são livres; o papel decide e-mails e movimentos automáticos. */
+export type ColumnRole =
+  | "received" | "quote_review" | "waiting_customer" | "scheduled" | "approved" | "waiting_parts" | "qc" | "ready" | "done" | "declined" | "canceled";
+/** O que cada papel faz, mostrado no editor de etapas. */
+export const COLUMN_ROLE_HINTS: Record<ColumnRole, string> = {
+  received: "a entrada da bike leva o pedido para cá",
+  quote_review: "o envio do orçamento leva para cá; e-mail com o link",
+  waiting_customer: "esperando resposta ou retirada do cliente",
+  scheduled: "e-mail de horário marcado",
+  approved: "a aprovação do orçamento leva para cá; e-mail de início",
+  waiting_parts: "e-mail avisando que a peça está a caminho",
+  qc: "teste final antes de liberar a bike",
+  ready: "e-mail de bike pronta",
+  done: "a entrega leva para cá; começa a garantia",
+  declined: "orçamento recusado: devolver a bike sem executar",
+  canceled: "e-mail de cancelamento",
+};
 
 export interface Column {
   id: string;
@@ -119,7 +134,7 @@ export interface Column {
   position: number;
   card_count: number;
   role: ColumnRole | null;
-  /** Quadro a que a etapa pertence. null = modelo copiado para serviços novos. */
+  /** Sempre null: o quadro é um só (resto do modelo antigo, um quadro por serviço). */
   service_id: string | null;
 }
 
@@ -154,6 +169,8 @@ export interface UploadFile {
   content_type: string;
   size: number;
   filename: string;
+  /** Quem mandou: cliente (formulário) ou a equipe na entrada / na saída. */
+  kind?: "cliente" | "entrada" | "saida";
 }
 
 export interface SubmissionDetail extends Omit<SubmissionSummary, "image_count"> {
@@ -283,8 +300,11 @@ export interface PublicOrderInput {
   customer: { name: string; phone: string; email?: string };
   bike: BikeInput;
   service_version_id: string;
+  extra_service_version_ids?: string[];
   answers: Record<string, AnswerValue>;
+  /** Com arrival "pickup", o slot é o da coleta. */
   slot?: { date: string; start_min: number } | null;
+  logistics?: Logistics;
   website?: string; // honeypot
 }
 
@@ -292,6 +312,8 @@ export interface PublicOrderResult {
   number: number;
   service_name: string;
   slot: { date: string; start_min: number; label: string } | null;
+  slot_kind: "service" | "pickup" | null;
+  logistics: Logistics;
 }
 
 export interface PublicLimits {
@@ -358,8 +380,10 @@ export interface AppointmentInfo {
 export interface OrderSummary {
   id: string;
   number: number;
-  /** Quadro em que o pedido aparece (serviço do primeiro item). */
+  /** Serviço principal (o do primeiro item). */
   service_id: string | null;
+  /** Todos os serviços da OS, na ordem (filtro do quadro). */
+  service_ids: string[];
   column_id: string;
   position: number;
   title: string;
@@ -369,10 +393,18 @@ export interface OrderSummary {
   created_at: number;
   updated_at: number;
   service_name: string;
+  /** Quantos serviços além do principal. */
+  extra_services: number;
   image_count: number;
   district: string | null;
   bike_label: string;
   appointment: AppointmentInfo | null;
+  /** Checklist de execução somado de todos os serviços (null quando nenhum serviço tem "inclui"). */
+  checklist: { done: number; total: number; flagged: number } | null;
+  /** Só o que o cartão precisa: se tem coleta e/ou entrega. */
+  logistics: { arrival: Arrival; return: ReturnMode } | null;
+  /** Situação do pagamento (null quando ainda não há valor a pagar). */
+  payment: PaymentStatus | null;
 }
 
 export interface OrderDetail {
@@ -388,7 +420,13 @@ export interface OrderDetail {
   total_cents: number | null;
   created_at: number;
   updated_at: number;
-  items: { id: string; service_id: string; service_name: string; version: number; price_cents: number | null; answers: Answer[] }[];
+  items: {
+    id: string; service_id: string; service_name: string; version: number; price_cents: number | null; answers: Answer[];
+    /** "O que inclui" da versão do serviço usada no pedido: o checklist do mecânico. */
+    checklist: string[];
+    execution: ExecutionRecord | null;
+    report_kind: ReportKind;
+  }[];
   appointments: (AppointmentInfo & { order_item_id: string; ends_at: number; user_id: string; calendar_id: string })[];
   files: UploadFile[];
   staff: { id: string; name: string; calendar_id: string }[];
@@ -397,6 +435,104 @@ export interface OrderDetail {
   customer_bikes: Bike[];
   lines: OrderLine[];
   events: OrderEvent[];
+  quotes: Quote[];
+  /** Link do cliente (acompanhar e aprovar). null até a entrada ou o primeiro orçamento. */
+  access_token: string | null;
+  checkin: CheckinRecord | null;
+  delivery: DeliveryRecord | null;
+  diagnosis: DiagnosisRecord | null;
+  logistics: Logistics;
+  /** Null quando nenhum serviço de coleta está publicado (a logística fica só "cliente traz/retira"). */
+  pickup: PickupConfig | null;
+  payment: PaymentSummary;
+  /** Outras visitas da mesma bike, a mais recente primeiro. */
+  bike_history: BikeVisit[];
+}
+
+// ---------- Pagamento da OS
+export type PaymentMethod = "pix" | "credit" | "debit" | "cash" | "other";
+export const PAYMENT_METHODS: PaymentMethod[] = ["pix", "credit", "debit", "cash", "other"];
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = { pix: "Pix", credit: "Cartão de crédito", debit: "Cartão de débito", cash: "Dinheiro", other: "Outro" };
+/** deposit = sinal (antes do serviço); payment = pagamento; refund = devolução ao cliente. */
+export type PaymentKind = "deposit" | "payment" | "refund";
+export const PAYMENT_KIND_LABELS: Record<PaymentKind, string> = { deposit: "Sinal", payment: "Pagamento", refund: "Devolução" };
+export interface PaymentEntry { id: string; kind: PaymentKind; method: PaymentMethod; amount_cents: number; note: string; at: number; actor: string }
+export interface PaymentRecord { discount_cents: number; entries: PaymentEntry[] }
+export interface PaymentEntryInput { kind: PaymentKind; method: PaymentMethod; amount_cents: number; note: string }
+/** none = nada a pagar ainda; pending = nada pago; partial = sinal ou parte; paid = quitado. */
+export type PaymentStatus = "none" | "pending" | "partial" | "paid";
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = { none: "Sem valor", pending: "A receber", partial: "Pago em parte", paid: "Pago" };
+export interface PaymentSummary {
+  /** Valor do serviço: orçamento aprovado (ou o total combinado em pedidos antigos). */
+  due_cents: number;
+  discount_cents: number;
+  paid_cents: number;
+  balance_cents: number;
+  status: PaymentStatus;
+  entries: PaymentEntry[];
+}
+export function paymentSummary(due: number, rec: PaymentRecord | null): PaymentSummary {
+  const entries = rec?.entries ?? [];
+  const discount = Math.min(rec?.discount_cents ?? 0, due);
+  const paid = entries.reduce((acc, e) => acc + (e.kind === "refund" ? -e.amount_cents : e.amount_cents), 0);
+  const balance = due - discount - paid;
+  const status: PaymentStatus = due - discount <= 0 && !paid ? "none" : balance <= 0 ? "paid" : paid > 0 ? "partial" : "pending";
+  return { due_cents: due, discount_cents: discount, paid_cents: paid, balance_cents: balance, status, entries };
+}
+
+// ---------- Histórico da bike e lembretes
+export interface BikeVisit {
+  id: string;
+  number: number;
+  created_at: number;
+  delivered_at: number | null;
+  stage: string;
+  services: string[];
+  approved_cents: number | null;
+  /** Itens sinalizados no checklist (atenção/urgente) e itens recusados no orçamento. */
+  recommendations: Recommendation[];
+}
+export interface Recommendation { text: string; level: "attention" | "urgent"; source: "checklist" | "declined" }
+
+export type FollowUpKind = "revision" | "recommendation" | "pickup";
+export const FOLLOW_UP_KIND_LABELS: Record<FollowUpKind, string> = { pickup: "Esperando retirada", recommendation: "Recomendações pendentes", revision: "Revisão periódica" };
+export type FollowUpAction = "contacted" | "snoozed" | "dismissed";
+export interface FollowUp {
+  kind: FollowUpKind;
+  order_id: string;
+  number: number;
+  customer_name: string;
+  customer_phone: string;
+  bike_label: string;
+  /** Desde quando o lembrete vale (pode ser no passado: está atrasado). */
+  due_at: number;
+  /** Data de referência: entrega (revisão, recomendações) ou quando ficou pronta (retirada). */
+  since: number;
+  recommendations: Recommendation[];
+  last_contact_at: number | null;
+}
+/** Intervalos padrão (editáveis aqui até a oficina definir os dela). */
+export const FOLLOW_UP_DEFAULTS = { revision_months: 6, urgent_days: 7, attention_days: 60, pickup_days: 7, pickup_repeat_days: 7 };
+
+// ---------- Métricas
+export interface StageTime { column_id: string; name: string; avg_hours: number; samples: number }
+export interface Metrics {
+  days: number;
+  orders_created: number;
+  orders_delivered: number;
+  quotes_sent: number;
+  quotes_approved: number;
+  quotes_partial: number;
+  quotes_declined: number;
+  /** Aprovados (inteiros ou em parte) ÷ respondidos. null sem respostas. */
+  approval_rate: number | null;
+  /** Média do aprovado nas OS entregues no período. */
+  avg_ticket_cents: number | null;
+  received_cents: number;
+  receivable_cents: number;
+  avg_turnaround_hours: number | null;
+  stage_times: StageTime[];
+  top_services: { name: string; count: number }[];
 }
 
 // ---------- Serviços (painel)
@@ -410,6 +546,8 @@ export interface ServiceVersion {
   price_from_cents: number | null;
   scheduling_mode: SchedulingMode;
   appointment_kind: "service" | "pickup";
+  /** O que o cliente recebe ao fim: relatório de serviço (semáforo) ou laudo técnico (diagnóstico). */
+  report_kind: ReportKind;
   calendar_id: string | null;
   duration_min: number | null;
   slot_step_min: number;
@@ -472,6 +610,8 @@ export interface TeamData { staff: StaffMember[]; exceptions: ScheduleException[
 
 export interface AgendaAppointment {
   id: string; order_id: string; order_number: number; customer_name: string; service_name: string; district: string | null;
+  /** Endereço completo (coleta e entrega). */
+  address: string | null;
   kind: keyof typeof APPOINTMENT_KIND_LABELS; status: AppointmentStatus; calendar_id: string;
   starts_at: number; ends_at: number; user_id: string;
 }
@@ -508,14 +648,180 @@ export function bikeLabel(b: Partial<BikeInput> | null | undefined) {
 // ---------- Orçamento em itens
 export type OrderLineKind = "part" | "labor" | "other";
 export const ORDER_LINE_KIND_LABELS: Record<OrderLineKind, string> = { part: "Peça", labor: "Mão de obra", other: "Outro" };
+/** Procedência da peça (CDC art. 21: sem autorização do cliente, a peça é original e nova). "" = não se aplica. */
+export const PART_ORIGINS = ["original", "compatible", "customer"] as const;
+export type PartOrigin = (typeof PART_ORIGINS)[number] | "";
+export const PART_ORIGIN_LABELS: Record<(typeof PART_ORIGINS)[number], string> = {
+  original: "Original, nova", compatible: "Compatível, nova", customer: "Trazida pelo cliente",
+};
 export interface OrderLineInput {
   kind: OrderLineKind; description: string; quantity: number; unit_cents: number;
+  /** Mantém o id de um item que já existia (a aprovação do cliente aponta para ele). */
+  id?: string;
+  /** Recomendado: o cliente escolhe se aprova ou não. */
+  optional?: boolean;
+  part_origin?: PartOrigin;
+  /** Opcional que o cliente recusou: fica no histórico, fora do total. */
+  declined?: boolean;
 }
-export interface OrderLine extends OrderLineInput { id: string }
-export const linesTotal = (lines: Pick<OrderLineInput, "quantity" | "unit_cents">[]) => lines.reduce((s, l) => s + l.quantity * l.unit_cents, 0);
+export interface OrderLine extends OrderLineInput { id: string; optional: boolean; part_origin: PartOrigin; declined: boolean }
+/** Total do que vai ser cobrado: itens recusados pelo cliente não entram. */
+export const linesTotal = (lines: (Pick<OrderLineInput, "quantity" | "unit_cents"> & { declined?: boolean })[]) =>
+  lines.reduce((s, l) => s + (l.declined ? 0 : l.quantity * l.unit_cents), 0);
+
+// ---------- Orçamento enviado ao cliente (CDC art. 40): retrato do que o cliente viu e aprovou
+export type QuoteStatus = "sent" | "approved" | "rejected" | "superseded";
+/** Situação mostrada: "expired" e "partial" são calculadas (validade vencida / aprovou só parte). */
+export type QuoteState = QuoteStatus | "expired" | "partial";
+export const QUOTE_STATE_LABELS: Record<QuoteState, string> = {
+  sent: "Aguardando o cliente", approved: "Aprovado", partial: "Aprovado em parte", rejected: "Recusado",
+  expired: "Vencido", superseded: "Substituído",
+};
+export const QUOTE_CHANNELS = ["link", "whatsapp", "telefone", "presencial", "email"] as const;
+export type QuoteChannel = (typeof QUOTE_CHANNELS)[number];
+export const QUOTE_CHANNEL_LABELS: Record<QuoteChannel, string> = {
+  link: "pelo link", whatsapp: "pelo WhatsApp", telefone: "por telefone", presencial: "na oficina", email: "por e-mail",
+};
+export const QUOTE_DEFAULTS = { valid_days: 10, warranty_days: 90, payment_terms: "Pix, cartão ou dinheiro na retirada da bike." } as const;
+export interface QuoteLine {
+  id: string; kind: OrderLineKind; description: string; quantity: number; unit_cents: number; optional: boolean; part_origin: PartOrigin;
+}
+export interface QuoteTermsInput {
+  valid_days: number;
+  /** Previsão de início e de término ('AAAA-MM-DD'). */
+  starts_on: string;
+  ends_on: string;
+  payment_terms: string;
+  warranty_days: number;
+  notes: string;
+}
+export interface Quote {
+  id: string;
+  revision: number;
+  lines: QuoteLine[];
+  /** Soma dos itens obrigatórios. */
+  required_cents: number;
+  /** Soma de tudo (obrigatórios + opcionais). */
+  total_cents: number;
+  valid_until: number;
+  starts_on: string;
+  ends_on: string;
+  payment_terms: string;
+  warranty_days: number;
+  notes: string;
+  status: QuoteStatus;
+  state: QuoteState;
+  sent_at: number;
+  responded_at: number | null;
+  response_channel: QuoteChannel | null;
+  approved_line_ids: string[] | null;
+  approved_cents: number | null;
+  response_note: string;
+}
+export const quoteState = (q: Pick<Quote, "status" | "valid_until" | "approved_cents" | "total_cents">, at = Date.now()): QuoteState =>
+  q.status === "sent" && q.valid_until < at ? "expired"
+  : q.status === "approved" && q.approved_cents != null && q.approved_cents < q.total_cents ? "partial"
+  : q.status;
+export interface QuoteDecisionInput {
+  decision: "approve" | "reject";
+  /** Itens opcionais aprovados (os obrigatórios entram sempre). */
+  optional_ids?: string[];
+  note?: string;
+}
+
+// ---------- Entrada da bike (checklist) e entrega com garantia
+/** Partes conferidas na entrada. Avaria = já existia quando a bike chegou. */
+export const CHECKIN_ITEMS = [
+  { id: "quadro", label: "Quadro e garfo", hint: "trincas, amassados" },
+  { id: "pintura", label: "Pintura e adesivos", hint: "riscos, descascados" },
+  { id: "rodas", label: "Rodas e pneus", hint: "aro torto, pneu cortado" },
+  { id: "freios", label: "Freios", hint: "" },
+  { id: "transmissao", label: "Câmbio e transmissão", hint: "" },
+  { id: "cockpit", label: "Guidão, manoplas e selim", hint: "" },
+  { id: "suspensao", label: "Suspensão", hint: "" },
+  { id: "eletrica", label: "Bateria e parte elétrica", hint: "" },
+] as const;
+export type CheckinItemId = (typeof CHECKIN_ITEMS)[number]["id"];
+export type CheckStatus = "ok" | "damage" | "na";
+export const CHECK_STATUS_LABELS: Record<CheckStatus, string> = { ok: "OK", damage: "Avaria", na: "Não tem" };
+export const ACCESSORIES = [
+  "Ciclocomputador ou GPS", "Farol", "Lanterna traseira", "Bolsa ou alforje", "Suporte de caramanhola", "Caramanhola",
+  "Pedais de encaixe", "Cadeado", "Bomba", "Carregador da bateria",
+] as const;
+export interface CheckinInput {
+  items: Partial<Record<CheckinItemId, { status: CheckStatus; note: string }>>;
+  accessories: string[];
+  other_accessories: string;
+  /** O que o cliente contou, com as palavras dele (o diagnóstico da oficina é outra coisa). */
+  customer_report: string;
+  notes: string;
+}
+export interface CheckinRecord extends CheckinInput { at: number; updated_at: number }
+export const WARRANTY_DEFAULT_DAYS = 90;
+export interface DeliveryInput { received_by: string; notes: string; warranty_days: number }
+export interface DeliveryRecord extends DeliveryInput { at: number; warranty_until: number }
+export type UploadKind = "cliente" | "entrada" | "saida";
+
+// ---------- Relatório e laudo
+export type ReportKind = "report" | "laudo";
+/** Diagnóstico da oficina: o que a equipe constatou (o relato do cliente fica na entrada). */
+export interface DiagnosisInput { findings: string; tests: string; cause: string; recommendation: string; technician: string }
+export interface DiagnosisRecord extends DiagnosisInput { at: number; updated_at: number }
+
+// ---------- Checklist de execução: o "O que inclui" do serviço vira a lista que o mecânico marca
+/** done = feito; ok = conferido, sem problema; attention = precisa de atenção logo; urgent = trocar/consertar agora. */
+export type ExecStatus = "done" | "ok" | "attention" | "urgent";
+export const EXEC_STATUSES: ExecStatus[] = ["done", "ok", "attention", "urgent"];
+export const EXEC_STATUS_LABELS: Record<ExecStatus, string> = { done: "Feito", ok: "OK", attention: "Atenção", urgent: "Urgente" };
+export interface ExecTask { status: ExecStatus | null; note: string }
+/** Chave = posição da tarefa na lista "inclui" da versão do serviço. */
+export interface ExecutionRecord { tasks: Record<string, ExecTask>; updated_at: number }
+export const execProgress = (checklist: string[], ex: ExecutionRecord | null) => ({
+  total: checklist.length,
+  done: checklist.filter((_, i) => ex?.tasks[i]?.status).length,
+  flagged: checklist.filter((_, i) => ex?.tasks[i]?.status === "attention" || ex?.tasks[i]?.status === "urgent").length,
+});
+
+// ---------- Logística da OS: como a bike chega e como volta (a Coleta deixou de ser um serviço com fluxo próprio)
+export type Arrival = "shop" | "pickup";
+export type ReturnMode = "shop" | "delivery";
+export const ARRIVAL_LABELS: Record<Arrival, string> = { shop: "Cliente traz", pickup: "A gente busca" };
+export const RETURN_LABELS: Record<ReturnMode, string> = { shop: "Cliente retira", delivery: "A gente entrega" };
+export interface Logistics {
+  arrival: Arrival;
+  return: ReturnMode;
+  pickup_address: AddressValue | null;
+  delivery_address: AddressValue | null;
+  /** Portaria, quem recebe, melhor horário… */
+  note: string;
+}
+export const DEFAULT_LOGISTICS: Logistics = { arrival: "shop", return: "shop", pickup_address: null, delivery_address: null, note: "" };
+/** Serviço que configura a coleta (agenda, duração, taxa): o publicado com appointment_kind = 'pickup'. */
+export interface PickupConfig { service_id: string; name: string; price_from_cents: number | null; duration_min: number | null }
+export const addressText = (a: AddressValue | null | undefined) =>
+  a ? [a.street, a.district, a.reference && `Ref.: ${a.reference}`].filter(Boolean).join(" · ") : "";
+
+/** GET /api/public/os/:token — página do cliente (/acompanhar?c=token). */
+export interface PublicOs {
+  number: number;
+  first_name: string;
+  bike_label: string;
+  services: string[];
+  stage: string;
+  stage_role: ColumnRole | null;
+  created_at: number;
+  /** Orçamentos que o cliente pode ver (sem os substituídos), o mais recente primeiro. */
+  quotes: Quote[];
+  checkin: { at: number; damages: { label: string; note: string }[]; accessories: string[] } | null;
+  delivery: { at: number; warranty_until: number; warranty_days: number } | null;
+  logistics: { arrival: Arrival; return: ReturnMode; pickup_at: number | null; delivery_at: number | null };
+  /** Relatório de serviço (quando há checklist marcado) e laudo técnico (serviço de diagnóstico com diagnóstico salvo). */
+  report: { green: number; yellow: number; red: number } | null;
+  laudo: boolean;
+}
 
 // ---------- Histórico do pedido
-export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes";
+export type OrderEventType = "created" | "stage" | "appointment" | "budget" | "bike" | "notes" | "quote" | "checkin" | "delivery" | "items" | "logistics" | "execution" | "diagnosis" | "payment";
 export interface OrderEvent { id: number; type: OrderEventType; data: Record<string, unknown>; actor: string; created_at: number }
 
 /** GET /api/storage: quanto do armazenamento de fotos já foi usado. */

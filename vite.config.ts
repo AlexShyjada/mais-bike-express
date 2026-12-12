@@ -16,8 +16,8 @@ export default defineConfig({
     client: {
       build: {
         rollupOptions: {
-          // Site público (home + casca das páginas de serviço, que o Worker preenche), formulário de pedido (/pedido) e sistema (/painel)
-          input: { site: "index.html", pagina: "pagina.html", pedido: "pedido.html", painel: "painel.html" },
+          // Site público (home + casca das páginas de serviço, que o Worker preenche), formulário de pedido (/pedido), página do cliente (/acompanhar: orçamento e etapa) e sistema (/painel)
+          input: { site: "index.html", pagina: "pagina.html", pedido: "pedido.html", acompanhar: "acompanhar.html", painel: "painel.html" },
         },
       },
     },
