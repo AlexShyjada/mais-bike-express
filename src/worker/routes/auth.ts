@@ -14,11 +14,12 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { StaffRole } from "../../shared/types";
 import type { AppEnv } from "../env";
-import { endSession, requireAdmin, setupPasswordMatches, startSession } from "../auth";
+import { endSession, ipHash, requireAdmin, setupPasswordMatches, startSession } from "../auth";
 import { mailEnabled } from "../email/brevo";
 import { sendPasswordLink } from "../email/access";
 import { HttpError, now, parseBody, uuid } from "../http";
 import { hashPassword, newToken, passwordProblem, tokenHash, verifyPassword } from "../password";
+import { MIN, clear, hit, limited } from "../ratelimit";
 
 export const authApi = new Hono<AppEnv>();
 
@@ -31,6 +32,15 @@ const DUMMY_HASH = "100000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 const email = z.string().trim().toLowerCase().email("Digite um e-mail válido.").max(200);
 const slow = () => new Promise((r) => setTimeout(r, 400));
 const origin = (url: string) => new URL(url).origin;
+
+// Limites contra força bruta (contados em auth_attempts; ver ratelimit.ts)
+const LOGIN_PER_EMAIL = 8; // erros por e-mail a cada 15 min
+const LOGIN_PER_IP = 30; // erros por aparelho/rede a cada 15 min
+const SETUP_PER_IP = 5; // senha de instalação errada por aparelho a cada 15 min
+const SETUP_GLOBAL = 30; // senha de instalação errada no total por hora (contra muitos IPs)
+const FORGOT_PER_IP = 10; // pedidos de "esqueci a senha" por aparelho por hora
+const TOO_MANY_LOGIN = "Muitas tentativas. Espere 15 minutos ou use “Esqueci a senha”.";
+const TOO_MANY = "Muitas tentativas. Espere um pouco e tente de novo.";
 
 type UserRow = { id: string; name: string; email: string; role: StaffRole; password_hash: string | null };
 const publicUser = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, role: u.role });
@@ -56,7 +66,12 @@ authApi.post("/setup", async (c) => {
   }));
   const db = c.env.DB;
   if (!(await needsSetup(db))) throw new HttpError(409, "O primeiro acesso já foi feito. Entre com seu e-mail e senha.");
+  const ipKey = `setup-ip:${await ipHash(c)}`;
+  if (await limited(db, [{ key: ipKey, max: SETUP_PER_IP, windowMs: 15 * MIN }, { key: "setup", max: SETUP_GLOBAL, windowMs: 60 * MIN }])) {
+    throw new HttpError(429, TOO_MANY);
+  }
   if (!(await setupPasswordMatches(b.setup_password, c.env))) {
+    await hit(db, [ipKey, "setup"]);
     await slow();
     throw new HttpError(401, "Senha de instalação incorreta.", { fields: { setup_password: "Senha de instalação incorreta." } });
   }
@@ -77,15 +92,22 @@ authApi.post("/setup", async (c) => {
 });
 
 authApi.post("/login", async (c) => {
-  const b = await parseBody(c, z.object({ email, password: z.string().min(1, "Digite a senha.") }));
+  const b = await parseBody(c, z.object({ email, password: z.string().min(1, "Digite a senha.").max(200) }));
+  const db = c.env.DB;
+  const keys = [`login-ip:${await ipHash(c)}`, `login-email:${b.email}`];
+  if (await limited(db, [{ key: keys[0], max: LOGIN_PER_IP, windowMs: 15 * MIN }, { key: keys[1], max: LOGIN_PER_EMAIL, windowMs: 15 * MIN }])) {
+    throw new HttpError(429, TOO_MANY_LOGIN);
+  }
   const user = await c.env.DB.prepare("SELECT id, name, email, role, password_hash FROM users WHERE email = ? AND active = 1")
     .bind(b.email).first<UserRow>();
   const ok = await verifyPassword(b.password, user?.password_hash ?? DUMMY_HASH);
   if (!user?.password_hash || !ok) {
+    await hit(db, keys);
     await slow(); // desacelera força bruta
     throw new HttpError(401, "E-mail ou senha incorretos.");
   }
   await c.env.DB.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").bind(now(), user.id).run();
+  await clear(db, keys[1]);
   await startSession(c, { id: user.id, password_hash: user.password_hash });
   return c.json({ user: publicUser(user) });
 });
@@ -122,6 +144,13 @@ export async function issuePasswordLink(
 
 authApi.post("/forgot", async (c) => {
   const b = await parseBody(c, z.object({ email }));
+  const ipKey = `forgot-ip:${await ipHash(c)}`;
+  // Mesma resposta de sucesso mesmo no limite: não dá pistas, só para de mandar e-mails
+  if (await limited(c.env.DB, [{ key: ipKey, max: FORGOT_PER_IP, windowMs: 60 * MIN }])) {
+    await slow();
+    return c.json({ ok: true, mail: mailEnabled(c.env) });
+  }
+  await hit(c.env.DB, [ipKey]);
   const user = await c.env.DB.prepare("SELECT id, name, email FROM users WHERE email = ? AND active = 1 AND email NOT LIKE '%.invalid'")
     .bind(b.email).first<{ id: string; name: string; email: string }>();
   if (user) await issuePasswordLink(c.env, c.req.url, user, "reset");
@@ -166,7 +195,7 @@ authApi.post("/reset", async (c) => {
 });
 
 authApi.post("/password", requireAdmin, async (c) => {
-  const b = await parseBody(c, z.object({ current: z.string(), password: z.string() }));
+  const b = await parseBody(c, z.object({ current: z.string().max(200), password: z.string() }));
   const me = c.get("user");
   const row = await c.env.DB.prepare("SELECT password_hash FROM users WHERE id = ?").bind(me.id).first<{ password_hash: string }>();
   if (!(await verifyPassword(b.current, row?.password_hash))) {
