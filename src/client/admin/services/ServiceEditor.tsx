@@ -5,8 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
-  CHOICE_TYPES, QUESTION_TYPES, QUESTION_TYPE_LABELS, SERVICE_CATEGORIES, SITE_PHOTOS,
-  type Question, type QuestionType, type ServiceAdmin, type ServiceCategory, type ServiceDraftInput, type ServicePage, type ServiceVersion,
+  CHOICE_TYPES, QUESTION_TYPES, QUESTION_TYPE_LABELS, SITE_PHOTOS,
+  type Question, type QuestionType, type ServiceAdmin, type ServiceDraftInput, type ServicePage, type ServiceVersion,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { centsToInput, parseMoney, plural } from "../../lib/format";
@@ -19,6 +19,7 @@ import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
 import { PageHeader } from "../Shell";
 import { useCalendars, useService, useServiceAction } from "../queries";
+import { CategoryPicker } from "./CategoryPicker";
 import s from "./Services.module.css";
 
 /** As 3 frentes do cadastro do serviço. ?aba=… fica na URL (o voltar do Android respeita). */
@@ -116,7 +117,7 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
       </Card>
       </section>
 
-      <PageSection page={d.page} name={d.name} onChange={(page) => set("page", page)} />
+      <PageSection page={d.page} name={d.name} onChange={(page) => set("page", page)} serviceId={svc.id} categoryId={svc.category_id} />
 
       </div>
 
@@ -261,7 +262,9 @@ function NumberField({ label, help, value, min, onChange }: { label: string; hel
 
 // ---------- Página no site (/servicos/:slug)
 
-function PageSection({ page, name, onChange }: { page: ServicePage; name: string; onChange: (p: ServicePage) => void }) {
+function PageSection({ page, name, onChange, serviceId, categoryId }: {
+  page: ServicePage; name: string; onChange: (p: ServicePage) => void; serviceId: string; categoryId: string | null;
+}) {
   const set = <K extends keyof ServicePage>(k: K, v: ServicePage[K]) => onChange({ ...page, [k]: v });
   const [includes, setIncludes] = useState(page.includes.join("\n"));
   const faq = page.faq;
@@ -271,12 +274,8 @@ function PageSection({ page, name, onChange }: { page: ServicePage; name: string
       <Card className="stack">
       <p className={s.explain}>Cada serviço publicado tem uma página própria no site. O conteúdo abaixo entra nela; nome, descrição, preço e agendamento vêm do resto do cadastro.</p>
       <div className={s.grid2}>
-        <Field label="Categoria" help="Agrupa os serviços na página de serviços.">
-          {(f) => (
-            <Select {...fieldProps(f)} value={page.category} onChange={(e) => set("category", e.target.value as ServiceCategory)}>
-              {SERVICE_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-            </Select>
-          )}
+        <Field as="div" label="Categoria" help="Agrupa os serviços no site. Digite para criar uma nova; “…” renomeia ou exclui. Vale na hora, sem publicar.">
+          {(f) => <CategoryPicker serviceId={serviceId} value={categoryId} labelId={`${f.id}-label`} />}
         </Field>
         <Field label="Prazo mostrado ao cliente" optional help="Ex.: Pronta no mesmo dia.">
           {(f) => <Input {...fieldProps(f)} maxLength={80} placeholder="Ex.: 1 a 2 dias úteis" value={page.turnaround} onChange={(e) => set("turnaround", e.target.value)} />}

@@ -8,6 +8,7 @@
  *   PUT    /api/services/:id/draft       salva o rascunho (cria a partir da publicada, se não houver)
  *   DELETE /api/services/:id/draft       descarta o rascunho
  *   POST   /api/services/:id/publish     publica o rascunho
+ *   PUT    /api/services/:id/category    muda a categoria na hora (não é versionada)
  *   POST   /api/services/:id/archive     some do site (continua nos pedidos)  · /unarchive volta
  *   GET    /api/calendars                agendas (para o editor)
  */
@@ -60,7 +61,8 @@ services.post("/", async (c) => {
   const t = now();
   const max = await db.prepare("SELECT COALESCE(MAX(position), -1) AS m FROM services").first<number>("m");
   await db.batch([
-    db.prepare("INSERT INTO services (id, slug, position, created_at, updated_at) VALUES (?,?,?,?,?)").bind(id, slug, (max ?? -1) + 1, t, t),
+    db.prepare(`INSERT INTO services (id, slug, position, category_id, created_at, updated_at)
+      VALUES (?,?,?,(SELECT id FROM service_categories ORDER BY position, label LIMIT 1),?,?)`).bind(id, slug, (max ?? -1) + 1, t, t),
     db.prepare("INSERT INTO service_versions (id, service_id, version, name, created_at) VALUES (?,?,1,?,?)").bind(uuid(), id, name, t),
   ]);
   return c.json({ id }, 201);
@@ -85,6 +87,7 @@ async function load(db: D1Database, id: string): Promise<ServiceAdmin> {
     published: toVersion((pub.results[0] as VRow) ?? null),
     draft: toVersion((draft.results[0] as VRow) ?? null),
     order_count: (count.results[0] as { n: number }).n,
+    category_id: (s.category_id as string | null) ?? null,
   };
 }
 
@@ -181,6 +184,15 @@ services.post("/:id/publish", async (c) => {
     db.prepare("UPDATE services SET current_version_id = ?, updated_at = ? WHERE id = ?").bind(svc.draft.id, t, id),
   ]);
   return c.json(await load(db, id));
+});
+
+services.put("/:id/category", async (c) => {
+  const { category_id } = await parseBody(c, z.object({ category_id: z.string().min(1) }));
+  const db = c.env.DB;
+  if (!(await db.prepare("SELECT 1 FROM service_categories WHERE id = ?").bind(category_id).first())) throw new HttpError(422, "Categoria não encontrada.");
+  const r = await db.prepare("UPDATE services SET category_id = ?, updated_at = ? WHERE id = ?").bind(category_id, now(), c.req.param("id")).run();
+  if (!r.meta.changes) throw new HttpError(404, "Serviço não encontrado.");
+  return c.json(await load(db, c.req.param("id")));
 });
 
 services.post("/:id/archive", async (c) => {

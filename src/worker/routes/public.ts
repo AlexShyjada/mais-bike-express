@@ -37,17 +37,18 @@ export type VersionRow = {
   service_id: string; slug: string; version_id: string; name: string; description: string; price_from_cents: number | null;
   scheduling_mode: "none" | "slot"; calendar_id: string | null; duration_min: number | null; slot_step_min: number;
   buffer_min: number; min_notice_hours: number; max_days_ahead: number; questions: string; appointment_kind: "service" | "pickup"; page: string;
+  category_id: string | null;
 };
 
 export const VERSION_SELECT = `SELECT s.id AS service_id, s.slug, v.id AS version_id, v.name, v.description, v.price_from_cents,
-  v.scheduling_mode, v.calendar_id, v.duration_min, v.slot_step_min, v.buffer_min, v.min_notice_hours, v.max_days_ahead, v.questions, v.appointment_kind, v.page
+  v.scheduling_mode, v.calendar_id, v.duration_min, v.slot_step_min, v.buffer_min, v.min_notice_hours, v.max_days_ahead, v.questions, v.appointment_kind, v.page, s.category_id
   FROM services s JOIN service_versions v ON v.id = s.current_version_id
   WHERE s.archived_at IS NULL AND v.published_at IS NOT NULL`;
 
 export const toPublic = (r: VersionRow): PublicService => ({
   id: r.service_id, slug: r.slug, version_id: r.version_id, name: r.name, description: r.description,
   price_from_cents: r.price_from_cents, scheduling_mode: r.scheduling_mode, duration_min: r.duration_min, appointment_kind: r.appointment_kind,
-  questions: JSON.parse(r.questions) as Question[], page: parsePage(r.page),
+  questions: JSON.parse(r.questions) as Question[], page: parsePage(r.page), category_id: r.category_id ?? null,
 });
 
 const slotService = (r: VersionRow): SlotService => ({
