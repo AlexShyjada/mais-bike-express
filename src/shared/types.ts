@@ -21,15 +21,15 @@ export const CHOICE_TYPES: readonly QuestionType[] = ["single_choice", "multiple
 export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   short_text: "Resposta curta",
   long_text: "Parágrafo",
-  single_choice: "Múltipla escolha (uma)",
-  multiple_choice: "Caixas de seleção (várias)",
+  single_choice: "Escolha única",
+  multiple_choice: "Várias escolhas",
   dropdown: "Lista suspensa",
   date: "Data",
   number: "Número",
   email: "E-mail",
   phone: "Telefone",
   url: "Link",
-  images: "Upload de imagens",
+  images: "Fotos",
   address: "Endereço",
 };
 
