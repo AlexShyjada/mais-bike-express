@@ -23,6 +23,9 @@ import { toQuote, type QuoteRow } from "./quotes";
 import { orderPayment } from "./loyalty";
 import { LIGHT, parseDiagnosis, reportItems, reportSummary, type ReportItem } from "./reports";
 
+/** Único script do documento: a CSP (security.ts) libera só ele, pelo hash. */
+export const PRINT_JS = `document.getElementById("print").addEventListener("click",function(){print()});`;
+
 export type DocKind = "entrada" | "os" | "relatorio" | "laudo";
 export const docKind = (q?: string | null): DocKind => (q === "os" || q === "relatorio" || q === "laudo" ? q : "entrada");
 const TITLES: Record<DocKind, string> = { entrada: "Comprovante de entrada", os: "Ordem de serviço", relatorio: "Relatório de serviço", laudo: "Laudo técnico" };
@@ -98,7 +101,7 @@ export async function renderDocument(db: D1Database, orderId: string, kind: DocK
 <meta name="robots" content="noindex"><title>${esc(title)} nº ${esc(o.number)} · ${esc(SHOP.name)}</title><style>${CSS}</style></head>
 <body><main class="sheet">${head}${body.join("")}${legal}${signatures}
 <footer class="foot">${esc(SHOP.name)} · Oficina de bike em ${esc(SHOP.city)} · Emitido em ${esc(dt(Date.now()))}</footer>
-<p class="noprint"><button onclick="print()">Imprimir ou salvar em PDF</button></p></main></body></html>`;
+<p class="noprint"><button id="print">Imprimir ou salvar em PDF</button></p></main><script>${PRINT_JS}</script></body></html>`;
 }
 
 function checkinSection(c: CheckinRecord | null, photoIds: string[], defs: CheckinItemDef[]) {

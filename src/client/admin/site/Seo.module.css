@@ -31,5 +31,5 @@
 
 /* Atalho para "Site e Google" na lista de serviços */
 .headActions { display: flex; gap: var(--s-2); }
-.mobileLink { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; margin-bottom: var(--s-3); color: var(--text); font-size: var(--fs-sm); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.mobileLink { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; margin-bottom: var(--s-1); color: var(--text); font-size: var(--fs-sm); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 @media (min-width: 744px) { .mobileLink { display: none; } }
