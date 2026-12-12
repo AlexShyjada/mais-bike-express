@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.worker.json",
     "db:migrate:local": "wrangler d1 migrations apply mais-bike --local",
     "db:migrate:remote": "wrangler d1 migrations apply mais-bike --remote",
-    "deploy:ci": "node scripts/deploy.mjs"
+    "deploy:ci": "node scripts/deploy.mjs",
+    "test:security": "node --test tests/security.test.mjs"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.1",
