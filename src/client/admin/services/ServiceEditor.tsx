@@ -127,7 +127,7 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
           <span className="spacer" />
           <span className="muted small">{plural(d.questions.length, "pergunta", "perguntas")}</span>
         </div>
-        <p className={s.note}>Nome, WhatsApp, e-mail e os dados da bike{slot ? ", além de dia e horário," : ""} são pedidos automaticamente no formulário. Aqui entram só as perguntas deste serviço.</p>
+        <p className={s.note}>Perguntas fixas, que o formulário sempre faz e não podem ser excluídas: nome, WhatsApp, e-mail, dados da bike, “Deseja contratar a coleta da bike?” (com endereço pelo CEP){slot ? ", dia e horário" : ""}. Aqui entram só as perguntas deste serviço.</p>
         <QuestionsEditor questions={d.questions} onChange={(q) => set("questions", q)} />
       </section>
 
@@ -206,7 +206,9 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
       <section className={s.block} aria-labelledby="sec-arquivo">
         <div className={s.sectionHead}><h2 id="sec-arquivo">Arquivar</h2></div>
         <Card className="stack">
-        <p className={s.explain}>{svc.archived ? "Arquivado: não aparece no site. Os pedidos antigos continuam com ele." : "Some do formulário do site. Os pedidos já feitos continuam com as respostas de sempre."}</p>
+        <p className={s.explain}>{svc.archived ? "Arquivado: não aparece no site. Os pedidos antigos continuam com ele."
+          : svc.published?.appointment_kind === "pickup" ? "Este serviço configura a agenda, a duração e a taxa da coleta, que é uma pergunta fixa do formulário. Só dá para arquivar se outro serviço de coleta estiver no ar."
+          : "Some do formulário do site. Os pedidos já feitos continuam com as respostas de sempre."}</p>
         <div>
           <Button variant="outline" danger={!svc.archived} disabled={action.isPending} onClick={async () => {
             if (svc.archived) return void run("unarchive", "Serviço de volta ao site.");

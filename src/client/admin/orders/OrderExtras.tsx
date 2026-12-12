@@ -6,7 +6,7 @@ import {
   type AppointmentStatus, type PaymentKind, type PaymentMethod, type Bike, type BikeKind, type OrderDetail, type OrderEvent, type OrderLineInput, type OrderLineKind, type PartOrigin, type QuoteChannel,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
-import { centsToInput, fmtDateTime, fmtMoney, fmtSlot, parseMoney, relTime } from "../../lib/format";
+import { centsToInput, fmtDateTime, fmtIsoDate, fmtMoney, fmtSlot, parseMoney, relTime } from "../../lib/format";
 import { Button, IconButton } from "../../ui/Button";
 import { Field, Input, Select, Switch, Textarea, fieldProps } from "../../ui/Field";
 import { useToast } from "../../ui/Toast";
@@ -270,6 +270,7 @@ function eventText(e: OrderEvent): string {
       return `Chegada e volta: ${d.arrival_to === "pickup" ? "a gente busca" : "cliente traz"} · ${d.return_to === "delivery" ? "a gente entrega" : "cliente retira"}`;
     }
     case "execution":
+      if (d.action === "return") return `Retorno para revisar ${d.task}: ${fmtIsoDate(d.return_on as string)}`;
       return `Checklist de ${d.service}: ${d.done} de ${d.total}${d.flagged ? ` · ${d.flagged} para o cliente ver` : ""}`;
     case "payment": {
       if (d.action === "discount") return d.cents ? `Desconto de ${money(d.cents)}` : "Desconto removido";

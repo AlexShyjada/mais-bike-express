@@ -175,6 +175,7 @@ services.post("/:id/publish", async (c) => {
   // Revalida (o rascunho pode ter sido salvo antes de uma regra nova)
   const check = draftSchema.safeParse(svc.draft);
   if (!check.success) throw new HttpError(422, check.error.issues[0]?.message ?? "Rascunho inválido.");
+  if ((svc.draft.appointment_kind !== "pickup" || svc.draft.scheduling_mode !== "slot") && (await isOnlyPickup(db, id))) throw new HttpError(409, COLETA_FIXA);
   const t = now();
   await db.batch([
     db.prepare("UPDATE service_versions SET published_at = ? WHERE id = ? AND published_at IS NULL").bind(t, svc.draft.id),
@@ -183,7 +184,18 @@ services.post("/:id/publish", async (c) => {
   return c.json(await load(db, id));
 });
 
+/** A coleta é pergunta fixa do formulário: o serviço que a configura não pode sair do ar sem outro no lugar. */
+const COLETA_FIXA = "A pergunta “Deseja contratar a coleta da bike?” é fixa no formulário e usa este serviço (agenda, duração e taxa). Para trocar, publique outro serviço do tipo coleta antes.";
+async function isOnlyPickup(db: D1Database, id: string) {
+  const rows = await db.prepare(
+    `SELECT s.id FROM services s JOIN service_versions v ON v.id = s.current_version_id
+     WHERE s.archived_at IS NULL AND v.published_at IS NOT NULL AND v.appointment_kind = 'pickup' AND v.scheduling_mode = 'slot'`
+  ).all<{ id: string }>();
+  return rows.results.length === 1 && rows.results[0].id === id;
+}
+
 services.post("/:id/archive", async (c) => {
+  if (await isOnlyPickup(c.env.DB, c.req.param("id"))) throw new HttpError(409, COLETA_FIXA);
   const r = await c.env.DB.prepare("UPDATE services SET archived_at = ?, updated_at = ? WHERE id = ?").bind(now(), now(), c.req.param("id")).run();
   if (!r.meta.changes) throw new HttpError(404, "Serviço não encontrado.");
   return c.json(await load(c.env.DB, c.req.param("id")));
