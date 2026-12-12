@@ -55,7 +55,7 @@ export function ServicesPage() {
     <>
       <PageHeader title="Serviços" text="Página no site, perguntas ao cliente, preço e horário de cada serviço." action={headActions} />
       <Link className={seo.mobileLink} to="/site"><Icon name="search" size={16} />Site e Google: endereço, horário e bairros</Link>
-      <Link className={seo.mobileLink} to="/servicos/checklist-entrada"><Icon name="check" size={16} />Checklist de entrada: partes conferidas na chegada</Link>
+      <Link className={seo.mobileLink} to="/servicos/checklist-entrada"><Icon name="check" size={16} />Checklist de entrada da bike</Link>
       {services.isPending ? (
         <div className={s.grid}>{[0, 1, 2].map((i) => <Skeleton key={i} style={{ height: 260 }} />)}</div>
       ) : services.isError ? (
