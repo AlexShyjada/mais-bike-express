@@ -518,6 +518,7 @@ const executionSchema = z.object({
   tasks: z.record(z.string().regex(/^\d{1,2}$/), z.object({
     status: z.enum(EXEC_STATUSES as [string, ...string[]]).nullable(),
     note: z.string().trim().max(300).default(""),
+    return_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.").or(z.literal("")).optional(),
   })),
 });
 
@@ -534,7 +535,9 @@ orders.put("/:id/items/:itemId/execution", async (c) => {
   const tasks: ExecutionRecord["tasks"] = {};
   for (const [k, v] of Object.entries(body.tasks)) {
     if (Number(k) >= checklist.length) throw new HttpError(422, "Tarefa que não existe neste serviço.");
-    if (v.status || v.note) tasks[k] = { status: v.status as ExecutionRecord["tasks"][string]["status"], note: v.note };
+    const flagged = v.status === "attention" || v.status === "urgent";
+    // A data de retorno só vale para itens sinalizados (o cliente volta para revisar o que ficou em atenção/urgente)
+    if (v.status || v.note) tasks[k] = { status: v.status as ExecutionRecord["tasks"][string]["status"], note: v.note, ...(flagged && v.return_on ? { return_on: v.return_on } : {}) };
   }
   const t = now();
   const rec: ExecutionRecord = { tasks, updated_at: t };
@@ -547,9 +550,19 @@ orders.put("/:id/items/:itemId/execution", async (c) => {
     ...(after.done !== before.done || after.flagged !== before.flagged
       ? [eventStmt(db, id, "execution", { service: it.service_name, done: after.done, total: after.total, flagged: after.flagged }, "painel", t)]
       : []),
+    ...returnDateEvents(db, id, checklist, parseExecution(it.execution), rec, t),
   ]);
   return c.json(rec);
 });
+
+/** Histórico: "Retorno de X marcado para 12/01" quando o técnico marca ou muda a data de retorno de um item. */
+function returnDateEvents(db: D1Database, orderId: string, checklist: string[], before: ExecutionRecord | null, after: ExecutionRecord, t: number) {
+  return checklist.flatMap((label, i) => {
+    const a = after.tasks[i]?.return_on ?? "";
+    const b = before?.tasks[i]?.return_on ?? "";
+    return a && a !== b ? [eventStmt(db, orderId, "execution", { action: "return", task: label, return_on: a }, "painel", t)] : [];
+  });
+}
 
 // ---------- Logística: como a bike chega e volta
 

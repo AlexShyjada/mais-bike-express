@@ -124,7 +124,7 @@
   .pageHead { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; min-height: 40px; margin-bottom: var(--s-5); }
   .pageHead h1 { font-size: var(--fs-xl); font-weight: 700; line-height: 1.2; }
   .pageHead p { color: var(--text-secondary); font-size: var(--fs-sm); }
-  .pageHeadAction { display: block; }
+  .pageHeadAction { display: flex; justify-content: flex-end; flex: 1 1 auto; min-width: 0; }
   .pageHeadMobileText { display: none; }
 }
 @media (min-width: 1128px) { .app { --sidebar-w: 248px; } }
