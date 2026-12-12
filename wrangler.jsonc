@@ -13,7 +13,7 @@
   // o resto é servido direto como arquivo estático.
   "assets": {
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/servicos", "/servicos/*", "/pagina", "/pagina.html", "/api/*", "/files/*", "/painel/*"]
+    "run_worker_first": ["/", "/robots.txt", "/sitemap.xml", "/servicos", "/servicos/*", "/pagina", "/pagina.html", "/api/*", "/files/*", "/painel/*"]
   },
 
   // Banco: o deploy cria o D1 "mais-bike" e troca este id na hora (o id real não fica no repositório)

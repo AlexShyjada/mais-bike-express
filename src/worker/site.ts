@@ -14,6 +14,11 @@ import {
 import { SHOP } from "../shared/shop";
 import type { AppEnv, Env } from "./env";
 import { VERSION_SELECT, toPublic, type VersionRow } from "./routes/public";
+import {
+  addressLine, breadcrumbLd, faqLd, graph, headTags, jsonLdScript, loadSiteInfo, metaDescription, shopId, shopLd, siteOrigin,
+} from "./seo";
+import type { SiteInfo } from "../shared/types";
+import { serviceFallbackDescription, serviceTitle } from "../shared/seo";
 
 export const site = new Hono<AppEnv>();
 
@@ -87,14 +92,16 @@ export function serviceCard(s: SiteService, level: "h3" | "h2" = "h3") {
 </li>`;
 }
 
-function shell(html: string, opts: { title: string; description: string; canonical: string; main: string; bodyClass?: string; jsonLd?: unknown; current?: string }) {
+/** Casca das páginas internas: <title>, descrição, tags para Google/redes (seo.ts) e JSON-LD. */
+function shell(html: string, opts: {
+  title: string; description: string; canonical: string; main: string; bodyClass?: string; jsonLd?: unknown; current?: string;
+  info: SiteInfo; image: string; imageAlt?: string; noindex?: boolean;
+}) {
+  const head = headTags(opts) + (opts.jsonLd ? jsonLdScript(opts.jsonLd) : "");
   let out = html
     .replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(opts.title)}</title>`)
     .replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${esc(opts.description)}">`)
-    .replace("<!--slot:head-->", `<link rel="canonical" href="${esc(opts.canonical)}">`
-      + `<meta property="og:title" content="${esc(opts.title)}"><meta property="og:description" content="${esc(opts.description)}">`
-      + `<meta property="og:type" content="website"><meta property="og:url" content="${esc(opts.canonical)}">`
-      + (opts.jsonLd ? `<script type="application/ld+json">${JSON.stringify(opts.jsonLd).replace(/</g, "\\u003c")}</script>` : ""))
+    .replace("<!--slot:head-->", head)
     .replace("<!--slot:main-->", opts.main);
   if (opts.bodyClass) out = out.replace("<body", `<body class="${opts.bodyClass}"`);
   if (opts.current) out = out.replace(`href="${opts.current}"`, `href="${opts.current}" aria-current="page"`);
@@ -117,18 +124,75 @@ const htmlResponse = (body: string, status = 200) =>
 site.get("/", async (c) => {
   const res = await c.env.ASSETS.fetch(c.req.raw);
   let services: SiteService[];
-  try { services = await loadServices(c.env); } catch (e) { console.error(e); return res; }
-  if (!services.length) return res;
+  try { services = await loadServices(c.env); } catch (e) { console.error(e); return withHomeSeo(c, res); }
+  if (!services.length) return withHomeSeo(c, res);
   const featured = services.filter((s) => s.page.featured);
   const cards = (featured.length >= 3 ? featured : services).slice(0, 6).map((s) => serviceCard(s)).join("");
   const rewritten = new HTMLRewriter()
     .on('[data-slot="servicos-destaque"]', { element: (el) => { el.setInnerContent(cards, { html: true }); } })
     .on('[data-slot="servicos-total"]', { element: (el) => { el.setInnerContent(`+${services.length}`); } })
-    .transform(res);
+    .transform(await withHomeSeo(c, res));
   const headers = new Headers(rewritten.headers);
   headers.set("cache-control", "public, max-age=60, stale-while-revalidate=600");
   return new Response(rewritten.body, { status: rewritten.status, headers });
 });
+
+/**
+ * Home: troca as tags estáticas do index.html pelas do endereço principal (canonical, Open Graph,
+ * verificação do Search Console), monta os dados estruturados da oficina e as perguntas frequentes
+ * (lidas do próprio HTML, para não ter duas cópias do texto) e preenche endereço e bairros atendidos.
+ */
+async function withHomeSeo(c: { env: Env; req: { url: string } }, res: Response) {
+  if (!res.ok || !(res.headers.get("content-type") ?? "").includes("text/html")) return res;
+  const info = await loadSiteInfo(c.env);
+  const origin = siteOrigin(info, c.req.url);
+  const address = addressLine(info);
+  let title = "", description = "";
+  const faq: { q: string; a: string }[] = [];
+  let buf = "";
+  const collect = (done: (t: string) => void) => ({
+    text(t: Text) { buf += t.text; if (t.lastInTextNode) { /* continua até o fim do elemento */ } },
+    element(el: Element) { buf = ""; el.onEndTag(() => { done(decode(buf).replace(/\s+/g, " ").trim()); buf = ""; }); },
+  });
+  return new HTMLRewriter()
+    .on("head title", collect((t) => { title = t; }))
+    .on('head meta[name="description"]', { element: (el) => { description = decode(el.getAttribute("content") ?? ""); } })
+    .on('head meta[property^="og:"]', { element: (el) => { el.remove(); } })
+    .on('head script[type="application/ld+json"]', { element: (el) => { el.remove(); } })
+    .on("head", {
+      element: (el) => {
+        el.onEndTag((end) => {
+          end.before(headTags({ title, description, canonical: `${origin}/`, image: `${origin}/site/fotos/oficina-1600.webp`, info })
+            + jsonLdScript(graph(
+              { "@type": "WebSite", "@id": `${origin}/#site`, url: `${origin}/`, name: SHOP.name, inLanguage: "pt-BR", publisher: { "@id": shopId(origin) } },
+              shopLd(origin, info),
+            )), { html: true });
+        });
+      },
+    })
+    .on("#duvidas details summary", collect((q) => { faq.push({ q, a: "" }); }))
+    .on("#duvidas details p", collect((a) => { const last = faq[faq.length - 1]; if (last && !last.a) last.a = a; }))
+    .on('[data-slot="endereco"]', { element: (el) => { if (address) el.setInnerContent(address); } })
+    .on('[data-slot="bairros"]', {
+      element: (el) => {
+        if (!info.areas.length) return;
+        el.removeAttribute("hidden");
+        el.setInnerContent(`<p class="areas-title">Bairros atendidos</p><ul class="clean chip-row">${info.areas.map((a) => `<li class="chip">${icon("pin")}${esc(a)}</li>`).join("")}</ul>`, { html: true });
+      },
+    })
+    .on("body", {
+      element: (el) => {
+        el.onEndTag((end) => {
+          const items = faq.filter((f) => f.q && f.a);
+          if (items.length) end.before(jsonLdScript(graph(faqLd(items, `${origin}/#duvidas`))), { html: true });
+        });
+      },
+    })
+    .transform(res);
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " };
+const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, k: string) => ENTITIES[k]);
 
 // A casca das páginas internas não deve ser aberta sozinha
 site.get("/pagina", (c) => c.redirect("/servicos", 301));
@@ -138,7 +202,8 @@ site.get("/pagina.html", (c) => c.redirect("/servicos", 301));
 
 site.get("/servicos", async (c) => {
   const [html, { services, categories }] = await Promise.all([template(c, "/pagina"), loadCatalog(c.env)]);
-  const origin = new URL(c.req.url).origin;
+  const info = await loadSiteInfo(c.env);
+  const origin = siteOrigin(info, c.req.url);
   const groups = categories.map((cat) => ({ cat, list: services.filter((s) => s.cat.id === cat.id) })).filter((g) => g.list.length);
   const main = `
 <section class="page-hero on-dark">
@@ -163,10 +228,18 @@ ${finalCta()}`;
     title: `Serviços de oficina de bike em ${SHOP.city} | ${SHOP.name}`,
     description: `Revisão, freios, câmbio, rodas, suspensão, montagem, lavagem, bike fit, coleta e entrega em ${SHOP.city}. Veja preços e peça online.`,
     canonical: `${origin}/servicos`, main, bodyClass: "page-dark-top", current: "/servicos",
-    jsonLd: {
-      "@context": "https://schema.org", "@type": "ItemList",
-      itemListElement: services.map((s, i) => ({ "@type": "ListItem", position: i + 1, url: `${origin}/servicos/${s.slug}`, name: s.name })),
-    },
+    info, image: `${origin}/site/fotos/oficina-1600.webp`,
+    jsonLd: graph(
+      {
+        "@type": "CollectionPage", "@id": `${origin}/servicos`, url: `${origin}/servicos`, name: `Serviços da ${SHOP.name}`, inLanguage: "pt-BR",
+        about: { "@id": shopId(origin) },
+        mainEntity: {
+          "@type": "ItemList",
+          itemListElement: services.map((s, i) => ({ "@type": "ListItem", position: i + 1, url: `${origin}/servicos/${s.slug}`, name: s.name })),
+        },
+      },
+      breadcrumbLd([["Início", `${origin}/`], ["Serviços", `${origin}/servicos`]]),
+    ),
   }));
 });
 
@@ -175,9 +248,13 @@ ${finalCta()}`;
 site.get("/servicos/:slug", async (c) => {
   const slug = c.req.param("slug");
   const [html, services] = await Promise.all([template(c, "/pagina"), loadServices(c.env)]);
-  const origin = new URL(c.req.url).origin;
+  const info = await loadSiteInfo(c.env);
+  const origin = siteOrigin(info, c.req.url);
   const s = services.find((x) => x.slug === slug);
-  if (!s) return htmlResponse(shell(html, { title: `Serviço não encontrado | ${SHOP.name}`, description: "", canonical: `${origin}/servicos`, main: notFound(), bodyClass: "page-dark-top" }), 404);
+  if (!s) return htmlResponse(shell(html, {
+    title: `Serviço não encontrado | ${SHOP.name}`, description: "", canonical: `${origin}/servicos`, main: notFound(), bodyClass: "page-dark-top",
+    info, image: `${origin}/site/fotos/oficina-1600.webp`, noindex: true,
+  }), 404);
 
   const p = s.page;
   const order = `/pedido?servico=${encodeURIComponent(s.slug)}`;
@@ -252,17 +329,30 @@ ${related.length + more.length ? `<section class="section" aria-labelledby="h-re
 ${finalCta()}
 <div class="sticky-cta">${priceHtml(s)}<a class="btn" href="${order}">Pedir serviço</a></div>`;
 
+  const url = `${origin}/servicos/${s.slug}`;
   return htmlResponse(shell(html, {
-    title: `${s.name} em ${SHOP.city} | ${SHOP.name}`,
-    description: (p.intro || s.description || `${s.name} na ${SHOP.name}, oficina de bike em ${SHOP.city}.`).replace(/\s+/g, " ").slice(0, 155),
-    canonical: `${origin}/servicos/${s.slug}`, main, bodyClass: "page-dark-top has-sticky-cta", current: "/servicos",
-    jsonLd: {
-      "@context": "https://schema.org", "@type": "Service", name: s.name, description: p.intro || s.description,
-      serviceType: s.cat.label, areaServed: { "@type": "City", name: SHOP.city },
-      provider: { "@type": "BicycleStore", name: SHOP.name, address: { "@type": "PostalAddress", addressLocality: SHOP.city, addressRegion: "BA", addressCountry: "BR" } },
-      ...(s.price_from_cents != null && { offers: { "@type": "Offer", priceCurrency: "BRL", price: (s.price_from_cents / 100).toFixed(2), url: `${origin}${order}` } }),
-      ...(p.faq.length && { subjectOf: { "@type": "FAQPage", mainEntity: p.faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) } }),
-    },
+    title: p.seo_title || serviceTitle(s.name),
+    description: metaDescription(p.seo_description || p.intro || s.description || serviceFallbackDescription(s.name)),
+    canonical: url, main, bodyClass: "page-dark-top has-sticky-cta", current: "/servicos",
+    info, image: `${origin}/site/fotos/${p.photo}-1600.webp`, imageAlt: photoAlt(p.photo),
+    jsonLd: graph(
+      {
+        "@type": "Service", "@id": `${url}#servico`, url, name: s.name,
+        description: metaDescription(p.intro || s.description, 500),
+        serviceType: s.cat.label,
+        image: `${origin}/site/fotos/${p.photo}-1600.webp`,
+        provider: shopLd(origin, info),
+        areaServed: [{ "@type": "City", name: SHOP.city }, ...info.areas.map((a) => ({ "@type": "Place", name: `${a}, ${SHOP.city} - BA` }))],
+        ...(s.price_from_cents != null && {
+          offers: {
+            "@type": "Offer", url: `${origin}${order}`, availability: "https://schema.org/InStock",
+            priceSpecification: { "@type": "PriceSpecification", priceCurrency: "BRL", minPrice: (s.price_from_cents / 100).toFixed(2) },
+          },
+        }),
+      },
+      breadcrumbLd([["Início", `${origin}/`], ["Serviços", `${origin}/servicos`], [s.name, url]]),
+      p.faq.length > 0 && faqLd(p.faq, `${url}#duvidas`),
+    ),
   }));
 });
 

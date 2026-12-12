@@ -14,7 +14,7 @@
   <link rel="preload" as="image" href="/site/fotos/oficina-1600.webp" imagesrcset="/site/fotos/oficina-800.webp 800w, /site/fotos/oficina-1600.webp 1600w" imagesizes="100vw">
   <link rel="stylesheet" href="/src/site/site.css">
   <script type="module" src="/src/site/site.ts"></script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BicycleStore","name":"Mais Bikexpress","description":"Oficina de bike em Salvador com coleta e entrega.","telephone":"+55 71 99949-0335","address":{"@type":"PostalAddress","addressLocality":"Salvador","addressRegion":"BA","addressCountry":"BR"},"sameAs":["https://www.instagram.com/maisbikexpress/"]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BikeStore","name":"Mais Bikexpress","description":"Oficina de bike em Salvador com coleta e entrega.","telephone":"+55 71 99949-0335","address":{"@type":"PostalAddress","addressLocality":"Salvador","addressRegion":"BA","addressCountry":"BR"},"sameAs":["https://www.instagram.com/maisbikexpress/"]}</script>
 </head>
 <body class="page-dark-top">
   <!--include:sprite-->
@@ -181,6 +181,8 @@
             <div><strong>Não sabe se chegamos no seu bairro?</strong><small>Pergunte no WhatsApp, respondemos rapidinho.</small></div>
             <span class="arrow-dot" aria-hidden="true"><svg class="i"><use href="#i-arrow"/></svg></span>
           </a>
+          <!-- Bairros atendidos: preenchidos pelo Worker a partir de painel › Serviços › Site e Google -->
+          <div class="areas" data-slot="bairros" hidden></div>
         </div>
         <div class="map" role="img" aria-label="Mapa ilustrativo de Salvador com a oficina no centro">
           <svg viewBox="0 0 400 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -237,7 +239,7 @@
             <div class="contact-list">
               <a class="contact-item" href="https://wa.me/5571999490335" target="_blank" rel="noopener"><span><svg class="i i-fill" aria-hidden="true"><use href="#i-whatsapp"/></svg></span><span><small>WhatsApp</small><strong>(71) 99949-0335</strong></span></a>
               <a class="contact-item" href="https://www.instagram.com/maisbikexpress/" target="_blank" rel="noopener"><span><svg class="i" aria-hidden="true"><use href="#i-instagram"/></svg></span><span><small>Instagram</small><strong>@maisbikexpress</strong></span></a>
-              <div class="contact-item"><span><svg class="i" aria-hidden="true"><use href="#i-pin"/></svg></span><span><small>Onde</small><strong>Salvador, BA</strong></span></div>
+              <div class="contact-item"><span><svg class="i" aria-hidden="true"><use href="#i-pin"/></svg></span><span><small>Onde</small><strong data-slot="endereco">Salvador, BA</strong></span></div>
             </div>
           </div>
           <div class="order-card">

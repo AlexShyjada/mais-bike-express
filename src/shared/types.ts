@@ -289,6 +289,10 @@ export interface ServicePage {
   includes: string[];
   /** Prazo mostrado ao cliente, ex.: "Pronta no mesmo dia". */
   turnaround: string;
+  /** Título no Google (aba do navegador); vazio = "<nome> em <cidade> | <oficina>". */
+  seo_title?: string;
+  /** Descrição no Google; vazio = início do texto de abertura. */
+  seo_description?: string;
   /** Destaque na home (até 6 aparecem lá). */
   featured: boolean;
   faq: ServiceFaq[];
@@ -901,3 +905,45 @@ export type StorageStatus = {
   level: "ok" | "warning" | "full";
   detail: string;
 };
+
+// ---------- Dados da oficina para o site e o Google (painel › Serviços › Site e Google)
+
+/**
+ * Guardado em site_settings (chave "site"). Tudo é opcional: o que estiver vazio não aparece
+ * no site nem nos dados estruturados. Nada aqui é inventado; quem preenche é a oficina.
+ */
+export interface SiteInfo {
+  /** Endereço principal do site, ex.: "https://maisbikexpress.com.br". Vazio = o endereço em que o site foi aberto. */
+  site_url: string;
+  /** Rua e número da oficina. */
+  street: string;
+  district: string;
+  postal_code: string;
+  /** false = oficina só com coleta/entrega (o endereço não aparece no site nem para o Google). */
+  show_address: boolean;
+  /** Bairros atendidos na coleta e entrega (aparecem na home e no Google como área atendida). */
+  areas: string[];
+  /** Link do Perfil da Empresa no Google (ex.: https://maps.app.goo.gl/...). */
+  google_profile_url: string;
+  /** Horário de atendimento (0 = domingo; "08:00"). Vazio = não informa horário ao Google. */
+  hours: SiteHours[];
+  /** Código da tag de verificação do Google Search Console (só o content="..."). */
+  google_verification: string;
+}
+
+export interface SiteHours { weekday: number; opens: string; closes: string }
+
+export const EMPTY_SITE_INFO: SiteInfo = {
+  site_url: "", street: "", district: "", postal_code: "", show_address: false, areas: [],
+  google_profile_url: "", hours: [], google_verification: "",
+};
+
+export function parseSiteInfo(json: string | null | undefined): SiteInfo {
+  let raw: Partial<SiteInfo> = {};
+  try { raw = JSON.parse(json || "{}") as Partial<SiteInfo>; } catch { /* mantém vazio */ }
+  return {
+    ...EMPTY_SITE_INFO, ...raw,
+    areas: Array.isArray(raw.areas) ? raw.areas.filter((a) => typeof a === "string" && a.trim()) : [],
+    hours: Array.isArray(raw.hours) ? raw.hours : [],
+  };
+}

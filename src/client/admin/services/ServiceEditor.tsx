@@ -21,6 +21,7 @@ import { PageHeader } from "../Shell";
 import { useCalendars, useService, useServiceAction } from "../queries";
 import { CategoryPicker } from "./CategoryPicker";
 import s from "./Services.module.css";
+import { SeoSection } from "./SeoSection";
 
 /** As 3 frentes do cadastro do serviço. ?aba=… fica na URL (o voltar do Android respeita). */
 const TABS = [
@@ -118,6 +119,7 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
       </section>
 
       <PageSection page={d.page} name={d.name} onChange={(page) => set("page", page)} serviceId={svc.id} categoryId={svc.category_id} />
+      <SeoSection page={d.page} name={d.name} slug={svc.slug} description={d.description} onChange={(page) => set("page", page)} />
 
       </div>
 

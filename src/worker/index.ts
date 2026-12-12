@@ -17,6 +17,7 @@ import { categories } from "./routes/categories";
 import { calendars, services } from "./routes/services";
 import { agenda, exceptions, team, timeOff } from "./routes/team";
 import { site } from "./site";
+import { seo, siteInfoApi } from "./seo";
 
 const ORPHAN_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -39,8 +40,9 @@ app.use("*", async (c, next) => {
   c.header("x-content-type-options", "nosniff");
 });
 
-// Site público com o catálogo do banco: home, /servicos e /servicos/:slug
+// Site público com o catálogo do banco: home, /servicos e /servicos/:slug; robots.txt e sitemap.xml
 app.route("/", site);
+app.route("/", seo);
 
 // Sistema (SPA React): qualquer rota em /painel/* devolve painel.html; o React Router cuida do resto.
 app.get("/painel/*", async (c) => {
@@ -76,6 +78,7 @@ admin.route("/exceptions", exceptions);
 admin.route("/follow-ups", followUpsApi);
 admin.route("/metrics", metricsApi);
 admin.get("/storage", async (c) => c.json(await storageStatus(c.env)));
+admin.route("/site-info", siteInfoApi);
 app.route("/api", admin);
 
 // Imagens (somente admin)
