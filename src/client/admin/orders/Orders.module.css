@@ -199,6 +199,8 @@
 .seg label[data-v="urgent"]:has(input:checked) { background: color-mix(in srgb, var(--col-red) 24%, var(--surface, transparent)); color: var(--text); }
 .execFlag { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 .execFlag > :first-child { flex: 1 1 220px; min-width: 0; }
+.returnOn { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--text-secondary); }
+.returnOn input { width: 160px; }
 @media (min-width: 744px) {
   .execRow { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .execFlag { grid-column: 1 / -1; }
@@ -257,3 +259,10 @@
   .barValue { text-align: right; }
 }
 .metrics .seg { max-width: 420px; } .metrics .seg label, .payForm .seg label { white-space: nowrap; }
+
+/* ---------- Aba Retornos */
+.returns { display: grid; gap: var(--s-3); padding: 0 var(--gutter, var(--s-4)) var(--s-6); }
+.returnsGrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); align-items: start; }
+.sinceService { margin: 0; font-size: var(--fs-sm); }
+.sinceService strong { font-size: var(--fs-md); }
+@media (min-width: 744px) { .returns { padding: 0 var(--s-6) var(--s-6) 0; } }

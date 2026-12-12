@@ -125,3 +125,22 @@
   .tab { flex: none; min-height: 40px; padding: 0 var(--s-1); }
   .tab::after { left: 0; right: 0; height: 2px; border-radius: 0; }
 }
+
+/* Filtro: busca + chips de situação */
+.filters { display: grid; gap: var(--s-3); margin-bottom: var(--s-5); }
+.search {
+  display: flex; align-items: center; gap: var(--s-3); height: 56px; padding: 0 var(--s-4); border-radius: var(--r-pill);
+  background: var(--m3-surface-container-high); color: var(--text-secondary);
+}
+.search input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; font-size: var(--fs-md); color: var(--text); }
+.search input:focus { outline: none; }
+.search:focus-within { box-shadow: 0 0 0 2px var(--m3-primary); }
+.chips { display: flex; gap: var(--s-2); overflow-x: auto; scrollbar-width: none; padding: 8px 0; margin: -8px 0; }
+.chips > * { flex: none; }
+.count { font-variant-numeric: tabular-nums; color: var(--text-secondary); margin-left: 2px; }
+@media (min-width: 744px) {
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+  .search { width: 320px; height: 40px; padding: 0 var(--s-3); gap: var(--s-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); }
+  .search input { font-size: var(--fs-sm); }
+  .search:focus-within { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+}

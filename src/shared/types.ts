@@ -492,7 +492,7 @@ export interface BikeVisit {
   /** Itens sinalizados no checklist (atenção/urgente) e itens recusados no orçamento. */
   recommendations: Recommendation[];
 }
-export interface Recommendation { text: string; level: "attention" | "urgent"; source: "checklist" | "declined" }
+export interface Recommendation { text: string; level: "attention" | "urgent"; source: "checklist" | "declined"; return_on: string | null }
 
 export type FollowUpKind = "revision" | "recommendation" | "pickup";
 export const FOLLOW_UP_KIND_LABELS: Record<FollowUpKind, string> = { pickup: "Esperando retirada", recommendation: "Recomendações pendentes", revision: "Revisão periódica" };
@@ -510,6 +510,15 @@ export interface FollowUp {
   since: number;
   recommendations: Recommendation[];
   last_contact_at: number | null;
+}
+/** Aba Retornos: clientes com itens em Atenção/Urgente cuja bike ainda não voltou. due_at null = sem data (bike ainda na oficina). */
+export interface ReturnItem extends Omit<FollowUp, "due_at" | "since"> {
+  due_at: number | null;
+  since: number;
+  delivered: boolean;
+  dated: boolean;
+  /** Última vez que o cliente fez um serviço (entrega mais recente de qualquer bike dele). null = nunca entregue. */
+  last_service_at: number | null;
 }
 /** Intervalos padrão (editáveis aqui até a oficina definir os dela). */
 export const FOLLOW_UP_DEFAULTS = { revision_months: 6, urgent_days: 7, attention_days: 60, pickup_days: 7, pickup_repeat_days: 7 };
@@ -773,7 +782,8 @@ export interface DiagnosisRecord extends DiagnosisInput { at: number; updated_at
 export type ExecStatus = "done" | "ok" | "attention" | "urgent";
 export const EXEC_STATUSES: ExecStatus[] = ["done", "ok", "attention", "urgent"];
 export const EXEC_STATUS_LABELS: Record<ExecStatus, string> = { done: "Feito", ok: "OK", attention: "Atenção", urgent: "Urgente" };
-export interface ExecTask { status: ExecStatus | null; note: string }
+/** return_on: quando o cliente deve voltar para revisar o item (AAAA-MM-DD), marcado pelo técnico em Atenção/Urgente. */
+export interface ExecTask { status: ExecStatus | null; note: string; return_on?: string }
 /** Chave = posição da tarefa na lista "inclui" da versão do serviço. */
 export interface ExecutionRecord { tasks: Record<string, ExecTask>; updated_at: number }
 export const execProgress = (checklist: string[], ex: ExecutionRecord | null) => ({

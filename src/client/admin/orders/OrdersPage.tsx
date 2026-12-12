@@ -2,7 +2,8 @@
  * Pedidos — mesma estrutura do Quadro da Papeloteca: cabeçalho (título, contagem, "Enviar formulário"),
  * abas, busca e quadro com colunas na altura da tela (sempre visíveis, mesmo vazias). FAB no celular.
  * Um quadro só para a oficina (o fluxo é da OS); as abas filtram por serviço. URL: ?servico=<slug>&pedido=<id>&etapas&painel=lembretes|metricas.
- * Ao lado da busca: Lembretes (com a contagem do dia) e Métricas.
+ * Cabeçalho (desktop): busca, Lembretes (com a contagem do dia), Métricas e "Enviar formulário". No celular, a busca e os
+ * atalhos ficam abaixo das abas e "Enviar formulário" é o FAB.
  */
 import { useDeferredValue, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -14,8 +15,8 @@ import { chipClass } from "../../ui/Chip";
 import { EmptyState, ErrorState, Skeleton } from "../../ui/Feedback";
 import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
-import { useColumns, useFollowUps, useOrders, useServices, useUpdateOrder } from "../queries";
-import { FollowUpsSheet } from "./FollowUps";
+import { useColumns, useFollowUps, useOrders, useReturns, useServices, useUpdateOrder } from "../queries";
+import { FollowUpsSheet, ReturnsView } from "./FollowUps";
 import { MetricsSheet } from "./Metrics";
 import { Board } from "./Board";
 import { OrderSheet } from "./OrderSheet";
@@ -25,6 +26,7 @@ import s from "./Board.module.css";
 
 type Tab = { id: string | null; key: string; name: string };
 const ALL: Tab = { id: null, key: "todos", name: "Todos" };
+const RETURNS = "retornos";
 
 export function OrdersPage() {
   const [query, setQuery] = useState("");
@@ -69,10 +71,13 @@ export function OrdersPage() {
     return [ALL, ...(services.data ?? []).filter((v) => !v.archived || onBoard.has(v.id)).map((v) => ({ id: v.id, key: v.slug, name: v.name }))];
   }, [services.data, all]);
 
-  const tab = tabs.find((t) => t.key === params.get("servico")) ?? ALL;
-  // Abas só para serviços com pedidos (e o aberto); os demais ficam em "Outros serviços"
+  // Aba "Retornos": clientes com item marcado Atenção/Urgente que precisam voltar para revisar
+  const returns = useReturns();
+  const returning = params.get("servico") === RETURNS;
+  const lateReturns = (returns.data ?? []).filter((r) => r.due_at != null && r.due_at <= Date.now()).length;
+  const tab = (!returning && tabs.find((t) => t.key === params.get("servico"))) || ALL;
+  // Abas só para serviços com pedidos (e o aberto); serviços sem pedido entram pelo "Enviar formulário"
   const shown = tabs.filter((t) => t === ALL || t.key === tab.key || countBy.get(t.id!));
-  const others = tabs.filter((t) => !shown.includes(t));
   const setTab = (key: string) => setParams((p) => { if (key === ALL.key) p.delete("servico"); else p.set("servico", key); return p; }, { replace: true });
 
   const cols = columns.data ?? [];
@@ -85,7 +90,7 @@ export function OrdersPage() {
   }, [all, tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const searching = q.length > 0;
-  const otherHits = searching && !tabOrders.length && tab.id ? [ALL] : [];
+  const otherHits = !returning && searching && !tabOrders.length && tab.id ? [ALL] : [];
 
   if (columns.isPending || orders.isPending || services.isPending) {
     return (
@@ -102,53 +107,60 @@ export function OrdersPage() {
 
   const total = all.length;
 
+  // Busca + Lembretes + Métricas: no cabeçalho, à esquerda de "Enviar formulário" (desktop); abaixo das abas (celular)
+  const tools = (inputId: string) => (
+    <>
+      <form className={s.search} role="search" onSubmit={(e) => e.preventDefault()}>
+        <Icon name="search" size={18} />
+        <label className="sr-only" htmlFor={inputId}>Buscar pedidos</label>
+        <input id={inputId} type="search" placeholder="Buscar por pedido, cliente ou bairro" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
+      </form>
+      <button type="button" className={s.toolBtn} onClick={() => setPanel("lembretes")} title="Lembretes"
+        aria-label={`Lembretes${due ? `: ${due} para hoje` : ""}`}>
+        <Icon name="bell" size={18} /><span className={s.toolText}>Lembretes</span>
+        {due > 0 && <span className={s.toolBadge} aria-hidden="true">{due}</span>}
+      </button>
+      <button type="button" className={s.toolBtn} onClick={() => setPanel("metricas")} aria-label="Métricas" title="Métricas">
+        <Icon name="chart" size={18} /><span className={s.toolText}>Métricas</span>
+      </button>
+    </>
+  );
+
   return (
     <>
       <div className={s.head}>
         <PageHeader
           title="Pedidos"
           text={`${total} ${total === 1 ? "pedido" : "pedidos"}`}
-          action={<Button size="sm" icon="share" onClick={() => setSharing(true)}>Enviar formulário</Button>}
+          action={
+            <div className={s.headActions}>
+              {tools("q")}
+              <Button size="sm" icon="share" onClick={() => setSharing(true)}>Enviar formulário</Button>
+            </div>
+          }
         />
 
         {/* Abas: filtro por serviço no quadro único da oficina */}
         {tabs.length > 0 && (
           <nav className={s.serviceTabs} aria-label="Filtrar por serviço">
             {shown.map((t) => (
-              <button key={t.key} type="button" className={s.serviceTab} aria-current={t.key === tab.key ? "page" : undefined} onClick={() => setTab(t.key)}>
+              <button key={t.key} type="button" className={s.serviceTab} aria-current={!returning && t.key === tab.key ? "page" : undefined} onClick={() => setTab(t.key)}>
                 <Icon name={t === ALL ? "columns" : "bike"} size={18} />
                 {t.name}
                 <span className={s.tabBadge}>{t === ALL ? list.length : countBy.get(t.id!) ?? 0}<span className="sr-only"> pedidos</span></span>
               </button>
             ))}
-            {others.length > 0 && (
-              <span className={s.moreTabs}>
-                <label className="sr-only" htmlFor="more-services">Outros serviços</label>
-                <select id="more-services" value="" onChange={(e) => e.target.value && setTab(e.target.value)}>
-                  <option value="">Outros serviços ({others.length})</option>
-                  {others.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
-                </select>
-                <Icon name="down" size={16} />
-              </span>
-            )}
+            <button type="button" className={`${s.serviceTab} ${s.returnsTab}`} aria-current={returning ? "page" : undefined} onClick={() => setTab(RETURNS)}
+              title="Clientes que precisam voltar para revisar algo marcado em Atenção ou Urgente">
+              <Icon name="alert" size={18} />
+              Retornos
+              <span className={`${s.tabBadge} ${lateReturns ? s.tabBadgeAlert : ""}`}>{returns.data?.length ?? 0}<span className="sr-only"> clientes{lateReturns ? `, ${lateReturns} atrasados` : ""}</span></span>
+            </button>
           </nav>
         )}
 
-        <div className={s.searchRow}>
-          <form className={s.search} role="search" onSubmit={(e) => e.preventDefault()}>
-            <Icon name="search" size={18} />
-            <label className="sr-only" htmlFor="q">Buscar pedidos</label>
-            <input id="q" type="search" placeholder="Buscar por pedido, cliente ou bairro" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
-          </form>
-          <button type="button" className={s.toolBtn} onClick={() => setPanel("lembretes")}
-            aria-label={`Lembretes${due ? `: ${due} para hoje` : ""}`}>
-            <Icon name="bell" size={18} /><span className={s.toolText}>Lembretes</span>
-            {due > 0 && <span className={s.toolBadge} aria-hidden="true">{due}</span>}
-          </button>
-          <button type="button" className={s.toolBtn} onClick={() => setPanel("metricas")} aria-label="Métricas">
-            <Icon name="chart" size={18} /><span className={s.toolText}>Métricas</span>
-          </button>
-        </div>
+        {/* Celular: busca e atalhos abaixo das abas (no desktop ficam no cabeçalho) */}
+        <div className={`${s.searchRow} ${s.searchRowMobile}`}>{tools("q-mobile")}</div>
       </div>
 
       {otherHits.length > 0 && (
@@ -158,7 +170,9 @@ export function OrdersPage() {
         </p>
       )}
 
-      {cols.length === 0 ? (
+      {returning ? (
+        <ReturnsView onOpen={open} />
+      ) : cols.length === 0 ? (
         <EmptyState icon="columns" title="Nenhuma etapa" text="Crie as etapas do quadro da oficina para começar."
           action={<button type="button" className={chipClass} onClick={() => setEditingStages(true)}>Criar etapas</button>} />
       ) : (
