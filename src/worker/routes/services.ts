@@ -93,6 +93,15 @@ async function load(db: D1Database, id: string): Promise<ServiceAdmin> {
 
 services.get("/:id", async (c) => c.json(await load(c.env.DB, c.req.param("id"))));
 
+services.put("/:id/category", async (c) => {
+  const { category_id } = await parseBody(c, z.object({ category_id: z.string().min(1) }));
+  const db = c.env.DB;
+  if (!(await db.prepare("SELECT 1 FROM service_categories WHERE id = ?").bind(category_id).first())) throw new HttpError(422, "Categoria não encontrada.");
+  const r = await db.prepare("UPDATE services SET category_id = ?, updated_at = ? WHERE id = ?").bind(category_id, now(), c.req.param("id")).run();
+  if (!r.meta.changes) throw new HttpError(404, "Serviço não encontrado.");
+  return c.json(await load(db, c.req.param("id")));
+});
+
 const minutes = (label: string, min: number, max: number) =>
   z.coerce.number({ error: `${label}: informe um número.` }).int(`${label}: use número inteiro.`).min(min, `${label}: mínimo ${min}.`).max(max, `${label}: máximo ${max}.`);
 
@@ -184,15 +193,6 @@ services.post("/:id/publish", async (c) => {
     db.prepare("UPDATE services SET current_version_id = ?, updated_at = ? WHERE id = ?").bind(svc.draft.id, t, id),
   ]);
   return c.json(await load(db, id));
-});
-
-services.put("/:id/category", async (c) => {
-  const { category_id } = await parseBody(c, z.object({ category_id: z.string().min(1) }));
-  const db = c.env.DB;
-  if (!(await db.prepare("SELECT 1 FROM service_categories WHERE id = ?").bind(category_id).first())) throw new HttpError(422, "Categoria não encontrada.");
-  const r = await db.prepare("UPDATE services SET category_id = ?, updated_at = ? WHERE id = ?").bind(category_id, now(), c.req.param("id")).run();
-  if (!r.meta.changes) throw new HttpError(404, "Serviço não encontrado.");
-  return c.json(await load(db, c.req.param("id")));
 });
 
 services.post("/:id/archive", async (c) => {
