@@ -19,6 +19,8 @@ type Customer = { name: string; phone: string; email: string };
 type Slot = { date: string; start_min: number };
 interface Draft {
   customer: Customer; bike: BikeInput; serviceId: string | null; extraIds: string[]; answers: Record<string, AnswerValue>; slot: Slot | null;
+  /** Respostas das perguntas de cada serviço a mais (id do serviço → respostas). As do principal ficam em answers. */
+  extraAnswers: Record<string, Record<string, AnswerValue>>;
   logistics: Logistics;
   /** Entregar no mesmo endereço da coleta. */
   sameAddress: boolean;
@@ -28,10 +30,12 @@ interface Draft {
 
 const DRAFT_KEY = "maisbike:pedido";
 const EMPTY_BIKE: BikeInput = { kind: "" as BikeKind, brand: "", model: "", rim: "", color: "" };
-const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, bike: EMPTY_BIKE, serviceId: null, extraIds: [], answers: {}, slot: null, logistics: DEFAULT_LOGISTICS, sameAddress: true, answered: { arrival: false, return: false } };
+const EMPTY: Draft = { customer: { name: "", phone: "", email: "" }, bike: EMPTY_BIKE, serviceId: null, extraIds: [], answers: {}, extraAnswers: {}, slot: null, logistics: DEFAULT_LOGISTICS, sameAddress: true, answered: { arrival: false, return: false } };
 const EMPTY_ADDRESS: AddressValue = { street: "", district: "", reference: "" };
 const addrQ = (id: string, label: string): Question => ({ id, type: "address", label, help: "", required: true, config: {} });
 const isPickupSvc = (s: PublicService) => s.appointment_kind === "pickup" && s.scheduling_mode === "slot";
+/** Máximo de serviços num pedido (1 principal + 5 a mais, como a API aceita). */
+const MAX_SERVICES = 6;
 const WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const WEEKDAYS_LONG = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
@@ -57,10 +61,15 @@ const addrProblem = (a: AddressValue | null): string | null => {
   if (!a.district.trim()) return "Informe o bairro.";
   return null;
 };
+const fold = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const money = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 
 export function App() {
   const [services, setServices] = useState<PublicService[] | null>(null);
+  const [categories, setCategories] = useState<{ id: string; label: string }[]>([]);
+  /** Filtro da lista de serviços: chip de categoria ("" = todas) e busca por nome/descrição. */
+  const [catFilter, setCatFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [limits, setLimits] = useState<PublicLimits | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(loadDraft);
@@ -81,19 +90,33 @@ export function App() {
   // Horário: o da coleta (a gente busca) ou o do serviço com agenda (o cliente traz no horário)
   const slotService = pickupOn ? pickupSvc : service?.scheduling_mode === "slot" ? service : null;
   const hasSchedule = !!slotService;
-  // Serviços a mais na mesma visita: os que não pedem horário próprio
-  const extraOptions = serviceOptions.filter((s) => s.id !== draft.serviceId && s.scheduling_mode !== "slot");
-  const extras = extraOptions.filter((s) => draft.extraIds.includes(s.id));
-  const [showExtras, setShowExtras] = useState(() => draft.extraIds.length > 0);
+  // Vários serviços na mesma visita: o principal é o que tem horário (só um por pedido); os outros vão junto
+  const extras = draft.extraIds.map((id) => serviceOptions.find((s) => s.id === id)).filter((s): s is PublicService => !!s && s.id !== draft.serviceId);
+  const chosen = service ? [service, ...extras] : [];
+  const chosenSlot = chosen.find((s) => s.scheduling_mode === "slot") ?? null;
+  // Lista do passo "serviço" agrupada por categoria, na ordem do site; sem categoria vai para "Outros serviços"
+  const groups = useMemo(() => {
+    const known = new Set(categories.map((c) => c.id));
+    const all = [...categories, { id: "", label: "Outros serviços" }]
+      .map((c) => ({ ...c, list: serviceOptions.filter((s) => (c.id ? s.category_id === c.id : !s.category_id || !known.has(s.category_id))) }))
+      .filter((g) => g.list.length);
+    return all;
+  }, [categories, serviceOptions]);
+  const q = fold(search);
+  const visibleGroups = groups
+    .filter((g) => !catFilter || (g.id || "_outros") === catFilter)
+    .map((g) => ({ ...g, list: q ? g.list.filter((s) => fold(`${s.name} ${s.description}`).includes(q)) : g.list }))
+    .filter((g) => g.list.length);
   const steps: Step[] = [
     "dados", "servico", "bike", ...(pickupSvc ? (["logistica"] as Step[]) : []), ...(hasSchedule || !service ? (["horario"] as Step[]) : []), "revisao",
   ];
   const stepIndex = steps.indexOf(step);
 
   useEffect(() => {
-    api<{ services: PublicService[]; limits: PublicLimits }>("/api/public/services")
+    api<{ services: PublicService[]; categories?: { id: string; label: string }[]; limits: PublicLimits }>("/api/public/services")
       .then((d) => {
         setServices(d.services);
+        setCategories(d.categories ?? []);
         setLimits(d.limits);
         // ?servico=troca-de-pneu (links do site) já escolhe o serviço; ?servico=coleta-de-bike já marca "Vocês buscam"
         const slug = new URLSearchParams(location.search).get("servico");
@@ -101,7 +124,7 @@ export function App() {
         if (pre && isPickupSvc(pre)) setDraft((x) => ({ ...x, logistics: { ...x.logistics, arrival: "pickup" }, answered: { ...x.answered, arrival: true }, slot: x.logistics.arrival === "pickup" ? x.slot : null }));
         else if (pre) setDraft((x) => (x.serviceId ? x : { ...x, serviceId: pre.id }));
         // Serviço removido/alterado desde o rascunho (ou o rascunho antigo escolheu a Coleta): volta a pedir a escolha
-        setDraft((x) => (x.serviceId && !d.services.some((s) => s.id === x.serviceId && !isPickupSvc(s)) ? { ...x, serviceId: null, answers: {}, slot: null } : x));
+        setDraft((x) => (x.serviceId && !d.services.some((s) => s.id === x.serviceId && !isPickupSvc(s)) ? { ...x, serviceId: null, extraIds: [], answers: {}, extraAnswers: {}, slot: null } : x));
         if (!d.services.some(isPickupSvc)) setDraft((x) => ({ ...x, logistics: DEFAULT_LOGISTICS }));
         setDraft((x) => ({ ...x, extraIds: (x.extraIds ?? []).filter((id) => d.services.some((s) => s.id === id)) }));
       })
@@ -140,6 +163,30 @@ export function App() {
   // Corrigir um campo tira o erro dele na hora
   const clearError = (key: string) => setErrors((e) => { if (!(key in e)) return e; const { [key]: _drop, ...rest } = e; return rest; });
   const setBike = (patch: Partial<BikeInput>) => { setDraft((d) => ({ ...d, bike: { ...d.bike, ...patch } })); if (patch.kind) clearError("bike_kind"); if (patch.kind_other != null) clearError("bike_kind_other"); };
+  /** Marca/desmarca um serviço. Principal = o que tem horário (ou o primeiro); as respostas acompanham cada serviço. */
+  const toggleService = (s: PublicService) => {
+    setDraft((d) => {
+      const ids = [d.serviceId, ...d.extraIds].filter((x): x is string => !!x);
+      const on = ids.includes(s.id);
+      const next = on ? ids.filter((x) => x !== s.id) : [...ids, s.id];
+      if (!on && next.length > MAX_SERVICES) return d;
+      const list = next.map((id) => serviceOptions.find((x) => x.id === id)).filter((x): x is PublicService => !!x);
+      const main = list.find((x) => x.scheduling_mode === "slot") ?? list[0] ?? null;
+      const pool = { ...d.extraAnswers, ...(d.serviceId ? { [d.serviceId]: d.answers } : {}) };
+      const mainId = main?.id ?? null;
+      const extraAnswers = Object.fromEntries(Object.entries(pool).filter(([id]) => id !== mainId && next.includes(id)));
+      return {
+        ...d, serviceId: mainId, extraIds: list.filter((x) => x.id !== mainId).map((x) => x.id),
+        answers: mainId ? pool[mainId] ?? {} : {}, extraAnswers,
+        slot: mainId === d.serviceId ? d.slot : null,
+      };
+    });
+    clearError("service");
+  };
+  const setExtraAnswer = (sid: string, id: string, v: AnswerValue) => {
+    setDraft((d) => ({ ...d, extraAnswers: { ...d.extraAnswers, [sid]: { ...d.extraAnswers[sid], [id]: v } } }));
+    clearError(`${sid}:${id}`);
+  };
   const setAnswer = (id: string, v: AnswerValue) => { setDraft((d) => ({ ...d, answers: { ...d.answers, [id]: v } })); clearError(id); };
   // Trocar como a bike chega muda qual agenda vale: o horário escolhido deixa de servir
   const setLogistics = (patch: Partial<Logistics>) => {
@@ -159,6 +206,8 @@ export function App() {
   });
 
   const visible = useMemo(() => (service ? visibleQuestions(service.questions, draft.answers) : []), [service, draft.answers]);
+  /** Perguntas visíveis de cada serviço a mais (ids prefixados com o serviço para erros e foco). */
+  const extraVisible = extras.map((x) => ({ svc: x, qs: visibleQuestions(x.questions, draft.extraAnswers[x.id] ?? {}) }));
 
   const focusFirstError = (errs: Record<string, string>) => {
     setErrors(errs);
@@ -175,7 +224,7 @@ export function App() {
       if (!draft.customer.email.trim()) e.email = "Informe seu e-mail: é por ele que enviamos o orçamento e a garantia.";
       else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(draft.customer.email.trim())) e.email = "E-mail inválido. Confira se tem @ e o domínio (ex.: nome@gmail.com).";
     }
-    if (s === "servico" && !service) e.service = "Escolha um serviço.";
+    if (s === "servico" && !service) e.service = "Escolha pelo menos um serviço.";
     if (s === "logistica") {
       const out = logisticsOut();
       if (!draft.answered.arrival) e.arrival = "Responda se quer a coleta da bike.";
@@ -193,6 +242,13 @@ export function App() {
         else if (q.type === "address" && !isEmpty(v)) {
           const m = addrProblem(v as AddressValue);
           if (m) e[q.id] = m;
+        }
+      }
+      for (const { svc, qs } of extraVisible) {
+        for (const q of qs) {
+          const v = draft.extraAnswers[svc.id]?.[q.id];
+          if (q.required && isEmpty(v)) e[`${svc.id}:${q.id}`] = "Resposta obrigatória.";
+          else if (q.type === "address" && !isEmpty(v)) { const m = addrProblem(v as AddressValue); if (m) e[`${svc.id}:${q.id}`] = m; }
         }
       }
       if (uploading) e._uploading = "Espere as fotos terminarem de enviar.";
@@ -219,6 +275,7 @@ export function App() {
           service_version_id: service.version_id,
           extra_service_version_ids: extras.map((x) => x.version_id),
           answers: Object.fromEntries(visible.map((q) => [q.id, draft.answers[q.id] ?? null])),
+          extra_answers: Object.fromEntries(extraVisible.map(({ svc, qs }) => [svc.version_id, Object.fromEntries(qs.map((q) => [q.id, draft.extraAnswers[svc.id]?.[q.id] ?? null]))])),
           slot: hasSchedule ? draft.slot : null,
           logistics: logisticsOut(),
           website: (document.getElementById("website") as HTMLInputElement | null)?.value || "",
@@ -256,9 +313,11 @@ export function App() {
 
   const total = steps.length;
   const ctaLabel = step === "dados" ? "Escolher serviço" : step === "revisao" ? (sending ? "Enviando…" : "Enviar pedido")
+    : step === "servico" && chosen.length > 1 ? `Continuar com ${chosen.length} serviços`
     : steps[stepIndex + 1] === "revisao" ? "Revisar pedido" : steps[stepIndex + 1] === "horario" && pickupOn ? "Escolher horário da coleta" : "Continuar";
   const footer: [string, string] =
     step === "dados" ? ["Cliente", "Novo pedido"]
+    : step === "servico" ? [chosen.length > 1 ? `${chosen.length} serviços` : "Serviço", chosen.length ? chosen.map((x) => x.name).join(" + ") : "nenhum ainda"]
     : step === "logistica" ? ["Coleta", !draft.answered.arrival ? "a responder" : `${pickupOn ? "Buscar" : "Eu levo"} · ${!draft.answered.return ? "volta a responder" : logisticsOut().return === "delivery" ? "entrega" : "retirada"}`]
     : step === "horario" ? [apptLabel(slotService), draft.slot ? `${dateLabel(draft.slot.date)} · ${minToLabel(draft.slot.start_min)}` : "a escolher"]
     : step === "revisao" ? ["Total", service?.price_from_cents ? `a partir de ${money(service.price_from_cents)}` : "sob orçamento"]
@@ -279,7 +338,7 @@ export function App() {
         <div className="ticket-head">
           <div className="cell grow">
             <div className="label">Serviço</div>
-            <div className="value">{service?.name ?? "A definir"}</div>
+            <div className="value">{!service ? "A definir" : extras.length ? `${service.name} +${extras.length}` : service.name}</div>
           </div>
           <div className="cell">
             <div className="label">Etapa</div>
@@ -309,16 +368,44 @@ export function App() {
 
           {step === "servico" && (
             <>
-              <h1 className="title" ref={headingRef} tabIndex={-1}>Qual serviço você precisa?</h1>
+              <h1 className="title" ref={headingRef} tabIndex={-1}>Quais serviços você precisa?</h1>
+              <p className="lead">Pode marcar mais de um: a oficina avalia tudo na mesma visita e manda um orçamento só.</p>
               {!services ? <p className="lead" role="status">Carregando serviços…</p> : (
-                <div className="choices" role="radiogroup" aria-label="Serviços" data-field="service">
-                  {serviceOptions.map((s) => {
-                    const on = s.id === draft.serviceId;
+                <>
+                {serviceOptions.length > 6 && (
+                  <div className="svc-filter">
+                    <input className="input" type="search" placeholder="Buscar serviço (ex.: freio, pneu)" aria-label="Buscar serviço"
+                      value={search} onChange={(e) => setSearch(e.target.value)} enterKeyHint="search" />
+                    {groups.length > 1 && (
+                      <div className="cat-chips" role="group" aria-label="Categorias">
+                        {[{ id: "", label: "Todos", n: serviceOptions.length }, ...groups.map((g) => ({ id: g.id || "_outros", label: g.label, n: g.list.length }))].map((c) => {
+                          const on = c.id === "" ? !catFilter : catFilter === c.id;
+                          return (
+                            <button type="button" key={c.id || "todos"} className="cat-chip" aria-pressed={on}
+                              onClick={() => setCatFilter(c.id)}>
+                              {c.label}<span className="cat-n">{c.n}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="choices" role="group" aria-label="Serviços" data-field="service">
+                  {visibleGroups.map((g) => (
+                    <section key={g.id || "outros"} className="svc-group" aria-labelledby={`cat-${g.id || "outros"}`}>
+                      {groups.length > 1 && <h2 className="section cat-title" id={`cat-${g.id || "outros"}`}>{g.label}</h2>}
+                  {g.list.map((s) => {
+                    const on = s.id === draft.serviceId || draft.extraIds.includes(s.id);
+                    // Só um serviço com horário marcado por pedido; e no máximo MAX_SERVICES
+                    const blocked = !on && ((s.scheduling_mode === "slot" && !!chosenSlot) || chosen.length >= MAX_SERVICES);
                     return (
-                      <button type="button" role="radio" aria-checked={on} key={s.id} className="choice service"
-                        onClick={() => setDraft((d) => (d.serviceId === s.id ? d : { ...d, serviceId: s.id, extraIds: d.extraIds.filter((x) => x !== s.id), answers: {}, slot: null }))}>
+                      <button type="button" role="checkbox" aria-checked={on} aria-disabled={blocked || undefined} key={s.id} className="choice service multi"
+                        onClick={() => !blocked && toggleService(s)}>
+                        <span className="box" aria-hidden="true" />
                         <span className="choice-name">{s.name}</span>
                         {s.description && <span className="choice-desc">{s.description}</span>}
+                        {blocked && <span className="blocked-why">{s.scheduling_mode === "slot" && chosenSlot ? `Só um serviço com horário por pedido: você já escolheu ${chosenSlot.name}.` : `Até ${MAX_SERVICES} serviços por pedido.`}</span>}
                         <span className="choice-meta">
                           <span className="tag">{s.scheduling_mode === "slot" ? "Com horário marcado" : "Leve à oficina"}</span>
                           <span>{s.price_from_cents ? `a partir de ${money(s.price_from_cents)}` : "sob orçamento"}</span>
@@ -326,32 +413,16 @@ export function App() {
                       </button>
                     );
                   })}
+                    </section>
+                  ))}
+                  {!visibleGroups.length && (
+                    <p className="note" role="status">
+                      Nenhum serviço encontrado{search ? ` para “${search.trim()}”` : ""}.{" "}
+                      <button type="button" className="link" onClick={() => { setSearch(""); setCatFilter(""); }}>Ver todos</button>
+                    </p>
+                  )}
                   {errors.service && <p className="error" role="alert">{errors.service}</p>}
                 </div>
-              )}
-              {service && extraOptions.length > 0 && (
-                <>
-                  <h2 className="section">Mais algum serviço na mesma visita?</h2>
-                  <p className="note">Opcional. A oficina avalia tudo junto, confirma os detalhes na entrada da bike e manda um orçamento só.</p>
-                  {!showExtras ? (
-                    <button type="button" className="cta secondary" aria-expanded={false} onClick={() => setShowExtras(true)}>
-                      Escolher mais serviços
-                    </button>
-                  ) : (
-                  <div className="choices compact" role="group" aria-label="Serviços a mais">
-                    {extraOptions.map((s) => {
-                      const on = draft.extraIds.includes(s.id);
-                      return (
-                        <button type="button" role="checkbox" aria-checked={on} key={s.id} className="choice row"
-                          onClick={() => setDraft((d) => ({ ...d, extraIds: on ? d.extraIds.filter((x) => x !== s.id) : [...d.extraIds, s.id].slice(0, 5) }))}>
-                          <span className="box" aria-hidden="true" />
-                          <span className="choice-name extra-name">{s.name}</span>
-                          <span className="extra-price">{s.price_from_cents ? `a partir de ${money(s.price_from_cents)}` : "sob orçamento"}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  )}
                 </>
               )}
             </>
@@ -361,10 +432,19 @@ export function App() {
             <>
               <h1 className="title" ref={headingRef} tabIndex={-1}>Sua bike</h1>
               <BikeFields bike={draft.bike} error={errors.bike_kind} otherError={errors.bike_kind_other} onChange={setBike} />
-              {visible.length > 0 && <h2 className="section">Sobre o serviço</h2>}
+              {visible.length > 0 && <h2 className="section">{extras.length ? `Sobre: ${service.name}` : "Sobre o serviço"}</h2>}
               {visible.map((q) => (
                 <QuestionField key={q.id} q={q} value={draft.answers[q.id] ?? null} error={errors[q.id]} limits={limits}
                   onChange={(v) => setAnswer(q.id, v)} onUploading={(d) => setUploading((n) => n + d)} />
+              ))}
+              {extraVisible.filter((x) => x.qs.length).map(({ svc, qs }) => (
+                <section key={svc.id} className="extra-qs" aria-labelledby={`qs-${svc.id}`}>
+                  <h2 className="section" id={`qs-${svc.id}`}>Sobre: {svc.name}</h2>
+                  {qs.map((q) => (
+                    <QuestionField key={q.id} q={{ ...q, id: `${svc.id}:${q.id}` }} value={draft.extraAnswers[svc.id]?.[q.id] ?? null} error={errors[`${svc.id}:${q.id}`]} limits={limits}
+                      onChange={(v) => setExtraAnswer(svc.id, q.id, v)} onUploading={(d) => setUploading((n) => n + d)} />
+                  ))}
+                </section>
               ))}
               {errors._uploading && <p className="error" role="alert">{errors._uploading}</p>}
             </>
@@ -403,8 +483,11 @@ export function App() {
                   <ReviewRow label={apptLabel(slotService)} value={`${WEEKDAYS_LONG[new Date(draft.slot.date + "T12:00:00Z").getUTCDay()]}, ${dateLabel(draft.slot.date).slice(4)} · ${minToLabel(draft.slot.start_min)}`} onEdit={() => goTo("horario")} />
                 )}
                 {visible.filter((q) => !isEmpty(draft.answers[q.id])).map((q) => (
-                  <ReviewRow key={q.id} label={q.label} value={answerText(q, draft.answers[q.id])} onEdit={() => goTo("bike")} />
+                  <ReviewRow key={q.id} label={extras.length ? `${q.label} (${service.name})` : q.label} value={answerText(q, draft.answers[q.id])} onEdit={() => goTo("bike")} />
                 ))}
+                {extraVisible.flatMap(({ svc, qs }) => qs.filter((q) => !isEmpty(draft.extraAnswers[svc.id]?.[q.id])).map((q) => (
+                  <ReviewRow key={`${svc.id}:${q.id}`} label={`${q.label} (${svc.name})`} value={answerText(q, draft.extraAnswers[svc.id]![q.id])} onEdit={() => goTo("bike")} />
+                )))}
               </dl>
               <p className="note">O valor final sai depois da avaliação da bike. A gente confirma tudo pelo WhatsApp antes de começar.</p>
               {sendError && <p className="error" role="alert">{sendError}</p>}

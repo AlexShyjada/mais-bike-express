@@ -8,8 +8,8 @@
  */
 import { Hono } from "hono";
 import {
-  SERVICE_CATEGORIES, SITE_PHOTOS,
-  type PublicService, type Question, type ServiceCategory, type SitePhoto,
+  CATEGORY_ICONS, DEFAULT_CATEGORY_ICON, SITE_PHOTOS,
+  type PublicService, type Question, type SitePhoto,
 } from "../shared/types";
 import { SHOP } from "../shared/shop";
 import type { AppEnv, Env } from "./env";
@@ -28,11 +28,6 @@ const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 const icon = (name: string, cls = "i") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
-const CATEGORY_ICON: Record<ServiceCategory, string> = {
-  revisao: "wrench", freios: "brake", transmissao: "gear", rodas: "wheel",
-  suspensao: "fork", montagem: "box", cuidados: "drop", logistica: "truck",
-};
-const categoryLabel = (id: ServiceCategory) => SERVICE_CATEGORIES.find((c) => c.id === id)?.label ?? "";
 const photoAlt = (id: SitePhoto) => SITE_PHOTOS.find((p) => p.id === id)?.alt ?? "";
 
 /** <img> responsivo: public/site/fotos/<id>-800.webp e -1600.webp */
@@ -60,18 +55,35 @@ const whatsappUrl = (text: string) => (SHOP.whatsapp ? `https://wa.me/${SHOP.wha
 
 // ---------- dados
 
-async function loadServices(env: Env): Promise<PublicService[]> {
-  const { results } = await env.DB.prepare(VERSION_SELECT + " ORDER BY s.position, v.name").all<VersionRow>();
-  return results.map(toPublic);
+/** Categoria como o site usa (cadastrada no painel, tabela service_categories). */
+type SiteCategory = { id: string; label: string; icon: string };
+type SiteService = PublicService & { cat: SiteCategory };
+
+async function loadCatalog(env: Env): Promise<{ services: SiteService[]; categories: SiteCategory[] }> {
+  const [svc, cats] = await env.DB.batch([
+    env.DB.prepare(VERSION_SELECT + " ORDER BY s.position, v.name"),
+    env.DB.prepare("SELECT id, label, icon FROM service_categories ORDER BY position, label"),
+  ]);
+  const categories = (cats.results as SiteCategory[]).map((c) => ({
+    ...c, icon: CATEGORY_ICONS.some((i) => i.id === c.icon) ? c.icon : DEFAULT_CATEGORY_ICON,
+  }));
+  // Serviço sem categoria (ou com uma que sumiu) cai na primeira da lista
+  const fallback: SiteCategory = categories[0] ?? { id: "servicos", label: "Serviços", icon: DEFAULT_CATEGORY_ICON };
+  const services = (svc.results as VersionRow[]).map((r) => {
+    const s = toPublic(r);
+    return { ...s, cat: categories.find((c) => c.id === s.category_id) ?? fallback };
+  });
+  return { services, categories };
 }
+const loadServices = async (env: Env) => (await loadCatalog(env)).services;
 
 // ---------- pedaços
 
-export function serviceCard(s: PublicService, level: "h3" | "h2" = "h3") {
+export function serviceCard(s: SiteService, level: "h3" | "h2" = "h3") {
   const href = `/servicos/${encodeURIComponent(s.slug)}`;
   return `<li class="svc" data-reveal>
   <div class="svc-media">${photo(s.page.photo, "(min-width: 1024px) 380px, (min-width: 640px) 46vw, 92vw", { alt: "" })}
-    <span class="svc-icon">${icon(CATEGORY_ICON[s.page.category])}</span></div>
+    <span class="svc-icon">${icon(s.cat.icon)}</span></div>
   <div class="svc-body">
     <${level}><a class="svc-link" href="${href}">${esc(s.name)}</a></${level}>
     ${s.description ? `<p>${esc(s.description)}</p>` : ""}
@@ -111,7 +123,7 @@ const htmlResponse = (body: string, status = 200) =>
 
 site.get("/", async (c) => {
   const res = await c.env.ASSETS.fetch(c.req.raw);
-  let services: PublicService[];
+  let services: SiteService[];
   try { services = await loadServices(c.env); } catch (e) { console.error(e); return withHomeSeo(c, res); }
   if (!services.length) return withHomeSeo(c, res);
   const featured = services.filter((s) => s.page.featured);
@@ -189,10 +201,10 @@ site.get("/pagina.html", (c) => c.redirect("/servicos", 301));
 // ---------- /servicos
 
 site.get("/servicos", async (c) => {
-  const [html, services] = await Promise.all([template(c, "/pagina"), loadServices(c.env)]);
+  const [html, { services, categories }] = await Promise.all([template(c, "/pagina"), loadCatalog(c.env)]);
   const info = await loadSiteInfo(c.env);
   const origin = siteOrigin(info, c.req.url);
-  const groups = SERVICE_CATEGORIES.map((cat) => ({ cat, list: services.filter((s) => s.page.category === cat.id) })).filter((g) => g.list.length);
+  const groups = categories.map((cat) => ({ cat, list: services.filter((s) => s.cat.id === cat.id) })).filter((g) => g.list.length);
   const main = `
 <section class="page-hero on-dark">
   <div class="wrap">
@@ -203,10 +215,10 @@ site.get("/servicos", async (c) => {
   </div>
 </section>
 <div class="wrap">
-  <nav class="cat-nav" aria-label="Categorias">${groups.map((g) => `<a href="#${g.cat.id}">${icon(CATEGORY_ICON[g.cat.id])}${esc(g.cat.label)}</a>`).join("")}</nav>
+  <nav class="cat-nav" aria-label="Categorias">${groups.map((g) => `<a href="#${g.cat.id}">${icon(g.cat.icon)}${esc(g.cat.label)}</a>`).join("")}</nav>
   ${groups.map((g) => `
   <section class="cat-block" id="${g.cat.id}" aria-labelledby="h-${g.cat.id}">
-    <h2 id="h-${g.cat.id}"><span class="why-icon">${icon(CATEGORY_ICON[g.cat.id])}</span>${esc(g.cat.label)}</h2>
+    <h2 id="h-${g.cat.id}"><span class="why-icon">${icon(g.cat.icon)}</span>${esc(g.cat.label)}</h2>
     <ul class="svc-grid">${g.list.map((s) => serviceCard(s, "h3")).join("")}</ul>
   </section>`).join("")}
   ${services.length ? "" : `<p class="empty">Nenhum serviço publicado ainda.</p>`}
@@ -248,7 +260,7 @@ site.get("/servicos/:slug", async (c) => {
   const order = `/pedido?servico=${encodeURIComponent(s.slug)}`;
   const wa = whatsappUrl(`Olá! Quero saber mais sobre: ${s.name}`);
   const intro = (p.intro || s.description).split(/\n{2,}/).map((t) => t.trim()).filter(Boolean);
-  const related = services.filter((x) => x.slug !== s.slug && x.page.category === p.category).slice(0, 3);
+  const related = services.filter((x) => x.slug !== s.slug && x.cat.id === s.cat.id).slice(0, 3);
   const more = related.length < 3 ? services.filter((x) => x.slug !== s.slug && !related.includes(x) && x.page.featured).slice(0, 3 - related.length) : [];
   const asks = s.questions.filter((q) => !q.show_if);
 
@@ -262,10 +274,10 @@ site.get("/servicos/:slug", async (c) => {
   const main = `
 <section class="svc-hero on-dark">
   <div class="wrap">
-    <nav class="crumbs" aria-label="Você está em"><a href="/">Início</a>${icon("chev")}<a href="/servicos">Serviços</a>${icon("chev")}<a href="/servicos#${p.category}">${esc(categoryLabel(p.category))}</a></nav>
+    <nav class="crumbs" aria-label="Você está em"><a href="/">Início</a>${icon("chev")}<a href="/servicos">Serviços</a>${icon("chev")}<a href="/servicos#${s.cat.id}">${esc(s.cat.label)}</a></nav>
     <div class="svc-hero-grid">
       <div>
-        <p class="eyebrow">${esc(categoryLabel(p.category))}</p>
+        <p class="eyebrow">${esc(s.cat.label)}</p>
         <h1>${esc(p.headline || s.name)}</h1>
         ${intro.map((t) => `<p class="lede">${esc(t)}</p>`).join("")}
         <div class="chip-row">
@@ -278,7 +290,7 @@ site.get("/servicos/:slug", async (c) => {
           ${wa ? `<a class="btn btn-ghost" href="${wa}" target="_blank" rel="noopener">${icon("whatsapp", "i i-fill")}Tirar dúvida no WhatsApp</a>` : ""}
         </div>
       </div>
-      <figure class="svc-hero-media">${photo(p.photo, "(min-width: 950px) 46vw, 92vw", { eager: true })}<span class="svc-icon">${icon(CATEGORY_ICON[p.category])}</span></figure>
+      <figure class="svc-hero-media">${photo(p.photo, "(min-width: 950px) 46vw, 92vw", { eager: true })}<span class="svc-icon">${icon(s.cat.icon)}</span></figure>
     </div>
   </div>
 </section>
@@ -327,7 +339,7 @@ ${finalCta()}
       {
         "@type": "Service", "@id": `${url}#servico`, url, name: s.name,
         description: metaDescription(p.intro || s.description, 500),
-        serviceType: categoryLabel(p.category),
+        serviceType: s.cat.label,
         image: `${origin}/site/fotos/${p.photo}-1600.webp`,
         provider: shopLd(origin, info),
         areaServed: [{ "@type": "City", name: SHOP.city }, ...info.areas.map((a) => ({ "@type": "Place", name: `${a}, ${SHOP.city} - BA` }))],

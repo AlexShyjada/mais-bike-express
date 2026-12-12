@@ -229,21 +229,40 @@ export interface PublicService {
   appointment_kind: "service" | "pickup";
   questions: Question[];
   page: ServicePage;
+  /** Categoria do catálogo (do serviço, não da versão). */
+  category_id: string | null;
 }
 
 // ---------- Página do serviço no site (preenchida no cadastro do serviço, versionada com ele)
 
-export const SERVICE_CATEGORIES = [
-  { id: "revisao", label: "Revisões" },
-  { id: "freios", label: "Freios" },
-  { id: "transmissao", label: "Câmbio e transmissão" },
-  { id: "rodas", label: "Rodas e pneus" },
-  { id: "suspensao", label: "Suspensão e componentes" },
-  { id: "montagem", label: "Montagem e upgrades" },
-  { id: "cuidados", label: "Lavagem e bike fit" },
-  { id: "logistica", label: "Coleta, entrega e viagem" },
+/** Categorias do catálogo (cadastradas no painel, direto no campo Categoria do serviço). */
+export interface ServiceCategory {
+  /** Slug estável: âncora em /servicos#<id>; não muda ao renomear. */
+  id: string;
+  label: string;
+  icon: CategoryIcon;
+  position: number;
+  /** Serviços (não arquivados ou arquivados) que usam a categoria. */
+  service_count: number;
+}
+
+/** Ícones do site (src/site/partials/sprite.html) que uma categoria pode usar. */
+export const CATEGORY_ICONS = [
+  { id: "wrench", label: "Chave" },
+  { id: "brake", label: "Freio" },
+  { id: "gear", label: "Engrenagem" },
+  { id: "wheel", label: "Roda" },
+  { id: "fork", label: "Suspensão" },
+  { id: "box", label: "Caixa" },
+  { id: "drop", label: "Gota" },
+  { id: "truck", label: "Van" },
+  { id: "bike", label: "Bike" },
+  { id: "shield", label: "Garantia" },
+  { id: "tag", label: "Etiqueta" },
+  { id: "timer", label: "Cronômetro" },
 ] as const;
-export type ServiceCategory = (typeof SERVICE_CATEGORIES)[number]["id"];
+export type CategoryIcon = (typeof CATEGORY_ICONS)[number]["id"];
+export const DEFAULT_CATEGORY_ICON: CategoryIcon = "bike";
 
 /** Fotos do site (public/site/fotos/<id>.webp) que o cadastro do serviço pode usar. */
 export const SITE_PHOTOS = [
@@ -267,7 +286,6 @@ export type SitePhoto = (typeof SITE_PHOTOS)[number]["id"];
 export interface ServiceFaq { q: string; a: string }
 
 export interface ServicePage {
-  category: ServiceCategory;
   /** Foto do topo da página (id de SITE_PHOTOS). */
   photo: SitePhoto;
   /** Título grande da página; vazio = usa o nome do serviço. */
@@ -288,15 +306,16 @@ export interface ServicePage {
 }
 
 export const EMPTY_PAGE: ServicePage = {
-  category: "revisao", photo: "oficina", headline: "", intro: "", includes: [], turnaround: "", featured: false, faq: [],
+  photo: "oficina", headline: "", intro: "", includes: [], turnaround: "", featured: false, faq: [],
 };
 
 /** Lê o JSON da coluna page completando o que faltar (versões antigas têm "{}"). */
 export function parsePage(json: string | null | undefined): ServicePage {
   let raw: Partial<ServicePage> = {};
   try { raw = JSON.parse(json || "{}") as Partial<ServicePage>; } catch { /* mantém vazio */ }
-  const page = { ...EMPTY_PAGE, ...raw };
-  if (!SERVICE_CATEGORIES.some((c) => c.id === page.category)) page.category = EMPTY_PAGE.category;
+  // Versões antigas guardavam "category" aqui; hoje a categoria é do serviço (services.category_id).
+  const { category: _legacy, ...rest } = raw as Partial<ServicePage> & { category?: unknown };
+  const page = { ...EMPTY_PAGE, ...rest };
   if (!SITE_PHOTOS.some((p) => p.id === page.photo)) page.photo = EMPTY_PAGE.photo;
   return page;
 }
@@ -626,6 +645,8 @@ export interface ServiceAdmin {
   published: ServiceVersion | null;
   draft: ServiceVersion | null;
   order_count: number;
+  /** Categoria do catálogo: muda na hora, sem publicar (não é versionada). */
+  category_id: string | null;
 }
 
 export type ServiceDraftInput = Omit<ServiceVersion, "id" | "service_id" | "version" | "published_at" | "created_at">;
