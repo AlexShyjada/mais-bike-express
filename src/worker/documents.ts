@@ -108,7 +108,7 @@ function checkinSection(c: CheckinRecord | null, photoIds: string[]) {
     <table class="list"><thead><tr><th>Parte</th><th>Estado</th><th>Observação</th></tr></thead><tbody>${rows || `<tr><td colspan="3">—</td></tr>`}</tbody></table>
     <h3>Acessórios deixados com a bike</h3><p>${acc.length ? esc(acc.join(", ")) : "Nenhum"}</p>
     ${c.notes ? `<h3>Observações</h3><p class="pre">${esc(c.notes)}</p>` : ""}
-    ${photoIds.length ? `<div class="photos">${photoIds.map((id) => `<img src="/files/${esc(id)}" alt="Foto da entrada">`).join("")}</div>` : ""}
+    ${photoIds.length ? `<div class="photos">${photoIds.map((id) => `<img src="/files/${esc(id)}?w=960" alt="Foto da entrada">`).join("")}</div>` : ""}
   </section>`;
 }
 
@@ -184,7 +184,7 @@ function relatorioSection(items: ReportItem[], q: ReturnType<typeof toQuote> | n
   ${tables ? `<section><h2>Checklist da revisão</h2>${tables}</section>` : ""}
   <section><h2>O que foi feito</h2>${done.length ? `<ul>${done.map((l) => `<li>${esc(l.description)}${l.quantity > 1 ? ` (${l.quantity}×)` : ""}</li>`).join("")}</ul>` : `<p class="muted">Sem orçamento aprovado.</p>`}</section>
   <section><h2>Recomendações para a próxima visita</h2>${recs.length ? `<ul class="recs">${recs.map((r) => `<li><span class="dot ${r.light}"></span>${esc(r.text)}</li>`).join("")}</ul>` : `<p>Nada pendente. A bike saiu em ordem.</p>`}</section>
-  ${photoIds.length ? `<section><h2>Fotos da saída</h2><div class="photos">${photoIds.map((id) => `<img src="/files/${esc(id)}" alt="Foto da saída">`).join("")}</div></section>` : ""}`;
+  ${photoIds.length ? `<section><h2>Fotos da saída</h2><div class="photos">${photoIds.map((id) => `<img src="/files/${esc(id)}?w=960" alt="Foto da saída">`).join("")}</div></section>` : ""}`;
 }
 
 function laudoSection(dg: DiagnosisRecord, c: CheckinRecord | null, items: ReportItem[]) {

@@ -124,10 +124,11 @@ function Photos({ id, max, value, limits, onChange, onUploading }: {
       const key = crypto.randomUUID();
       const update = (patch: Partial<Pending>) => setPending((p) => p.map((x) => (x.key === key ? { ...x, ...patch } : x)));
       setPending((p) => [...p, { key, name: raw.name, progress: 0 }]);
-      if (limits && !limits.image_types.includes(raw.type)) { update({ error: "Formato não aceito. Use JPG, PNG ou WEBP." }); continue; }
       onUploading(1);
       try {
+        // Comprime antes de checar o formato: assim uma foto HEIC do iPhone vira WebP/JPEG no próprio celular.
         const file = await prepareImage(raw);
+        if (limits && !limits.image_types.includes(file.type)) throw new Error("Formato não aceito. Use JPG, PNG ou WEBP.");
         if (limits && file.size > limits.max_upload_bytes) throw new Error("A foto passa de 10 MB.");
         const { id: upId } = await uploadImage("/api/public/uploads", file, (progress) => update({ progress }));
         setPreviews((p) => ({ ...p, [upId]: URL.createObjectURL(file) }));

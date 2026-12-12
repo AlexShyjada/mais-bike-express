@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import {
-  ACCESSORIES, CHECKIN_ITEMS, CHECK_STATUS_LABELS, IMAGE_TYPES, WARRANTY_DEFAULT_DAYS,
+  ACCESSORIES, CHECKIN_ITEMS, CHECK_STATUS_LABELS, WARRANTY_DEFAULT_DAYS,
   type CheckStatus, type CheckinInput, type OrderDetail, type UploadKind,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
@@ -202,7 +202,7 @@ function Photos({ o, kind, photos, label }: { o: OrderDetail; kind: Exclude<Uplo
         <span className={s.photosTitle}>{label}{photos.length > 0 && ` (${photos.length})`}</span>
         <label className={buttonClass({ variant: "link", size: "sm" })} aria-disabled={progress != null || undefined}>
           <Icon name="image" size={16} />{progress != null ? `Enviando ${Math.round(progress * 100)}%` : "Adicionar fotos"}
-          <input ref={input} className="sr-only" type="file" accept={IMAGE_TYPES.join(",")} multiple disabled={progress != null}
+          <input ref={input} className="sr-only" type="file" accept="image/*" multiple disabled={progress != null}
             onChange={(e) => upload(e.target.files)} />
         </label>
       </div>
@@ -211,7 +211,7 @@ function Photos({ o, kind, photos, label }: { o: OrderDetail; kind: Exclude<Uplo
           {photos.map((f) => (
             <div key={f.id} className={s.photo}>
               <a href={`/files/${f.id}`} target="_blank" rel="noopener" aria-label={`Abrir foto ${f.filename || ""} em nova aba`}>
-                <img src={`/files/${f.id}`} alt={f.filename || label} loading="lazy" />
+                <img src={`/files/${f.id}?w=480`} srcSet={`/files/${f.id}?w=480 1x, /files/${f.id}?w=960 2x`} alt={f.filename || label} loading="lazy" decoding="async" />
               </a>
               <IconButton icon="trash" label="Apagar foto" className={s.photoDel} onClick={() => remove(f.id)} />
             </div>
