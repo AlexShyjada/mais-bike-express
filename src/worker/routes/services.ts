@@ -26,9 +26,10 @@ calendars.get("/", async (c) => {
   return c.json(results);
 });
 
-type VRow = Omit<ServiceVersion, "questions" | "page"> & { questions: string; page: string };
+const parseChecklist = (s: string | undefined) => { try { const l = JSON.parse(s ?? "[]"); return Array.isArray(l) ? (l as string[]) : []; } catch { return []; } };
+type VRow = Omit<ServiceVersion, "questions" | "page" | "checklist"> & { questions: string; page: string; checklist?: string };
 const toVersion = (r: VRow | null): ServiceVersion | null =>
-  (r ? { ...r, questions: JSON.parse(r.questions) as Question[], page: parsePage(r.page) } : null);
+  (r ? { ...r, questions: JSON.parse(r.questions) as Question[], page: parsePage(r.page), checklist: parseChecklist(r.checklist) } : null);
 
 services.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
@@ -109,6 +110,7 @@ const draftSchema = z
     max_days_ahead: minutes("Dias à frente", 1, 365).default(30),
     questions: z.array(questionSchema).max(60),
     page: pageSchema,
+    checklist: z.array(z.string().trim().max(160)).max(40).default([]).transform((l) => [...new Set(l.filter(Boolean))]),
   })
   .superRefine((d, ctx) => {
     if (d.scheduling_mode === "slot") {
@@ -140,17 +142,17 @@ services.put("/:id/draft", async (c) => {
   const vals = [
     d.name, d.description, d.price_from_cents, d.scheduling_mode, slot ? d.appointment_kind : "service", slot ? d.calendar_id : null,
     slot ? d.duration_min : null, d.slot_step_min, d.buffer_min, d.min_notice_hours, d.max_days_ahead, JSON.stringify(d.questions),
-    JSON.stringify(d.page), d.report_kind,
+    JSON.stringify(d.page), d.report_kind, JSON.stringify(d.checklist),
   ];
-  const cols = "name = ?, description = ?, price_from_cents = ?, scheduling_mode = ?, appointment_kind = ?, calendar_id = ?, duration_min = ?, slot_step_min = ?, buffer_min = ?, min_notice_hours = ?, max_days_ahead = ?, questions = ?, page = ?, report_kind = ?";
+  const cols = "name = ?, description = ?, price_from_cents = ?, scheduling_mode = ?, appointment_kind = ?, calendar_id = ?, duration_min = ?, slot_step_min = ?, buffer_min = ?, min_notice_hours = ?, max_days_ahead = ?, questions = ?, page = ?, report_kind = ?, checklist = ?";
   if (svc.draft) {
     await db.prepare(`UPDATE service_versions SET ${cols} WHERE id = ? AND published_at IS NULL`).bind(...vals, svc.draft.id).run();
   } else {
     const next = ((await db.prepare("SELECT MAX(version) AS m FROM service_versions WHERE service_id = ?").bind(id).first<number>("m")) ?? 0) + 1;
     await db.prepare(
       `INSERT INTO service_versions (id, service_id, version, name, description, price_from_cents, scheduling_mode, appointment_kind, calendar_id,
-         duration_min, slot_step_min, buffer_min, min_notice_hours, max_days_ahead, questions, page, report_kind, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+         duration_min, slot_step_min, buffer_min, min_notice_hours, max_days_ahead, questions, page, report_kind, checklist, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).bind(uuid(), id, next, ...vals, now()).run();
   }
   await db.prepare("UPDATE services SET updated_at = ? WHERE id = ?").bind(now(), id).run();

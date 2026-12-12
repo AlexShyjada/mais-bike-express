@@ -19,6 +19,7 @@ import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
 import { PageHeader } from "../Shell";
 import { useCalendars, useService, useServiceAction } from "../queries";
+import { ListEditor } from "./ListEditor";
 import { QuestionsEditor, focusProblem, questionProblems } from "./QuestionsEditor";
 import s from "./Services.module.css";
 import c from "./Config.module.css";
@@ -35,6 +36,7 @@ const toInput = (v: ServiceVersion): ServiceDraftInput => ({
   name: v.name, description: v.description, price_from_cents: v.price_from_cents, scheduling_mode: v.scheduling_mode,
   appointment_kind: v.appointment_kind, report_kind: v.report_kind ?? "report", calendar_id: v.calendar_id, duration_min: v.duration_min, slot_step_min: v.slot_step_min,
   buffer_min: v.buffer_min, min_notice_hours: v.min_notice_hours, max_days_ahead: v.max_days_ahead, questions: v.questions, page: v.page,
+  checklist: v.checklist ?? [],
 });
 
 export function ServiceEditor() {
@@ -243,17 +245,24 @@ function Editor({ svc }: { svc: ServiceAdmin }) {
             </div>
           )}
         </Field>
-        {d.report_kind === "report" ? (
-          d.page.includes.length ? (
-            <p className={c.hint}>O checklist tem {plural(d.page.includes.length, "item", "itens")}, vindos de “O que está incluso”. <button type="button" className={c.link} onClick={() => setTab("pagina")}>Editar na aba Página</button></p>
-          ) : (
-            <p className={`${c.warn} ${c.spaced}`} role="note"><Icon name="alert" size={16} />
-              <span>O checklist está vazio: o relatório sai sem itens. <button type="button" className={c.link} onClick={() => setTab("pagina")}>Adicionar em “O que está incluso”</button></span>
-            </p>
-          )
-        ) : (
+        {d.report_kind === "laudo" && (
           <p className={c.hint}>A ficha do pedido ganha o bloco Laudo, e o cliente recebe o documento no link de acompanhamento.</p>
         )}
+        <div className={c.group}>
+          <h3 className={c.groupTitle} id="sec-checklist">Checklist do mecânico</h3>
+          <p className={c.hint} style={{ marginTop: 0 }}>
+            O que o mecânico marca em cada pedido deste serviço (feito, OK, atenção ou urgente). {d.report_kind === "report" ? "É a base do relatório que o cliente recebe." : "Ajuda a registrar os testes do laudo."} Cada versão publicada guarda a sua lista; pedidos antigos não mudam.
+          </p>
+          <ListEditor items={d.checklist} onChange={(l) => set("checklist", l)} itemLabel="Item do checklist" addLabel="Adicionar item"
+            placeholder="Ex.: Regular freio dianteiro" />
+          {!d.checklist.some((x) => x.trim()) && (
+            <p className={c.warn} role="note"><Icon name="alert" size={16} />
+              <span>Sem itens, o mecânico não tem o que marcar e o relatório sai vazio.
+                {d.page.includes.length > 0 && <> <button type="button" className={c.link} onClick={() => set("checklist", [...d.page.includes])}>Começar com “O que está incluso” ({d.page.includes.length})</button></>}
+              </span>
+            </p>
+          )}
+        </div>
       </Card>
       </section>
       )}
@@ -358,7 +367,7 @@ function PageSection({ page, name, onChange }: { page: ServicePage; name: string
       <Field label="Texto de abertura" help="Um ou dois parágrafos (deixe uma linha em branco entre eles). Vazio = usa a descrição.">
         {(f) => <Textarea {...fieldProps(f)} rows={4} maxLength={2000} value={page.intro} onChange={(e) => set("intro", e.target.value)} />}
       </Field>
-      <Field label="O que está incluso" help="Um item por linha. Aparece na página e vira o checklist que o mecânico marca em cada pedido deste serviço (cada versão publicada guarda a sua lista).">
+      <Field label="O que está incluso" help="Um item por linha. Aparece na página do serviço no site. O checklist do mecânico fica em Configurações.">
         {(f) => <Textarea {...fieldProps(f)} rows={5} value={includes} onChange={(e) => {
           setIncludes(e.target.value);
           set("includes", e.target.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 20));

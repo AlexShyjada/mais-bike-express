@@ -42,10 +42,16 @@ export function ServicesPage() {
   const all = services.data ?? [];
   const list = useMemo(() => all.filter((v) => status[2](v) && (!q || norm(`${v.name} ${v.slug}`).includes(q))), [all, status, q]);
   const newBtn = <Button size="sm" icon="plus" onClick={() => setCreating(true)}>Novo serviço</Button>;
+  const headActions = (
+    <div className={s.headActions}>
+      <Link className={buttonClass({ variant: "outline", size: "sm" })} to="/servicos/checklist-entrada"><Icon name="check" size={16} />Checklist de entrada</Link>
+      {newBtn}
+    </div>
+  );
 
   return (
     <>
-      <PageHeader title="Serviços" text="Página no site, perguntas ao cliente, preço e horário de cada serviço." action={newBtn} />
+      <PageHeader title="Serviços" text="Página no site, perguntas ao cliente, preço e horário de cada serviço." action={headActions} />
       {services.isPending ? (
         <div className={s.grid}>{[0, 1, 2].map((i) => <Skeleton key={i} style={{ height: 260 }} />)}</div>
       ) : services.isError ? (

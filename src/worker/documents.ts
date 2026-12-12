@@ -7,9 +7,10 @@
  *   laudo     → laudo técnico (só serviço de diagnóstico): relato, constatação, testes, causa e recomendação.
  * O painel abre com fotos da entrada; o cliente abre pelo link dele (sem fotos, que são só da equipe).
  */
+import { getCheckinItems } from "./settings";
 import {
   addressText,
-  ACCESSORIES, CHECKIN_ITEMS, EXEC_STATUS_LABELS, PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS, PAYMENT_STATUS_LABELS, execProgress, CHECK_STATUS_LABELS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS,
+  ACCESSORIES, checkinRows, type CheckinItemDef, EXEC_STATUS_LABELS, PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS, PAYMENT_STATUS_LABELS, execProgress, CHECK_STATUS_LABELS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS,
   type CheckinRecord, type DeliveryRecord, type DiagnosisRecord, type PaymentSummary, type QuoteLine,
 } from "../shared/types";
 import { SHOP } from "../shared/shop";
@@ -72,7 +73,7 @@ export async function renderDocument(db: D1Database, orderId: string, kind: DocK
   let signatures = "";
   let legal = "";
   if (kind === "entrada" || kind === "os") {
-    body.push(checkinSection(checkin, photoIds));
+    body.push(checkinSection(checkin, photoIds, await getCheckinItems(db)));
     if (kind === "os") body.push(quoteSection(approved), paymentSection(await orderPayment(db, orderId)), deliverySection(delivery));
     signatures = kind === "entrada"
       ? sig(["Cliente (entregou a bike)", "Mais Bikexpress (recebeu)"])
@@ -100,13 +101,11 @@ export async function renderDocument(db: D1Database, orderId: string, kind: DocK
 <p class="noprint"><button onclick="print()">Imprimir ou salvar em PDF</button></p></main></body></html>`;
 }
 
-function checkinSection(c: CheckinRecord | null, photoIds: string[]) {
+function checkinSection(c: CheckinRecord | null, photoIds: string[], defs: CheckinItemDef[]) {
   if (!c) return `<section><h2>Entrada da bike</h2><p class="muted">Checklist de entrada ainda não registrado.</p></section>`;
-  const rows = CHECKIN_ITEMS.map((it) => {
-    const v = c.items[it.id];
-    if (!v) return "";
-    return `<tr class="${v.status === "damage" ? "warn" : ""}"><td>${esc(it.label)}</td><td>${esc(CHECK_STATUS_LABELS[v.status])}</td><td>${esc(v.note)}</td></tr>`;
-  }).join("");
+  const rows = checkinRows(defs, c.items).map((v) =>
+    `<tr class="${v.status === "damage" ? "warn" : ""}"><td>${esc(v.label)}</td><td>${esc(CHECK_STATUS_LABELS[v.status])}</td><td>${esc(v.note)}</td></tr>`
+  ).join("");
   const acc = [...c.accessories.filter((a) => (ACCESSORIES as readonly string[]).includes(a)), ...(c.other_accessories ? [c.other_accessories] : [])];
   return `<section><h2>Entrada da bike</h2>
     ${c.customer_report ? `<h3>Relato do cliente</h3><p class="pre">${esc(c.customer_report)}</p>` : ""}

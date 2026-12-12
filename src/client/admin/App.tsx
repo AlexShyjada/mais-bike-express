@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckinItemsPage } from "./services/CheckinItemsPage";
 import { useEffect } from "react";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useSearchParams } from "react-router";
 import { ApiError, api } from "../lib/api";
@@ -70,6 +71,7 @@ const router = createBrowserRouter([
           { path: "agenda", element: <AgendaPage />, handle: { title: "Agenda" } },
           { path: "agenda/equipe", element: <TeamPage />, handle: { title: "Equipe e escalas", back: "/agenda" } },
           { path: "servicos", element: <ServicesPage />, handle: { title: "Serviços" } },
+          { path: "servicos/checklist-entrada", element: <CheckinItemsPage />, handle: { title: "Checklist de entrada", back: "/servicos" } },
           { path: "servicos/:id", element: <ServiceEditor />, handle: { title: "Editar serviço", back: "/servicos" } },
           { path: "*", element: <Navigate to="/" replace /> },
         ],

@@ -6,8 +6,8 @@
  */
 import { useEffect, useRef, useState } from "react";
 import {
-  ACCESSORIES, CHECKIN_ITEMS, CHECK_STATUS_LABELS, WARRANTY_DEFAULT_DAYS,
-  type CheckStatus, type CheckinInput, type OrderDetail, type UploadKind,
+  ACCESSORIES, CHECKIN_ITEMS, CHECK_STATUS_LABELS, WARRANTY_DEFAULT_DAYS, checkinRows,
+  type CheckStatus, type CheckinItemDef, type CheckinInput, type OrderDetail, type UploadKind,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
 import { fmtDate, fmtDateTime } from "../../lib/format";
@@ -17,15 +17,22 @@ import { Choice, Field, Input, Textarea, choicesClass, fieldProps } from "../../
 import { Icon } from "../../ui/Icon";
 import { useConfirm } from "../../ui/Confirm";
 import { useToast } from "../../ui/Toast";
-import { useColumns, useDeleteOrderPhoto, useRefreshOrder, useSaveCheckin, useSaveDelivery } from "../queries";
+import { Link } from "react-router";
+import { useCheckinItems, useColumns, useDeleteOrderPhoto, useRefreshOrder, useSaveCheckin, useSaveDelivery } from "../queries";
 import s from "./Orders.module.css";
 
 const STATUSES: CheckStatus[] = ["ok", "damage", "na"];
 const docUrl = (o: OrderDetail, tipo: "entrada" | "os") => `/api/orders/${o.id}/documento?tipo=${tipo}`;
 
-const emptyCheckin = (o: OrderDetail): CheckinInput => ({
-  // Começa tudo "OK" (o comum) e a parte elétrica "não tem", salvo bike elétrica: a equipe só marca o que difere
-  items: Object.fromEntries(CHECKIN_ITEMS.map((i) => [i.id, { status: i.id === "eletrica" && o.bike?.kind !== "eletrica" ? "na" : "ok", note: "" }])),
+/** Partes do checklist de entrada (editáveis em Serviços › Checklist de entrada); sem resposta ainda, usa o padrão. */
+const useParts = () => useCheckinItems().data ?? CHECKIN_ITEMS;
+
+const emptyCheckin = (o: OrderDetail, defs: CheckinItemDef[]): CheckinInput => ({
+  // Cada parte começa no padrão dela ("OK", o comum, ou "Não tem"); a parte elétrica vira "OK" em bike elétrica.
+  // A equipe só marca o que difere.
+  items: Object.fromEntries(defs.filter((d) => !d.archived).map((d) => [d.id, {
+    status: d.id === "eletrica" && o.bike?.kind === "eletrica" ? "ok" : d.default_status, note: "",
+  }])),
   accessories: [],
   other_accessories: "",
   customer_report: "",
@@ -38,7 +45,8 @@ export function CheckinBlock({ o }: { o: OrderDetail }) {
   const [editing, setEditing] = useState(false);
   const ck = o.checkin;
   const photos = o.files.filter((f) => f.kind === "entrada");
-  const damages = ck ? CHECKIN_ITEMS.filter((i) => ck.items[i.id]?.status === "damage") : [];
+  const defs = useParts();
+  const damages = ck ? checkinRows(defs, ck.items).filter((r) => r.status === "damage") : [];
   const acc = ck ? [...ck.accessories, ...(ck.other_accessories ? [ck.other_accessories] : [])] : [];
 
   return (
@@ -67,7 +75,7 @@ export function CheckinBlock({ o }: { o: OrderDetail }) {
               <dd>
                 {!damages.length ? "Nenhuma" : (
                   <ul className={s.damages}>
-                    {damages.map((i) => <li key={i.id}><strong>{i.label}</strong>{ck.items[i.id]?.note && `: ${ck.items[i.id]!.note}`}</li>)}
+                    {damages.map((i) => <li key={i.id}><strong>{i.label}</strong>{i.note && `: ${i.note}`}</li>)}
                   </ul>
                 )}
               </dd>
@@ -92,7 +100,13 @@ export function CheckinBlock({ o }: { o: OrderDetail }) {
 }
 
 function CheckinForm({ o, onDone }: { o: OrderDetail; onDone: () => void }) {
-  const [f, setF] = useState<CheckinInput>(() => (o.checkin ? structuredClone(o.checkin) : emptyCheckin(o)));
+  const defs = useParts();
+  const [f, setF] = useState<CheckinInput>(() => (o.checkin ? structuredClone(o.checkin) : emptyCheckin(o, defs)));
+  // Partes ativas + as que este pedido já tem (mesmo que a parte tenha sido removida depois)
+  const parts = [
+    ...defs.filter((d) => !d.archived || f.items[d.id]),
+    ...Object.entries(f.items).filter(([id]) => !defs.some((d) => d.id === id)).map(([id, v]) => ({ id, label: v?.label || id, hint: "" })),
+  ];
   const save = useSaveCheckin();
   const toast = useToast();
   const setItem = (id: string, p: Partial<{ status: CheckStatus; note: string }>) =>
@@ -108,8 +122,11 @@ function CheckinForm({ o, onDone }: { o: OrderDetail; onDone: () => void }) {
 
       <fieldset className={s.fieldset}>
         <legend className={s.legend}>Como a bike chegou</legend>
-        <p className={s.muted}>Marque “Avaria” no que já estava danificado antes do serviço.</p>
-        {CHECKIN_ITEMS.map((it) => {
+        <p className={s.muted}>
+          Marque “Avaria” no que já estava danificado antes do serviço.{" "}
+          <Link to="/servicos/checklist-entrada">Editar partes</Link>
+        </p>
+        {parts.map((it) => {
           const v = f.items[it.id] ?? { status: "ok" as CheckStatus, note: "" };
           return (
             <div key={it.id} className={s.checkRow}>

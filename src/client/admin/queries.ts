@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { SessionUser, DiagnosisInput, DiagnosisRecord, ReturnItem, FollowUp, FollowUpAction, FollowUpKind, Metrics, PaymentEntryInput, PaymentSummary, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
+import type { CheckinItemDef, SessionUser, DiagnosisInput, DiagnosisRecord, ReturnItem, FollowUp, FollowUpAction, FollowUpKind, Metrics, PaymentEntryInput, PaymentSummary, ExecutionRecord, ExecTask, Logistics, PublicDay, CheckinInput, DeliveryRecord, StorageStatus, BikeInput, OrderLineInput, Quote, QuoteChannel, QuoteDecisionInput, QuoteTermsInput, AgendaView, ScheduleException, ShiftRow, StaffRole, TeamData, AppointmentStatus, Column, ColumnColor, OrderDetail, OrderSummary, ServiceAdmin, ServiceDraftInput, ServiceSummary } from "../../shared/types";
 import { api } from "../lib/api";
 
 export const qk = {
@@ -374,3 +374,16 @@ export function useRecordFollowUp() {
 }
 
 export const useMetrics = (days: number) => useQuery({ queryKey: ["metrics", days], queryFn: () => api<Metrics>(`/api/metrics?dias=${days}`) });
+
+// ---------- Partes do checklist de entrada (configuráveis)
+export const useCheckinItems = () =>
+  useQuery({ queryKey: ["checkin-items"], queryFn: () => api<CheckinItemDef[]>("/api/settings/checkin-items"), staleTime: 5 * 60_000 });
+
+export function useSaveCheckinItems() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (items: (Partial<CheckinItemDef> & { label: string })[]) =>
+      api<CheckinItemDef[]>("/api/settings/checkin-items", { method: "PUT", body: { items } }),
+    onSuccess: (data) => qc.setQueryData(["checkin-items"], data),
+  });
+}

@@ -577,6 +577,8 @@ export interface ServiceVersion {
   max_days_ahead: number;
   questions: Question[];
   page: ServicePage;
+  /** Checklist do mecânico (separado do "O que está incluso" do site). A execução marca por posição. */
+  checklist: string[];
   published_at: number | null;
   created_at: number;
 }
@@ -757,18 +759,29 @@ export interface QuoteDecisionInput {
 }
 
 // ---------- Entrada da bike (checklist) e entrega com garantia
-/** Partes conferidas na entrada. Avaria = já existia quando a bike chegou. */
-export const CHECKIN_ITEMS = [
-  { id: "quadro", label: "Quadro e garfo", hint: "trincas, amassados" },
-  { id: "pintura", label: "Pintura e adesivos", hint: "riscos, descascados" },
-  { id: "rodas", label: "Rodas e pneus", hint: "aro torto, pneu cortado" },
-  { id: "freios", label: "Freios", hint: "" },
-  { id: "transmissao", label: "Câmbio e transmissão", hint: "" },
-  { id: "cockpit", label: "Guidão, manoplas e selim", hint: "" },
-  { id: "suspensao", label: "Suspensão", hint: "" },
-  { id: "eletrica", label: "Bateria e parte elétrica", hint: "" },
-] as const;
-export type CheckinItemId = (typeof CHECKIN_ITEMS)[number]["id"];
+/** Partes conferidas na entrada (configuráveis em Serviços → Checklist de entrada). Avaria = já existia quando a bike chegou.
+ *  archived: some do formulário, mas o nome continua para registros antigos. default_status: como começa marcada. */
+export interface CheckinItemDef { id: string; label: string; hint: string; default_status: "ok" | "na"; archived: boolean }
+/** Padrão de fábrica (o banco guarda a lista em settings.checkin_items). */
+export const CHECKIN_ITEMS: CheckinItemDef[] = [
+  { id: "quadro", label: "Quadro e garfo", hint: "trincas, amassados", default_status: "ok", archived: false },
+  { id: "pintura", label: "Pintura e adesivos", hint: "riscos, descascados", default_status: "ok", archived: false },
+  { id: "rodas", label: "Rodas e pneus", hint: "aro torto, pneu cortado", default_status: "ok", archived: false },
+  { id: "freios", label: "Freios", hint: "", default_status: "ok", archived: false },
+  { id: "transmissao", label: "Câmbio e transmissão", hint: "", default_status: "ok", archived: false },
+  { id: "cockpit", label: "Guidão, manoplas e selim", hint: "", default_status: "ok", archived: false },
+  { id: "suspensao", label: "Suspensão", hint: "", default_status: "ok", archived: false },
+  { id: "eletrica", label: "Bateria e parte elétrica", hint: "", default_status: "na", archived: false },
+];
+export type CheckinItemId = string;
+/** Linhas de um checklist de entrada na ordem da lista atual; partes que saíram da lista aparecem com o nome guardado. */
+export function checkinRows(defs: CheckinItemDef[], items: CheckinInput["items"]) {
+  const known = new Set(defs.map((d) => d.id));
+  return [
+    ...defs.filter((d) => items[d.id]).map((d) => ({ id: d.id, label: d.label, ...items[d.id]! })),
+    ...Object.entries(items).filter(([id, v]) => v && !known.has(id)).map(([id, v]) => ({ id, ...v!, label: v!.label || id })),
+  ];
+}
 export type CheckStatus = "ok" | "damage" | "na";
 export const CHECK_STATUS_LABELS: Record<CheckStatus, string> = { ok: "OK", damage: "Avaria", na: "Não tem" };
 export const ACCESSORIES = [
@@ -776,7 +789,8 @@ export const ACCESSORIES = [
   "Pedais de encaixe", "Cadeado", "Bomba", "Carregador da bateria",
 ] as const;
 export interface CheckinInput {
-  items: Partial<Record<CheckinItemId, { status: CheckStatus; note: string }>>;
+  /** label: nome da parte no momento da entrada (o servidor guarda, para a lista poder mudar depois). */
+  items: Partial<Record<CheckinItemId, { status: CheckStatus; note: string; label?: string }>>;
   accessories: string[];
   other_accessories: string;
   /** O que o cliente contou, com as palavras dele (o diagnóstico da oficina é outra coisa). */

@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { HttpError, now, parseBody } from "./http";
 import { requireAdmin } from "./auth";
+import { settingsApi } from "./settings";
 import { authApi } from "./routes/auth";
 import { THUMB_WIDTHS, deleteFiles, getFile, storageStatus } from "./storage";
 import { columns } from "./routes/columns";
@@ -73,6 +74,7 @@ admin.route("/time-off", timeOff);
 admin.route("/exceptions", exceptions);
 admin.route("/follow-ups", followUpsApi);
 admin.route("/metrics", metricsApi);
+admin.route("/settings", settingsApi);
 admin.get("/storage", async (c) => c.json(await storageStatus(c.env)));
 app.route("/api", admin);
 

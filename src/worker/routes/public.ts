@@ -8,10 +8,11 @@
  *   POST /api/public/os/:token/quotes/:rev    o cliente aprova (tudo ou parte) ou recusa o orçamento
  *   GET  /api/public/os/:token/documento?tipo=entrada|os|relatorio|laudo   documentos da OS (sem as fotos da equipe)
  */
+import { getCheckinItems } from "../settings";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
-  CHECKIN_ITEMS, IMAGE_TYPES, OTHER_PREFIX, isOther, otherText, MAX_UPLOAD_BYTES, bikeLabel, parsePage, minToLabel, normalizePhone, visibleQuestions,
+  checkinRows, IMAGE_TYPES, OTHER_PREFIX, isOther, otherText, MAX_UPLOAD_BYTES, bikeLabel, parsePage, minToLabel, normalizePhone, visibleQuestions,
   type AddressValue, type Answer, type AnswerValue, type ColumnRole, type PublicDay, type PublicOrderResult, type PublicOs, type PublicService, type Question,
 } from "../../shared/types";
 import { addDays, assertSlot, availability, bookStatements, dayStart, isDate, isSlotTaken, localParts, type SlotService } from "../agenda";
@@ -412,7 +413,7 @@ publicApi.get("/os/:token", async (c) => {
   if (ck) {
     out.checkin = {
       at: ck.at,
-      damages: CHECKIN_ITEMS.filter((i) => ck.items[i.id]?.status === "damage").map((i) => ({ label: i.label, note: ck.items[i.id]?.note ?? "" })),
+      damages: checkinRows(await getCheckinItems(db), ck.items).filter((i) => i.status === "damage").map((i) => ({ label: i.label, note: i.note })),
       accessories: [...ck.accessories, ...(ck.other_accessories ? [ck.other_accessories] : [])],
     };
   }

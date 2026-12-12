@@ -8,6 +8,7 @@ import {
   type CheckinInput, type CheckinRecord, type DeliveryInput, type DeliveryRecord,
 } from "../shared/types";
 import { HttpError, now } from "./http";
+import { getCheckinItems } from "./settings";
 import { eventStmt } from "./routes/orders";
 import { moveStmts, newAccessToken, roleColumn } from "./quotes";
 
@@ -22,7 +23,17 @@ export async function saveCheckin(db: D1Database, orderId: string, input: Checki
   if (!o) throw new HttpError(404, "Pedido não encontrado.");
   const t = now();
   const before = parseCheckin(o.checkin);
-  const rec: CheckinRecord = { ...input, at: before?.at ?? t, updated_at: t };
+  // Guarda o nome de cada parte (a lista de partes é configurável e pode mudar depois)
+  const defs = await getCheckinItems(db);
+  const byId = new Map(defs.map((d) => [d.id, d]));
+  const items: CheckinInput["items"] = {};
+  for (const [id, v] of Object.entries(input.items)) {
+    const def = byId.get(id);
+    if (!v) continue;
+    if (!def && !before?.items[id]) throw new HttpError(422, "Parte do checklist que não existe mais. Recarregue a página.");
+    items[id] = { status: v.status, note: v.note, label: def?.label ?? before?.items[id]?.label ?? id };
+  }
+  const rec: CheckinRecord = { ...input, items, at: before?.at ?? t, updated_at: t };
   const damages = Object.values(input.items).filter((i) => i?.status === "damage").length;
   const stmts = [
     db.prepare("UPDATE orders SET checkin = ?, checkin_at = ?, access_token = COALESCE(access_token, ?), updated_at = ? WHERE id = ?")

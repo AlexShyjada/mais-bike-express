@@ -9,7 +9,8 @@
  *   Bike recebida (checklist de entrada salvo pela 1ª vez) → cliente, com o comprovante
  *   Entregue               → cliente, com a garantia e a OS
  */
-import { APPOINTMENT_KIND_LABELS, ARRIVAL_LABELS, RETURN_LABELS, addressText, cityLine, formatCep, streetLine, CHECKIN_ITEMS, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS, type Answer, type AddressValue, type Quote, type QuoteLine } from "../../shared/types";
+import { getCheckinItems } from "../settings";
+import { APPOINTMENT_KIND_LABELS, ARRIVAL_LABELS, RETURN_LABELS, addressText, cityLine, formatCep, streetLine, checkinRows, ORDER_LINE_KIND_LABELS, PART_ORIGIN_LABELS, type Answer, type AddressValue, type Quote, type QuoteLine } from "../../shared/types";
 import { isEmail } from "../http";
 import { parseCheckin, parseDelivery } from "../intake";
 import { parseLogistics } from "../logistics";
@@ -338,8 +339,8 @@ export async function notifyCheckin(env: Env, origin: string, orderId: string) {
   const r = await env.DB.prepare("SELECT checkin, access_token FROM orders WHERE id = ?").bind(orderId).first<{ checkin: string | null; access_token: string | null }>();
   const ck = parseCheckin(r?.checkin);
   if (!ck) return;
-  const damages = CHECKIN_ITEMS.filter((i) => ck.items[i.id]?.status === "damage")
-    .map((i) => [i.label, ck.items[i.id]?.note].filter(Boolean).join(": "));
+  const damages = checkinRows(await getCheckinItems(env.DB), ck.items).filter((i) => i.status === "damage")
+    .map((i) => [i.label, i.note].filter(Boolean).join(": "));
   const acc = [...ck.accessories, ...(ck.other_accessories ? [ck.other_accessories] : [])];
   const intro = "Sua bike chegou à oficina. Anotamos como ela chegou e o que ficou com ela. Confira e, se algo estiver diferente, fale com a gente.";
   const m = render({
