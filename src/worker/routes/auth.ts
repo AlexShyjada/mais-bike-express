@@ -19,6 +19,7 @@ import { mailEnabled } from "../email/brevo";
 import { passwordLink, sendPasswordLink } from "../email/access";
 import { HttpError, now, parseBody, uuid } from "../http";
 import { hashPassword, newToken, passwordProblem, tokenHash, verifyPassword } from "../password";
+import { attemptLimit } from "../ratelimit";
 
 export const authApi = new Hono<AppEnv>();
 
@@ -49,7 +50,7 @@ function checkPassword(password: string, mail?: string) {
 
 authApi.get("/state", async (c) => c.json({ setup: await needsSetup(c.env.DB), mail: mailEnabled(c.env) }));
 
-authApi.post("/setup", async (c) => {
+authApi.post("/setup", attemptLimit("setup"), async (c) => {
   const b = await parseBody(c, z.object({
     setup_password: z.string(),
     name: z.string().trim().min(2, "Digite seu nome.").max(80),
@@ -79,7 +80,7 @@ authApi.post("/setup", async (c) => {
   return c.json({ user: publicUser(user!) }, 201);
 });
 
-authApi.post("/login", async (c) => {
+authApi.post("/login", attemptLimit("login"), async (c) => {
   const b = await parseBody(c, z.object({ email, password: z.string().min(1, "Digite a senha.") }));
   const user = await c.env.DB.prepare("SELECT id, name, email, role, platform_admin, password_hash FROM users WHERE email = ? AND active = 1")
     .bind(b.email).first<UserRow>();
@@ -135,7 +136,7 @@ export async function issuePasswordLink(
   return { sent, limited: false, link: null, hours };
 }
 
-authApi.post("/forgot", async (c) => {
+authApi.post("/forgot", attemptLimit("forgot"), async (c) => {
   const b = await parseBody(c, z.object({ email }));
   const user = await c.env.DB.prepare("SELECT id, name, email FROM users WHERE email = ? AND active = 1 AND email NOT LIKE '%.invalid'")
     .bind(b.email).first<{ id: string; name: string; email: string }>();
@@ -181,7 +182,7 @@ authApi.post("/reset", async (c) => {
 });
 
 authApi.post("/password", requireAdmin, async (c) => {
-  const b = await parseBody(c, z.object({ current: z.string(), password: z.string() }));
+  const b = await parseBody(c, z.object({ current: z.string().max(200), password: z.string() }));
   const me = c.get("user");
   const row = await c.env.DB.prepare("SELECT password_hash FROM users WHERE id = ?").bind(me.id).first<{ password_hash: string }>();
   if (!(await verifyPassword(b.current, row?.password_hash))) {

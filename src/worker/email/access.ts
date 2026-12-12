@@ -44,7 +44,12 @@ export async function sendPasswordLink(
     tag: purpose === "reset" ? "senha-redefinir" : "senha-convite",
     ...l,
   });
-  // Sem Brevo configurado (ex.: rodando local), o link aparece no log para dar para testar
-  if (!ok && !env.BREVO_API_KEY) console.log(`[sem e-mail] link de ${purpose} para ${to.email}: ${href}`);
+  // Sem Brevo rodando local, o link aparece no terminal para dar para testar.
+  // Em produção nunca: o log do Worker fica guardado na Cloudflare e o link vale como senha.
+  if (!ok && !env.BREVO_API_KEY && isLocal(origin)) console.log(`[sem e-mail] link de ${purpose} para ${to.email}: ${href}`);
   return ok;
+}
+
+function isLocal(origin: string) {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 }

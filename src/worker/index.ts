@@ -7,6 +7,8 @@ import { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { HttpError, now, parseBody } from "./http";
 import { requireAdmin } from "./auth";
+import { crossSite, securityHeaders } from "./security";
+import { forgetOldAttempts } from "./ratelimit";
 import { authApi } from "./routes/auth";
 import { THUMB_WIDTHS, deleteFiles, getFile, storageStatus } from "./storage";
 import { columns } from "./routes/columns";
@@ -29,11 +31,14 @@ app.onError((err, c) => {
 });
 app.notFound((c) => c.json({ error: "Rota não encontrada." }, 404));
 
+// Cabeçalhos de segurança (HSTS, CSP, anti-iframe…) em toda resposta do Worker
+app.use("*", securityHeaders);
+
 // CSRF: requisições que alteram dados precisam vir da mesma origem
 app.use("*", async (c, next) => {
   if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
     const origin = c.req.header("origin");
-    if (origin && origin !== new URL(c.req.url).origin) throw new HttpError(403, "Origem não permitida.");
+    if (crossSite(c.req.method, c.req.url, origin, c.req.header("sec-fetch-site"))) throw new HttpError(403, "Origem não permitida.");
   }
   await next();
   c.header("x-content-type-options", "nosniff");
@@ -130,5 +135,6 @@ export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(cleanupOrphanUploads(env));
     ctx.waitUntil(forgetOldIps(env));
+    ctx.waitUntil(forgetOldAttempts(env.DB));
   },
 } satisfies ExportedHandler<Env>;

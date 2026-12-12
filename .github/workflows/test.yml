@@ -1,0 +1,31 @@
+# Testes de segurança em todo PR (e na main): sobe o Worker com D1 local e confere cabeçalhos,
+# CSRF e limites de tentativa. Também falha se alguma dependência tiver falha conhecida alta ou crítica.
+name: Testes
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=high --omit=dev
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Banco local e valores de teste (não são os de produção)
+        run: |
+          printf 'ADMIN_PASSWORD=senha-de-instalacao-teste\nSESSION_SECRET=segredo-so-de-teste\n' > .dev.vars
+          npx wrangler d1 migrations apply mais-bike --local
+      - run: npm run test:security
