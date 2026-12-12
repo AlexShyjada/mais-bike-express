@@ -45,7 +45,7 @@ Horários em milissegundos UTC (fuso da oficina: America/Bahia); dinheiro em cen
 
 ```bash
 npm install
-cp .dev.vars.example .dev.vars   # defina ADMIN_PASSWORD
+cp .dev.vars.example .dev.vars   # defina ADMIN_PASSWORD (senha de instalação)
 npm run db:migrate:local
 npm run dev                      # site: http://localhost:5173  · sistema: /painel
 npm run typecheck
@@ -80,7 +80,7 @@ Pode rodar quantas vezes quiser: o que já existe é reaproveitado.
 ### 2. Guardar no GitHub
 No repositório, abra *Settings → Secrets and variables → Actions → New repository secret*:
 - `CLOUDFLARE_API_TOKEN`: o token. Nunca cole em chat, issue ou código.
-- `ADMIN_PASSWORD`: a senha do painel `/painel`.
+- `ADMIN_PASSWORD`: a senha de instalação do painel. Só serve no primeiro acesso, para criar a conta de dono(a); depois cada pessoa entra com e-mail e senha própria (convites em Agenda › Equipe, "Esqueci a senha" por e-mail).
 - `CLOUDFLARE_ACCOUNT_ID` (opcional): só se o token enxergar mais de uma conta.
 - `BREVO_API_KEY` (opcional): e-mails. Ver [E-mails (Brevo)](#e-mails-brevo).
 

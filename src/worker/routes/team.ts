@@ -17,6 +17,8 @@ import { parseLogistics } from "../logistics";
 import type { AppEnv } from "../env";
 import { addDays, dayStart, isDate, localParts, weekdayOf } from "../agenda";
 import { HttpError, now, parseBody, uuid } from "../http";
+import { mailEnabled } from "../email/brevo";
+import { issuePasswordLink } from "./auth";
 
 export const agenda = new Hono<AppEnv>();
 export const team = new Hono<AppEnv>();
@@ -110,7 +112,11 @@ team.get("/", async (c) => {
   const t = now();
   const today = localParts(t).date;
   const [users, sched, off, exc, cals] = await db.batch([
-    db.prepare("SELECT id, name, role, active FROM users ORDER BY active DESC, name"),
+    db.prepare(
+      `SELECT u.id, u.name, u.role, u.active, u.email, u.password_hash IS NOT NULL AS has_password, u.last_login_at,
+         EXISTS (SELECT 1 FROM password_tokens t WHERE t.user_id = u.id AND t.purpose = 'invite' AND t.used_at IS NULL AND t.expires_at > ?1) AS invited
+       FROM users u ORDER BY u.active DESC, u.name`
+    ).bind(t),
     db.prepare("SELECT user_id, calendar_id, weekday, starts_min, ends_min FROM staff_schedules ORDER BY weekday, starts_min"),
     db.prepare("SELECT id, user_id, starts_at, ends_at, reason FROM staff_time_off WHERE ends_at > ? ORDER BY starts_at").bind(t),
     db.prepare("SELECT id, calendar_id, date, opens_min, closes_min, reason FROM schedule_exceptions WHERE date >= ? ORDER BY date").bind(today),
@@ -118,12 +124,17 @@ team.get("/", async (c) => {
   ]);
   type S = { user_id: string; calendar_id: string; weekday: number; starts_min: number; ends_min: number };
   const data: TeamData = {
-    staff: (users.results as { id: string; name: string; role: StaffRole; active: number }[]).map((u) => {
+    staff: (users.results as { id: string; name: string; role: StaffRole; active: number; email: string; has_password: number; last_login_at: number | null; invited: number }[]).map((u) => {
       const schedules: StaffMember["schedules"] = {};
       for (const s of (sched.results as S[]).filter((s) => s.user_id === u.id)) {
         (schedules[s.calendar_id] ??= []).push({ weekday: s.weekday, starts_min: s.starts_min, ends_min: s.ends_min });
       }
-      return { id: u.id, name: u.name, role: u.role, active: !!u.active, schedules, time_off: (off.results as TimeOff[]).filter((o) => o.user_id === u.id) };
+      const access: StaffMember["access"] = {
+        email: u.email.endsWith(".invalid") ? null : u.email,
+        status: u.has_password ? "active" : u.invited ? "invited" : "none",
+        last_login_at: u.last_login_at,
+      };
+      return { id: u.id, name: u.name, role: u.role, active: !!u.active, access, schedules, time_off: (off.results as TimeOff[]).filter((o) => o.user_id === u.id) };
     }),
     exceptions: exc.results as ScheduleException[],
     calendars: cals.results as { id: string; name: string }[],
@@ -158,6 +169,38 @@ team.patch("/:id", async (c) => {
     upcoming = row?.n ?? 0;
   }
   return c.json({ ok: true, upcoming });
+});
+
+// ---------- Acesso ao painel: convite por e-mail (a pessoa cria a própria senha) e remoção do acesso
+team.post("/:id/access", async (c) => {
+  const b = await parseBody(c, z.object({ email: z.string().trim().toLowerCase().email("Digite um e-mail válido.").max(200) }));
+  const db = c.env.DB;
+  const id = c.req.param("id");
+  const user = await db.prepare("SELECT id, name, active FROM users WHERE id = ?").bind(id).first<{ id: string; name: string; active: number }>();
+  if (!user) throw new HttpError(404, "Profissional não encontrado.");
+  if (!user.active) throw new HttpError(422, "Reative o profissional antes de liberar o acesso.");
+  const taken = await db.prepare("SELECT id FROM users WHERE email = ? AND id <> ?").bind(b.email, id).first();
+  if (taken) throw new HttpError(409, "Este e-mail já é de outra pessoa da equipe.", { fields: { email: "Este e-mail já é de outra pessoa da equipe." } });
+  await db.prepare("UPDATE users SET email = ?, updated_at = ? WHERE id = ?").bind(b.email, now(), id).run();
+  const r = await issuePasswordLink(c.env, c.req.url, { id, name: user.name, email: b.email }, "invite", c.get("user").name);
+  if (r.limited) throw new HttpError(429, "Já mandamos alguns convites nesta última hora. Tente de novo mais tarde.");
+  return c.json({ sent: r.sent, mail: mailEnabled(c.env) });
+});
+
+team.delete("/:id/access", async (c) => {
+  const id = c.req.param("id");
+  if (id === c.get("user").id) throw new HttpError(422, "Você não pode tirar o seu próprio acesso.");
+  const db = c.env.DB;
+  const owners = await db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND active = 1 AND password_hash IS NOT NULL AND id <> ?").bind(id).first<{ n: number }>();
+  const target = await db.prepare("SELECT role FROM users WHERE id = ?").bind(id).first<{ role: string }>();
+  if (!target) throw new HttpError(404, "Profissional não encontrado.");
+  if (target.role === "owner" && !owners?.n) throw new HttpError(422, "Precisa ficar pelo menos um dono(a) com acesso.");
+  // Sem senha a sessão dele para de valer na hora (a assinatura do cookie depende do hash)
+  await db.batch([
+    db.prepare("UPDATE users SET password_hash = NULL, updated_at = ? WHERE id = ?").bind(now(), id),
+    db.prepare("UPDATE password_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(now(), id),
+  ]);
+  return c.json({ ok: true });
 });
 
 const minute = z.number().int().min(0).max(DAY_MIN);

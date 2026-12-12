@@ -15,13 +15,13 @@
 
 .sheet {
   width: 100%; max-width: 640px; max-height: 92dvh; margin: auto auto 0;
-  border-radius: var(--m3-r-xl) var(--m3-r-xl) 0 0; background: var(--m3-surface-container-low);
+  border-radius: var(--m3-r-xl) var(--m3-r-xl) 0 0; background: var(--m3-surface-container-low); --float-label-bg: var(--m3-surface-container-low);
 }
 .sheet[open] { animation: slideUp 350ms var(--m3-ease); }
 
 .basic {
   width: calc(100% - 48px); max-width: 560px; margin: auto;
-  border-radius: var(--m3-r-xl); background: var(--m3-surface-container-high);
+  border-radius: var(--m3-r-xl); background: var(--m3-surface-container-high); --float-label-bg: var(--m3-surface-container-high);
 }
 .basic[open] { animation: fadeScale 250ms var(--m3-ease); }
 

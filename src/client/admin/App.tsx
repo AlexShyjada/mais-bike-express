@@ -8,6 +8,8 @@ import { ErrorState } from "../ui/Feedback";
 import { Spinner } from "../ui/Button";
 import { qk, setSession } from "./queries";
 import { LoginPage } from "./LoginPage";
+import { NewPasswordPage } from "./auth/NewPasswordPage";
+import type { SessionUser } from "../../shared/types";
 import { Shell } from "./Shell";
 import { OrdersPage } from "./orders/OrdersPage";
 import { ServicesPage } from "./services/ServicesPage";
@@ -35,26 +37,28 @@ function AuthGate() {
   const qc = useQueryClient();
   const me = useQuery({
     queryKey: qk.me,
-    queryFn: () => api("/api/auth/me").then(() => true).catch((e) => {
-      if (e instanceof ApiError && e.status === 401) return false;
+    queryFn: () => api<{ user: SessionUser }>("/api/auth/me").then((r) => r.user).catch((e) => {
+      if (e instanceof ApiError && e.status === 401) return null;
       throw e;
     }),
     staleTime: Infinity,
   });
 
   useEffect(() => {
-    const onExpired = () => setSession(qc, false);
+    const onExpired = () => setSession(qc, null);
     window.addEventListener("auth:required", onExpired);
     return () => window.removeEventListener("auth:required", onExpired);
   }, [qc]);
 
   if (me.isPending) return <div style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}><Spinner label="Carregando" /></div>;
   if (me.isError) return <ErrorState error={me.error} onRetry={() => me.refetch()} />;
-  if (!me.data) return <LoginPage onSuccess={() => setSession(qc, true)} />;
+  if (!me.data) return <LoginPage onSuccess={(user) => { setSession(qc, user); if (location.search) history.replaceState(null, "", location.pathname); }} />;
   return <Outlet />;
 }
 
 const router = createBrowserRouter([
+  // Link do e-mail (esqueci a senha / convite): abre sem estar logado
+  { path: "nova-senha", element: <NewPasswordPage /> },
   {
     element: <AuthGate />,
     children: [

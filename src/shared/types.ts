@@ -622,11 +622,15 @@ export interface ScheduleException {
 }
 export interface StaffMember {
   id: string; name: string; role: StaffRole; active: boolean;
+  /** Acesso ao painel: e-mail (null = sem e-mail real), convite pendente ou senha criada. */
+  access: { email: string | null; status: "none" | "invited" | "active"; last_login_at: number | null };
   /** Escala semanal por agenda (calendar_id → turnos). */
   schedules: Record<string, ShiftRow[]>;
   /** Folgas que ainda não terminaram. */
   time_off: TimeOff[];
 }
+export interface SessionUser { id: string; name: string; email: string; role: StaffRole }
+
 export interface TeamData { staff: StaffMember[]; exceptions: ScheduleException[]; calendars: { id: string; name: string }[] }
 
 export interface AgendaAppointment {

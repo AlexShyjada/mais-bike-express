@@ -1,6 +1,12 @@
+/**
+ * Sessão do painel por pessoa: cookie "uid.exp.assinatura" (HMAC com SESSION_SECRET).
+ * A assinatura também cobre o hash da senha atual: trocar a senha (ou redefinir pelo e-mail)
+ * encerra as sessões abertas em outros aparelhos.
+ */
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
-import type { AppEnv, Env } from "./env";
+import type { StaffRole } from "../shared/types";
+import type { AppEnv, Env, SessionUser } from "./env";
 import { HttpError, b64url, b64urlDecode, now, sha256 } from "./http";
 
 const COOKIE = "maisbike_session";
@@ -9,12 +15,13 @@ const enc = new TextEncoder();
 
 async function hmacKey(env: Env) {
   const secret = env.SESSION_SECRET || env.ADMIN_PASSWORD;
-  if (!secret) throw new HttpError(500, "Configure ADMIN_PASSWORD (wrangler secret put ADMIN_PASSWORD).");
+  if (!secret) throw new HttpError(500, "Configure SESSION_SECRET (wrangler secret put SESSION_SECRET).");
   return crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-export async function passwordMatches(input: string, env: Env) {
-  if (!env.ADMIN_PASSWORD) throw new HttpError(500, "ADMIN_PASSWORD não configurada.");
+/** Senha de instalação (secret ADMIN_PASSWORD): só serve para criar a primeira conta. */
+export async function setupPasswordMatches(input: string, env: Env) {
+  if (!env.ADMIN_PASSWORD) return false;
   const [a, b] = await Promise.all([
     crypto.subtle.digest("SHA-256", enc.encode(input)),
     crypto.subtle.digest("SHA-256", enc.encode(env.ADMIN_PASSWORD)),
@@ -22,10 +29,12 @@ export async function passwordMatches(input: string, env: Env) {
   return crypto.subtle.timingSafeEqual(a, b);
 }
 
-export async function startSession(c: Context<AppEnv>) {
+const payload = (uid: string, exp: string, passwordHash: string) => enc.encode(`${uid}.${exp}.${passwordHash}`);
+
+export async function startSession(c: Context<AppEnv>, user: { id: string; password_hash: string }) {
   const exp = String(Math.floor(now() / 1000) + TTL_S);
-  const sig = await crypto.subtle.sign("HMAC", await hmacKey(c.env), enc.encode(exp));
-  setCookie(c, COOKIE, `${exp}.${b64url(sig)}`, {
+  const sig = await crypto.subtle.sign("HMAC", await hmacKey(c.env), payload(user.id, exp, user.password_hash));
+  setCookie(c, COOKIE, `${user.id}.${exp}.${b64url(sig)}`, {
     path: "/",
     httpOnly: true,
     sameSite: "Strict",
@@ -38,20 +47,26 @@ export function endSession(c: Context<AppEnv>) {
   deleteCookie(c, COOKIE, { path: "/" });
 }
 
-async function isAuthenticated(c: Context<AppEnv>) {
+async function sessionUser(c: Context<AppEnv>): Promise<SessionUser | null> {
   const value = getCookie(c, COOKIE);
-  if (!value) return false;
-  const [exp, sig] = value.split(".");
-  if (!exp || !sig || Number(exp) * 1000 < now()) return false;
+  if (!value) return null;
+  const [uid, exp, sig] = value.split(".");
+  if (!uid || !exp || !sig || Number(exp) * 1000 < now()) return null;
+  const row = await c.env.DB.prepare("SELECT id, name, email, role, password_hash FROM users WHERE id = ? AND active = 1")
+    .bind(uid).first<{ id: string; name: string; email: string; role: StaffRole; password_hash: string | null }>();
+  if (!row?.password_hash) return null;
   try {
-    return await crypto.subtle.verify("HMAC", await hmacKey(c.env), b64urlDecode(sig), enc.encode(exp));
+    const ok = await crypto.subtle.verify("HMAC", await hmacKey(c.env), b64urlDecode(sig), payload(uid, exp, row.password_hash));
+    return ok ? { id: row.id, name: row.name, email: row.email, role: row.role } : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (!(await isAuthenticated(c))) throw new HttpError(401, "Faça login para continuar.");
+  const user = await sessionUser(c);
+  if (!user) throw new HttpError(401, "Faça login para continuar.");
+  c.set("user", user);
   await next();
 };
 

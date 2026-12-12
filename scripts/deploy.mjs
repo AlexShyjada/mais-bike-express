@@ -186,7 +186,7 @@ if (process.env.ADMIN_PASSWORD) {
   wrangler(["secret", "put", "ADMIN_PASSWORD", "--name", WORKER], { input: process.env.ADMIN_PASSWORD });
   console.log("  ADMIN_PASSWORD atualizado.");
 } else if (!existing.includes("ADMIN_PASSWORD")) {
-  fail("O site está no ar, mas o painel não tem senha. Adicione o secret ADMIN_PASSWORD no GitHub e rode o deploy de novo.");
+  fail("O site está no ar, mas o painel não tem senha de instalação (primeiro acesso). Adicione o secret ADMIN_PASSWORD no GitHub e rode o deploy de novo.");
 }
 
 console.log(`\n✔ No ar${domain ? `: https://${domain}` : " (endereço *.workers.dev acima)"}. Painel em /painel.\n`);
