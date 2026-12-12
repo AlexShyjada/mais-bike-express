@@ -267,3 +267,15 @@
 .sinceService { margin: 0; font-size: var(--fs-sm); }
 .sinceService strong { font-size: var(--fs-md); }
 @media (min-width: 744px) { .returns { padding: 0 var(--s-6) var(--s-6) 0; } }
+
+/* Clientes: Precisam voltar | Todos (segmented control, Atlassian/M3) */
+.viewSwitch { display: inline-flex; justify-self: start; padding: 2px; gap: 2px; border-radius: var(--r-sm); background: var(--m3-surface-container-high); }
+.viewSwitch button {
+  display: inline-flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 0 var(--s-3); border: 0; border-radius: calc(var(--r-sm) - 2px);
+  background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer;
+}
+.viewSwitch button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.viewSwitch button span { font-variant-numeric: tabular-nums; color: var(--text-secondary); font-weight: 500; }
+.viewSwitch button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.tags { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.tags:empty { display: none; }
