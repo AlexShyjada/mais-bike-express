@@ -155,7 +155,7 @@ function Sent({ email, mail, onBack }: { email: string; mail: boolean; onBack: (
       {!mail && (
         <p className={s.notice} role="status">
           <Icon name="alert" size={18} />
-          <span>O envio de e-mail ainda não foi configurado na oficina. Peça ao dono(a) para mandar um convite pela tela Equipe.</span>
+          <span>O envio de e-mail ainda não foi configurado. Peça ao dono(a) da oficina ou ao Adm Master um link de redefinição pela aba Equipe.</span>
         </p>
       )}
       <p className={s.hint}>
@@ -170,7 +170,7 @@ function Sent({ email, mail, onBack }: { email: string; mail: boolean; onBack: (
   );
 }
 
-/** Primeiro acesso: enquanto ninguém tem senha, a senha de instalação (ADMIN_PASSWORD) cria a conta de dono(a). */
+/** Primeiro acesso: enquanto ninguém tem senha, a senha de instalação (ADMIN_PASSWORD) cria a conta de Adm Master. */
 function SetupForm({ onSuccess }: { onSuccess: (u: SessionUser) => void }) {
   const [v, setV] = useState({ setup_password: "", name: "", email: "", password: "" });
   const [errors, setErrors] = useState<Partial<Record<keyof typeof v | "form", string>>>({});
@@ -204,7 +204,7 @@ function SetupForm({ onSuccess }: { onSuccess: (u: SessionUser) => void }) {
     <form onSubmit={submit} noValidate className={s.form}>
       <AuthHeader
         title="Primeiro acesso"
-        text="Crie a conta de dono(a) da oficina. Depois você convida a equipe em Agenda › Equipe."
+        text="Crie a conta de Adm Master da plataforma. Depois você cadastra o dono(a) da oficina e a equipe na aba Equipe."
       />
       <div className={s.fields}>
         <PasswordField
