@@ -11,7 +11,8 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS as DndCSS } from "@dnd-kit/utilities";
-import { APPOINTMENT_KIND_LABELS, formatPhone, type Column, type ColumnColor, type OrderSummary } from "../../../shared/types";
+import { Link } from "react-router";
+import { APPOINTMENT_KIND_LABELS, type Column, type ColumnColor, type OrderSummary } from "../../../shared/types";
 import { fmtDateTime, fmtSlot, relTime } from "../../lib/format";
 import { colorVar, Dot } from "../../ui/Chip";
 import { Icon } from "../../ui/Icon";
@@ -29,6 +30,8 @@ interface Props {
   onOpen: (id: string) => void;
   /** Soltou o cartão: nova etapa (se mudou) e posição entre os vizinhos */
   onMove: (id: string, move: { column_id?: string; position: number }) => void;
+  /** Link "Editar etapas" no menu "…" de cada coluna */
+  stagesHref?: string;
 }
 
 // Colisão: primeiro onde o ponteiro está (bom para colunas vazias), senão o canto mais próximo (teclado)
@@ -37,7 +40,7 @@ const collision: CollisionDetection = (args) => {
   return hits.length ? hits : closestCorners(args);
 };
 
-export function Board({ columns, orders, totals, filtering, onOpen, onMove }: Props) {
+export function Board({ columns, orders, totals, filtering, onOpen, onMove, stagesHref }: Props) {
   const boardRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const [activeCol, setActiveCol] = useState<string | undefined>(columns[0]?.id);
@@ -191,7 +194,7 @@ export function Board({ columns, orders, totals, filtering, onOpen, onMove }: Pr
       >
         <div className={s.board} ref={boardRef} data-dragging={!!activeId} aria-label="Quadro de pedidos">
           {columns.map((c) => (
-            <BoardColumn key={c.id} column={c} ids={items[c.id] ?? []} total={totals.get(c.id) ?? 0} filtering={filtering} byId={byId}
+            <BoardColumn key={c.id} column={c} ids={items[c.id] ?? []} total={totals.get(c.id) ?? 0} filtering={filtering} byId={byId} stagesHref={stagesHref}
               onOpen={(id) => !justDragged.current && onOpen(id)} />
           ))}
         </div>
@@ -203,8 +206,8 @@ export function Board({ columns, orders, totals, filtering, onOpen, onMove }: Pr
   );
 }
 
-function BoardColumn({ column, ids, total, filtering, byId, onOpen }: {
-  column: Column; ids: string[]; total: number; filtering: boolean; byId: Map<string, OrderSummary>; onOpen: (id: string) => void;
+function BoardColumn({ column, ids, total, filtering, byId, onOpen, stagesHref }: {
+  column: Column; ids: string[]; total: number; filtering: boolean; byId: Map<string, OrderSummary>; onOpen: (id: string) => void; stagesHref?: string;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const count = filtering ? `${ids.length} de ${total}` : String(ids.length);
@@ -215,10 +218,11 @@ function BoardColumn({ column, ids, total, filtering, byId, onOpen }: {
         <Dot color={column.color} />
         <h2 className={s.columnName} id={headingId}>{column.name}</h2>
         <span className={s.columnCount}>{count}<span className="sr-only"> pedidos</span></span>
+        {stagesHref && <ColumnMenu name={column.name} href={stagesHref} />}
       </header>
       <SortableContext id={column.id} items={ids} strategy={verticalListSortingStrategy}>
         <ul ref={setNodeRef} className={s.list} data-over={isOver} role="list">
-          {ids.length === 0 && <li className={s.empty}>{filtering ? "Nenhum resultado" : "Sem pedidos"}</li>}
+          {ids.length === 0 && <li className={s.empty}>{filtering ? "Nenhum resultado nesta etapa" : "Nenhum pedido nesta etapa"}</li>}
           {ids.map((id) => {
             const o = byId.get(id);
             return o ? <SortableCard key={id} o={o} color={column.color} columnName={column.name} onOpen={onOpen} /> : null;
@@ -231,27 +235,53 @@ function BoardColumn({ column, ids, total, filtering, byId, onOpen }: {
 
 type ViewProps = HTMLAttributes<HTMLDivElement> & { o: OrderSummary; color: ColumnColor; overlay?: boolean };
 
+const initials = (name: string) => name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+
+/** Cartão (Papeloteca): título, cliente com avatar, chip e data relativa. */
 const CardView = forwardRef<HTMLDivElement, ViewProps>(function CardView({ o, color, overlay, className, ...rest }, ref) {
+  const chip = o.appointment
+    ? <span className={s.cardChip} data-status={o.appointment.status}><Icon name="calendar" size={12} />{APPOINTMENT_KIND_LABELS[o.appointment.kind]} {fmtSlot(o.appointment.starts_at)}</span>
+    : o.district ? <span className={s.cardChip}>{o.district}</span> : null;
   return (
     <div ref={ref} className={[s.card, overlay && s.overlay, className].filter(Boolean).join(" ")} style={colorVar(color)} {...rest}>
-      <span className={s.bar} aria-hidden="true" />
-      <div className={s.cardTop}><span className={s.num}>#{o.number}</span><span title={fmtDateTime(o.created_at)}>{relTime(o.created_at)}</span></div>
-      <div className={s.cardTitle}>{o.customer_name}</div>
-      <div className={s.cardClient}>{o.bike_label || formatPhone(o.customer_phone)}</div>
-      {(o.appointment || o.district || o.image_count > 0) && (
-        <div className={s.meta}>
-          {o.appointment && (
-            <span className={s.appt} data-status={o.appointment.status}>
-              <Icon name="calendar" size={14} />{APPOINTMENT_KIND_LABELS[o.appointment.kind]} {fmtSlot(o.appointment.starts_at)}
-            </span>
-          )}
-          {o.district && <span>{o.district}</span>}
-          {o.image_count > 0 && <span><Icon name="image" size={14} />{o.image_count}<span className="sr-only"> fotos</span></span>}
+      <div className={s.cardTitle}>{o.bike_label || `Pedido #${o.number}`}</div>
+      <div className={s.cardClient}><span className={s.cardAvatar} aria-hidden="true">{initials(o.customer_name)}</span>{o.customer_name}</div>
+      <div className={s.meta}>
+        <span className={s.cardNum}>#{o.number}</span>
+        {chip}
+        {o.image_count > 0 && <span className={s.cardPhotos}><Icon name="image" size={12} />{o.image_count}<span className="sr-only"> fotos</span></span>}
+        <span className={s.cardDate} title={fmtDateTime(o.created_at)}>{relTime(o.created_at)}</span>
+      </div>
+    </div>
+  );
+});
+
+/** Menu "…" da coluna: atalho para as etapas do serviço (as etapas vivem dentro de cada serviço). */
+function ColumnMenu({ name, href }: { name: string; href: string }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && (setOpen(false), wrap.current?.querySelector<HTMLElement>("button")?.focus());
+    document.addEventListener("click", onDoc);
+    document.addEventListener("keydown", onKey);
+    wrap.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    return () => { document.removeEventListener("click", onDoc); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+  return (
+    <div className={s.colMenuWrap} ref={wrap}>
+      <button type="button" className={s.colMenuBtn} aria-label={`Opções da etapa ${name}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name="more" size={18} />
+      </button>
+      {open && (
+        <div className={s.colMenu} role="menu">
+          <Link role="menuitem" to={href} className={s.colMenuItem}><Icon name="columns" size={16} />Editar etapas deste quadro</Link>
         </div>
       )}
     </div>
   );
-});
+}
 
 function SortableCard({ o, color, columnName, onOpen }: { o: OrderSummary; color: ColumnColor; columnName: string; onOpen: (id: string) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({

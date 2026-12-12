@@ -1,14 +1,15 @@
 /**
- * Pedidos — mesma estrutura do Quadro da Papeloteca: barra de busca + filtro em chip + "Etapas" no topo,
- * quadro de largura total logo abaixo (colunas sempre visíveis, mesmo vazias) e FAB "Enviar formulário" no celular.
- * Cada serviço tem o seu quadro: o filtro em chip escolhe qual. URL: ?servico=<slug>&pedido=<id>.
+ * Pedidos — mesma estrutura do Quadro da Papeloteca: cabeçalho (título, contagem, "Enviar formulário"),
+ * abas, busca e quadro com colunas na altura da tela (sempre visíveis, mesmo vazias). FAB no celular.
+ * Cada serviço tem o seu quadro: as abas escolhem qual. URL: ?servico=<slug>&pedido=<id>.
  */
 import { useDeferredValue, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { OrderSummary } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
-import { Fab } from "../../ui/Button";
-import { chipClass, ChipSelect } from "../../ui/Chip";
+import { Button, Fab } from "../../ui/Button";
+import { PageHeader } from "../Shell";
+import { chipClass } from "../../ui/Chip";
 import { EmptyState, ErrorState, Skeleton } from "../../ui/Feedback";
 import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/Toast";
@@ -58,7 +59,10 @@ export function OrdersPage() {
     return t;
   }, [services.data, all]);
 
-  const tab = tabs.find((t) => t.key === params.get("servico")) ?? tabs[0];
+  const tab = tabs.find((t) => t.key === params.get("servico")) ?? tabs.find((t) => countBy.get(t.id)) ?? tabs[0];
+  // Abas só para serviços com pedidos (e o aberto); os demais ficam em "Outros serviços", para não virar uma fila de 30 abas
+  const shown = tabs.filter((t) => t.key === tab?.key || countBy.get(t.id));
+  const others = tabs.filter((t) => !shown.includes(t));
   const setTab = (key: string) => setParams((p) => { p.set("servico", key); return p; }, { replace: true });
 
   const cols = useMemo(() => (columns.data ?? []).filter((c) => c.service_id === (tab?.id ?? null)), [columns.data, tab]);
@@ -85,25 +89,45 @@ export function OrdersPage() {
   const error = orders.error ?? columns.error ?? services.error;
   if (error) return <ErrorState error={error} onRetry={() => { orders.refetch(); columns.refetch(); services.refetch(); }} />;
 
+  const total = all.length;
+
   return (
     <>
-      <h1 className="sr-only">Quadro de pedidos</h1>
-      <div className={s.toolbar}>
-        <form className={s.search} role="search" onSubmit={(e) => e.preventDefault()}>
-          <Icon name="search" />
-          <label className="sr-only" htmlFor="q">Buscar pedidos</label>
-          <input id="q" type="search" placeholder="Nº, cliente, telefone ou bairro" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
-          <span className={s.searchGo} aria-hidden="true"><Icon name="search" size={16} /></span>
-        </form>
-        {tab && (
-          <div className={s.filters}>
-            <label className="sr-only" htmlFor="service-filter">Quadro do serviço</label>
-            <ChipSelect id="service-filter" value={tab.key} onChange={(e) => setTab(e.target.value)}>
-              {tabs.map((t) => <option key={t.key} value={t.key}>{t.name} ({countBy.get(t.id) ?? 0})</option>)}
-            </ChipSelect>
-            {tab.id && <Link to={`/servicos/${tab.id}?aba=config#etapas`} className={`${chipClass} ${s.manageLink}`}><Icon name="columns" size={16} />Etapas deste quadro</Link>}
-          </div>
+      <div className={s.head}>
+        <PageHeader
+          title="Pedidos"
+          text={`${total} ${total === 1 ? "pedido" : "pedidos"}`}
+          action={<Button size="sm" icon="share" onClick={() => setSharing(true)}>Enviar formulário</Button>}
+        />
+
+        {/* Abas: um quadro por serviço (no lugar das abas Quadro/Clientes da Papeloteca) */}
+        {tabs.length > 0 && (
+          <nav className={s.serviceTabs} aria-label="Quadro do serviço">
+            {shown.map((t) => (
+              <button key={t.key} type="button" className={s.serviceTab} aria-current={t.key === tab?.key ? "page" : undefined} onClick={() => setTab(t.key)}>
+                <Icon name="bike" size={18} />
+                {t.name}
+                <span className={s.tabBadge}>{countBy.get(t.id) ?? 0}<span className="sr-only"> pedidos</span></span>
+              </button>
+            ))}
+            {others.length > 0 && (
+              <span className={s.moreTabs}>
+                <label className="sr-only" htmlFor="more-services">Outros serviços</label>
+                <select id="more-services" value="" onChange={(e) => e.target.value && setTab(e.target.value)}>
+                  <option value="">Outros serviços ({others.length})</option>
+                  {others.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
+                </select>
+                <Icon name="down" size={16} />
+              </span>
+            )}
+          </nav>
         )}
+
+        <form className={s.search} role="search" onSubmit={(e) => e.preventDefault()}>
+          <Icon name="search" size={18} />
+          <label className="sr-only" htmlFor="q">Buscar pedidos</label>
+          <input id="q" type="search" placeholder="Buscar por pedido, cliente ou bairro" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" enterKeyHint="search" />
+        </form>
       </div>
 
       {otherHits.length > 0 && (
@@ -124,6 +148,7 @@ export function OrdersPage() {
       ) : (
         <Board
           key={tab.key}
+          stagesHref={tab.id ? `/servicos/${tab.id}?aba=config#etapas` : undefined}
           columns={cols}
           orders={tabOrders}
           totals={totals}

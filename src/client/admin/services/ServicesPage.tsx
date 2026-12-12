@@ -20,7 +20,7 @@ export function ServicesPage() {
   const services = useServices();
   const share = useShareLink();
   const [creating, setCreating] = useState(false);
-  const newBtn = <Button icon="plus" onClick={() => setCreating(true)}>Novo serviço</Button>;
+  const newBtn = <Button size="sm" icon="plus" onClick={() => setCreating(true)}>Novo serviço</Button>;
 
   return (
     <>
