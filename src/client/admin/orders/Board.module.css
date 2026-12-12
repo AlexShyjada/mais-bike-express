@@ -31,8 +31,24 @@
 .serviceTab[aria-current="page"] .tabBadge { background: var(--accent); color: var(--on-accent); }
 
 /* "Outros serviços": select nativo com cara de aba (acessível e com a lista do sistema no celular) */
-/* Retornos: fica por último, separado das abas de serviço */
-.returnsTab { margin-left: auto; }
+/* Filtro por serviço (select nativo: busca por digitação no desktop, roda de opções no celular) */
+.filterDesktop { display: none; margin-left: auto; align-self: center; }
+.filterMobile { margin-top: calc(-1 * var(--s-1)); }
+.filterMobile .serviceFilter { width: 100%; height: 48px; border-radius: var(--r-pill); padding: 0 var(--s-4); }
+.filterMobile .serviceFilter select { flex: 1; max-width: none; }
+@media (min-width: 744px) { .filterDesktop { display: inline-flex; } .filterMobile { display: none; } }
+.serviceFilter {
+  position: relative; flex: none; align-self: center; display: inline-flex; align-items: center; gap: 6px;
+  height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--text-secondary);
+}
+.serviceFilter:hover { border-color: var(--text); color: var(--text); }
+.serviceFilter:focus-within { outline: 2px solid var(--text); outline-offset: 1px; }
+.serviceFilter select {
+  -webkit-appearance: none; appearance: none; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 600;
+  field-sizing: content; max-width: 260px; padding-right: 2px; cursor: pointer; outline: none;
+}
+.serviceFilterOn { border-color: var(--text); background: var(--accent-soft, var(--surface)); }
+.serviceFilter option { color: var(--text); background: var(--surface); }
 .tabBadgeAlert { background: var(--error); color: #fff; }
 .serviceTab[aria-current="page"] .tabBadgeAlert { background: var(--error); color: #fff; }
 

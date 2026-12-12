@@ -6,7 +6,7 @@
  * A mensagem do WhatsApp já vem escrita; depois a equipe marca "Avisei", adia ou descarta.
  */
 import { Link } from "react-router";
-import { FOLLOW_UP_DEFAULTS, FOLLOW_UP_KIND_LABELS, type FollowUp, type FollowUpAction, type FollowUpKind, type ReturnItem } from "../../../shared/types";
+import { FOLLOW_UP_DEFAULTS, FOLLOW_UP_KIND_LABELS, type FollowUp, type FollowUpAction, type FollowUpKind, type ReturnItem, type CustomerRow } from "../../../shared/types";
 import { SHOP } from "../../../shared/shop";
 import { errorMessage } from "../../lib/api";
 import { fmtDate, fmtIsoDate, waLink } from "../../lib/format";
@@ -15,7 +15,7 @@ import { EmptyState, ErrorState, Skeleton } from "../../ui/Feedback";
 import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
-import { useFollowUps, useRecordFollowUp, useReturns } from "../queries";
+import { useCustomers, useFollowUps, useRecordFollowUp, useReturns } from "../queries";
 import s from "./Orders.module.css";
 
 const KINDS: FollowUpKind[] = ["pickup", "recommendation", "revision"];
@@ -95,20 +95,75 @@ function since(ms: number) {
   return `há ${y} ${y === 1 ? "ano" : "anos"}${rm ? ` e ${rm} ${rm === 1 ? "mês" : "meses"}` : ""}`;
 }
 
-/** Aba Retornos do quadro: clientes com itens em Atenção/Urgente para voltar, atrasados primeiro. */
-export function ReturnsView({ onOpen }: { onOpen: (id: string) => void }) {
-  const q = useReturns();
-  const list = q.data ?? [];
-  if (q.isPending) return <Skeleton style={{ height: 240 }} />;
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  if (!list.length) return <EmptyState icon="bell" title="Nenhum cliente para retornar" text="Quando o técnico marcar um item do checklist em Atenção ou Urgente, o cliente aparece aqui com a data para voltar." />;
+const norm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/**
+ * Aba Clientes de Pedidos. Duas visões (segmented control):
+ *  - Precisam voltar: itens que o técnico marcou em Atenção/Urgente (ou recusados), atrasados primeiro;
+ *  - Todos: cada cliente com há quanto tempo está sem serviço, para o operador oferecer uma revisão.
+ */
+export function CustomersView({ view, query, onView, onOpen }: { view: "voltar" | "todos"; query: string; onView: (v: "voltar" | "todos") => void; onOpen: (id: string) => void }) {
+  const r = useReturns();
+  const c = useCustomers();
+  const q = norm(query.trim());
+  const returns = (r.data ?? []).filter((x) => !q || norm([x.customer_name, x.customer_phone, x.bike_label ?? "", `#${x.number}`].join(" ")).includes(q));
+  const all = (c.data ?? []).filter((x) => !q || norm([x.name, x.phone, x.email ?? "", ...x.bikes].join(" ")).includes(q));
+  const cur = view === "voltar" ? r : c;
   return (
     <div className={s.returns}>
-      <p className={s.muted}>Itens que o técnico marcou em Atenção ou Urgente (ou que o cliente recusou no orçamento), de bikes que ainda não voltaram. A data vem do checklist; sem data, sugerimos {FOLLOW_UP_DEFAULTS.urgent_days} dias depois da entrega para urgente e {FOLLOW_UP_DEFAULTS.attention_days} dias para atenção.</p>
-      <ul className={`${s.fuList} ${s.returnsGrid}`}>
-        {list.map((r) => <Item key={r.order_id} f={r} onOpen={() => onOpen(r.order_id)} />)}
-      </ul>
+      <div className={s.viewSwitch} role="tablist" aria-label="Clientes">
+        <button type="button" role="tab" aria-selected={view === "voltar"} onClick={() => onView("voltar")}>Precisam voltar <span>{r.data?.length ?? "…"}</span></button>
+        <button type="button" role="tab" aria-selected={view === "todos"} onClick={() => onView("todos")}>Todos os clientes <span>{c.data?.length ?? "…"}</span></button>
+      </div>
+      {cur.isPending ? <Skeleton style={{ height: 240 }} />
+        : cur.isError ? <ErrorState error={cur.error} onRetry={() => cur.refetch()} />
+        : view === "voltar" ? (
+          <>
+            <p className={s.muted}>Itens que o técnico marcou em Atenção ou Urgente (ou que o cliente recusou no orçamento), de bikes que ainda não voltaram. A data vem do checklist; sem data, sugerimos {FOLLOW_UP_DEFAULTS.urgent_days} dias depois da entrega para urgente e {FOLLOW_UP_DEFAULTS.attention_days} dias para atenção.</p>
+            {!returns.length ? <EmptyState icon="bell" title={q ? "Ninguém com essa busca" : "Nenhum cliente para retornar"} text={q ? "Tente outro nome, telefone ou bike." : "Quando o técnico marcar um item do checklist em Atenção ou Urgente, o cliente aparece aqui com a data para voltar."} />
+              : <ul className={`${s.fuList} ${s.returnsGrid}`}>{returns.map((x) => <Item key={x.order_id} f={x} onOpen={() => onOpen(x.order_id)} />)}</ul>}
+          </>
+        ) : (
+          <>
+            <p className={s.muted}>Quem está há mais tempo sem serviço aparece primeiro. Depois de {FOLLOW_UP_DEFAULTS.revision_months} meses, vale oferecer uma revisão.</p>
+            {!all.length ? <EmptyState icon="user" title={q ? "Ninguém com essa busca" : "Nenhum cliente ainda"} text={q ? "Tente outro nome, telefone ou bike." : "Os clientes aparecem aqui a partir do primeiro pedido."} />
+              : <ul className={`${s.fuList} ${s.returnsGrid}`}>{all.map((x) => <CustomerItem key={x.id} c={x} onOpen={() => onOpen(x.last_order_id)} />)}</ul>}
+          </>
+        )}
     </div>
+  );
+}
+
+function CustomerItem({ c, onOpen }: { c: CustomerRow; onOpen: () => void }) {
+  const first = c.name.trim().split(/\s+/)[0];
+  const months = c.last_service_at ? (Date.now() - c.last_service_at) / (30.44 * dayMs) : 0;
+  const due = !c.in_shop && c.last_service_at != null && months >= FOLLOW_UP_DEFAULTS.revision_months;
+  const bike = c.bikes.length === 1 ? `sua bike (${c.bikes[0]})` : "sua bike";
+  const text = `Oi, ${first}! Aqui é da ${SHOP.name}. ${c.last_service_at ? `Faz ${since(c.last_service_at).replace(/^há /, "")} desde o último serviço de ${bike}.` : ""} Que tal agendar uma revisão para pedalar com segurança? O orçamento vai antes, sem compromisso.`.replace(/\s+/g, " ");
+  return (
+    <li className={s.fuItem}>
+      <div className={s.visitHead}>
+        <strong>{c.name}</strong>
+        <a href={`?pedido=${c.last_order_id}`} onClick={(e) => { e.preventDefault(); onOpen(); }}>#{c.last_order_number}</a>
+      </div>
+      <p className={s.sinceService}>
+        {c.in_shop ? <>Bike na oficina agora</> : c.last_service_at ? <>Último serviço <strong>{since(c.last_service_at)}</strong></> : <>Nenhum serviço concluído</>}
+      </p>
+      <div className={s.tags}>
+        {due && <span className={s.lozenge} data-tone="yellow">Oferecer revisão</span>}
+        {c.returns > 0 && <span className={s.lozenge} data-tone="red">{c.returns} {c.returns === 1 ? "item" : "itens"} para revisar</span>}
+        {c.in_shop && <span className={s.lozenge} data-tone="teal">Na oficina</span>}
+      </div>
+      <p className={s.muted}>{[c.bikes.join(", "), `${c.orders} ${c.orders === 1 ? "pedido" : "pedidos"}`].filter(Boolean).join(" · ")}</p>
+      <div className={s.actions}>
+        {!c.in_shop && (
+          <a className={buttonClass({ variant: due ? "dark" : "outline", size: "sm" })} href={waLink(c.phone, text)} target="_blank" rel="noopener">
+            <Icon name="whatsapp" size={16} />Oferecer revisão
+          </a>
+        )}
+        <a className={buttonClass({ variant: "outline", size: "sm" })} href={`tel:+${c.phone}`}><Icon name="phone" size={16} />Ligar</a>
+      </div>
+    </li>
   );
 }
 

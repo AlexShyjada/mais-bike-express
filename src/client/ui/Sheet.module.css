@@ -77,3 +77,15 @@
   .body, .basic .body { padding: var(--s-5); color: inherit; }
   .foot, .sheet .foot, .basic .foot { justify-content: space-between; padding: var(--s-3) var(--s-5); border-top: 1px solid var(--border); }
 }
+
+/* ---------- page: tela inteira também no desktop (ficha da OS). O conteúdo cuida da própria rolagem (colunas e abas). */
+.page .body { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.page .headAction { display: none; }
+@media (min-width: 744px) {
+  .dialog.page { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; box-shadow: none; }
+  .page .head { justify-content: flex-start; padding: 0 var(--s-5) 0 64px; }
+  .page .title { flex: 1; text-align: left; font-size: var(--fs-lg); }
+  .page .headAction { display: flex; align-items: center; gap: var(--s-2); margin: 0; }
+  .page .body { padding: 0; }
+  .page .foot { display: none; }
+}

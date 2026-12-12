@@ -1,7 +1,14 @@
-/** Ficha completa de um pedido: cliente, respostas do serviço, compromisso, fotos, etapa e anotações. */
+/**
+ * Ficha da OS em tela inteira, sem uma coluna única longa:
+ *  - desktop: cabeçalho fixo (OS, cliente, etapa, Ligar/Responder), coluna lateral fixa (cliente, bike, etapa, agenda, notas)
+ *    e o resto em abas, cada uma com rolagem própria;
+ *  - celular: abas no topo (a coluna lateral vira o começo do Resumo) e Ligar/Responder no rodapé.
+ * Abas: Resumo · Orçamento · Checklist · Chegada e volta · Pagamento · Histórico (?secao=).
+ */
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import {
-  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, bikeLabel, cityLine, formatCep, formatPhone, mapQuery, streetLine,
+  APPOINTMENT_KIND_LABELS, APPOINTMENT_STATUS_LABELS, PAYMENT_STATUS_LABELS, execProgress, cityLine, formatCep, formatPhone, mapQuery, streetLine,
   type AddressValue, type Answer, type AppointmentStatus, type Column, type OrderDetail,
 } from "../../../shared/types";
 import { errorMessage } from "../../lib/api";
@@ -14,6 +21,7 @@ import { Field, Select, Textarea, fieldProps } from "../../ui/Field";
 import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { useToast } from "../../ui/Toast";
+import { useMediaQuery } from "../../lib/pwa";
 import { useColumns, useOrder, useUpdateAppointment, useUpdateOrder } from "../queries";
 import { BikeBlock, BudgetBlock, HistoryBlock, ServicesBlock } from "./OrderExtras";
 import { QuoteBlock } from "./QuoteBlock";
@@ -21,7 +29,7 @@ import { CheckinBlock, DeliveryBlock } from "./IntakeBlocks";
 import { LogisticsBlock } from "./Logistics";
 import { ExecutionBlock } from "./Execution";
 import { DiagnosisBlock } from "./Diagnosis";
-import { PaymentBlock } from "./Payment";
+import { PAYMENT_TONE, PaymentBlock } from "./Payment";
 import s from "./Orders.module.css";
 
 const STATUS_CHOICES: AppointmentStatus[] = ["requested", "confirmed", "in_progress", "done", "no_show", "canceled"];
@@ -29,22 +37,25 @@ const STATUS_CHOICES: AppointmentStatus[] = ["requested", "confirmed", "in_progr
 export function OrderSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const order = useOrder(id);
   const o = order.data;
+  const actions = o && (
+    <>
+      <a className={buttonClass({ variant: "link" })} href={`tel:+${o.customer_phone}`}><Icon name="phone" size={18} />Ligar</a>
+      <a className={buttonClass({ variant: "dark" })} target="_blank" rel="noopener"
+        href={waLink(o.customer_phone, `Oi, ${o.customer_name.split(/\s+/)[0]}! Aqui é da Mais Bikexpress, sobre o pedido #${o.number}.`)}>
+        <Icon name="whatsapp" size={18} />Responder
+      </a>
+    </>
+  );
   return (
     <Sheet
-      title={o ? `Pedido #${o.number}` : "Pedido"}
+      variant="page"
+      title={o ? <>Pedido #{o.number}<span className={s.osTitleName}> · {o.customer_name}</span></> : "Pedido"}
       onClose={onClose}
-      footer={o && (
-        <>
-          <a className={buttonClass({ variant: "link" })} href={`tel:+${o.customer_phone}`}><Icon name="phone" size={18} />Ligar</a>
-          <a className={buttonClass({ variant: "dark" })} target="_blank" rel="noopener"
-            href={waLink(o.customer_phone, `Oi, ${o.customer_name.split(/\s+/)[0]}! Aqui é da Mais Bikexpress, sobre o pedido #${o.number}.`)}>
-            <Icon name="whatsapp" size={18} />Responder
-          </a>
-        </>
-      )}
+      headerAction={actions}
+      footer={actions}
     >
       {order.isPending ? (
-        <Skeleton style={{ height: 280 }} />
+        <div style={{ padding: 24 }}><Skeleton style={{ height: 280 }} /></div>
       ) : order.isError ? (
         <ErrorState error={order.error} onRetry={() => order.refetch()} />
       ) : (
@@ -54,11 +65,14 @@ export function OrderSheet({ id, onClose }: { id: string; onClose: () => void })
   );
 }
 
-/** Ordem da ficha: cabeçalho → etapa → agenda → chegada e volta → respostas → entrada → bike → orçamento → aprovação → entrega → notas → histórico. */
+type Section = "resumo" | "orcamento" | "checklist" | "logistica" | "pagamento" | "historico";
+
 function Detail({ o }: { o: OrderDetail }) {
   const columns = useColumns();
   const update = useUpdateOrder();
   const toast = useToast();
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const [params, setParams] = useSearchParams();
   const [notes, setNotes] = useState(o.notes);
   const [status, setStatus] = useState("");
   const cols = columns.data ?? [];
@@ -83,23 +97,44 @@ function Detail({ o }: { o: OrderDetail }) {
 
   const item = o.items[0];
   const customerFiles = o.files.filter((f) => !f.kind || f.kind === "cliente");
+  const checklistItems = o.items.filter((i) => i.checklist.length);
+  const hasChecklist = checklistItems.length > 0 || o.items.some((i) => i.report_kind === "laudo");
+  const prog = checklistItems.reduce((a, i) => { const p = execProgress(i.checklist, i.execution); return { done: a.done + p.done, total: a.total + p.total }; }, { done: 0, total: 0 });
+  const quote = o.quotes[o.quotes.length - 1];
 
-  return (
+  const tabs: { id: Section; label: string; meta?: string; tone?: string }[] = [
+    { id: "resumo", label: "Resumo" },
+    { id: "orcamento", label: "Orçamento", meta: quote ? QUOTE_META[quote.status] : o.lines.length ? "rascunho" : undefined },
+    ...(hasChecklist ? [{ id: "checklist" as const, label: "Checklist", meta: prog.total ? `${prog.done}/${prog.total}` : undefined }] : []),
+    { id: "logistica", label: "Chegada e volta" },
+    { id: "pagamento", label: "Pagamento", meta: o.payment.status !== "none" ? PAYMENT_STATUS_LABELS[o.payment.status] : undefined, tone: PAYMENT_TONE[o.payment.status] },
+    { id: "historico", label: "Histórico", meta: o.events.length ? String(o.events.length) : undefined },
+  ];
+  const asked = params.get("secao") as Section | null;
+  const sec: Section = tabs.some((x) => x.id === asked) ? asked! : "resumo";
+  const setSec = (id: Section) => setParams((p) => { if (id === "resumo") p.delete("secao"); else p.set("secao", id); return p; }, { replace: true });
+  const onTabKey = (e: React.KeyboardEvent) => {
+    const i = tabs.findIndex((x) => x.id === sec);
+    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
+    if (next == null) return;
+    e.preventDefault();
+    const n = tabs[(next + tabs.length) % tabs.length];
+    setSec(n.id);
+    requestAnimationFrame(() => document.getElementById(`os-tab-${n.id}`)?.focus());
+  };
+
+  // Coluna lateral (desktop) = começo do Resumo (celular): quem, qual bike, em que etapa, quando, notas
+  const side = (
     <>
-      <section className={s.section}>
+      <section className={s.osCard}>
         <p className="muted small">{o.items.map((i) => i.service_name).join(" + ") || "Pedido"} · feito em {fmtDateTime(o.created_at)}</p>
         <h2 className={s.title}>{o.customer_name}</h2>
         <div className="row row-wrap" style={{ marginTop: 8 }}>
           <Badge large href={waLink(o.customer_phone)} target="_blank" rel="noopener"><Icon name="phone" size={14} />{formatPhone(o.customer_phone)}</Badge>
           {o.customer_email && <Badge large href={`mailto:${o.customer_email}`}><Icon name="mail" size={14} />{o.customer_email}</Badge>}
-          {o.bike && <Badge large><Icon name="bike" size={14} />{bikeLabel(o.bike)}</Badge>}
         </div>
       </section>
-
-      {/* Pedidos antigos, de antes do orçamento com link: a equipe ainda decide pelo cliente */}
-      {!o.quotes.length && <QuoteDecision o={o} columns={cols} onMove={move} />}
-
-      <section className={s.section}>
+      <section className={s.osCard}>
         <Field label="Etapa">
           {(ids) => (
             <Select {...fieldProps(ids)} value={o.column_id} disabled={update.isPending} onChange={(e) => move(e.target.value)}>
@@ -108,63 +143,86 @@ function Detail({ o }: { o: OrderDetail }) {
           )}
         </Field>
       </section>
-
       {/* Horário de atendimento na oficina; coleta e entrega ficam em "Chegada e volta" */}
       {o.appointments.some((a) => a.kind === "service") && (
-        <section className={s.section} aria-labelledby="d-agenda">
+        <section className={s.osCard} aria-labelledby="d-agenda">
           <h3 id="d-agenda" className={s.sectionTitle}>Agenda</h3>
           {o.appointments.filter((a) => a.kind === "service").map((a) => <AppointmentRow key={a.id} a={a} staff={o.staff.filter((p) => p.calendar_id === a.calendar_id)} />)}
         </section>
       )}
-
-      <LogisticsBlock o={o} />
-
-      {item && (
-        <section className={s.section} aria-labelledby="d-respostas">
-          <h3 id="d-respostas" className={s.sectionTitle}>Respostas</h3>
-          {!item.answers.length && <p className="muted small">Este serviço não tem perguntas extras.</p>}
-          <dl className={s.kv}>
-            {item.answers.map((a) => (
-              <div key={a.question_id}>
-                <dt>{a.label}</dt>
-                <dd><AnswerView a={a} /></dd>
-              </div>
-            ))}
-          </dl>
-          {customerFiles.length > 0 && (
-            <div className={s.gallery}>
-              {customerFiles.map((f) => (
-                <a key={f.id} href={`/files/${f.id}`} target="_blank" rel="noopener" aria-label={`Abrir foto ${f.filename} em nova aba`}>
-                  <img src={`/files/${f.id}?w=480`} srcSet={`/files/${f.id}?w=480 1x, /files/${f.id}?w=960 2x`} alt={f.filename || "Foto da bike"} loading="lazy" decoding="async" />
-                </a>
-              ))}
-            </div>
-          )}
-          <p className="muted xsmall" style={{ marginTop: 12 }}>Respostas de {item.service_name}, versão {item.version} do serviço</p>
-        </section>
-      )}
-
-      <ServicesBlock o={o} />
-
-      <CheckinBlock o={o} />
-      <DiagnosisBlock o={o} />
-      <BikeBlock o={o} />
-      <BudgetBlock o={o} />
-      <QuoteBlock o={o} />
-      <ExecutionBlock o={o} columns={cols} />
-      <DeliveryBlock o={o} />
-      <PaymentBlock o={o} />
-
-      <section className={s.section}>
+      <div className={s.osCard}><BikeBlock o={o} /></div>
+      <section className={s.osCard}>
         <Field label={<span className="row">Notas internas <span className="spacer" /><span className={s.saved} aria-live="polite">{status}</span></span>} help="Visível só para a equipe.">
           {(ids) => <Textarea {...fieldProps(ids)} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Peças a pedir, combinado com o cliente, próximos passos…" />}
         </Field>
       </section>
-
-      <HistoryBlock o={o} />
     </>
   );
+
+  const answers = item && (
+    <section className={s.section} aria-labelledby="d-respostas">
+      <h3 id="d-respostas" className={s.sectionTitle}>Respostas</h3>
+      {!item.answers.length && <p className="muted small">Este serviço não tem perguntas extras.</p>}
+      <dl className={s.kv}>
+        {item.answers.map((a) => (
+          <div key={a.question_id}>
+            <dt>{a.label}</dt>
+            <dd><AnswerView a={a} /></dd>
+          </div>
+        ))}
+      </dl>
+      {customerFiles.length > 0 && (
+        <div className={s.gallery}>
+          {customerFiles.map((f) => (
+            <a key={f.id} href={`/files/${f.id}`} target="_blank" rel="noopener" aria-label={`Abrir foto ${f.filename} em nova aba`}>
+              <img src={`/files/${f.id}?w=480`} srcSet={`/files/${f.id}?w=480 1x, /files/${f.id}?w=960 2x`} alt={f.filename || "Foto da bike"} loading="lazy" decoding="async" />
+            </a>
+          ))}
+        </div>
+      )}
+      <p className="muted xsmall" style={{ marginTop: 12 }}>Respostas de {item.service_name}, versão {item.version} do serviço</p>
+    </section>
+  );
+
+  const panel = (() => {
+    switch (sec) {
+      case "orcamento":
+        return <>{!o.quotes.length && <QuoteDecision o={o} columns={cols} onMove={move} />}<BudgetBlock o={o} /><QuoteBlock o={o} /></>;
+      case "checklist":
+        return <><ExecutionBlock o={o} columns={cols} /><DiagnosisBlock o={o} /></>;
+      case "logistica":
+        return <><LogisticsBlock o={o} /><CheckinBlock o={o} /><DeliveryBlock o={o} /></>;
+      case "pagamento":
+        return <PaymentBlock o={o} />;
+      case "historico":
+        return <HistoryBlock o={o} />;
+      default:
+        return <>{!wide && <div className={s.osSideInline}>{side}</div>}{answers}<ServicesBlock o={o} /></>;
+    }
+  })();
+
+  return (
+    <div className={s.os}>
+      {wide && <aside className={s.osSide} aria-label="Cliente e etapa">{side}</aside>}
+      <div className={s.osMain}>
+        <div className={s.osTabs} role="tablist" aria-label="Seções da OS" onKeyDown={onTabKey}>
+          {tabs.map((x) => (
+            <button key={x.id} id={`os-tab-${x.id}`} type="button" role="tab" aria-selected={sec === x.id} aria-controls="os-panel" tabIndex={sec === x.id ? 0 : -1}
+              className={s.osTab} onClick={() => setSec(x.id)}>
+              {x.label}
+              {x.meta && <span className={s.osTabMeta} data-tone={x.id === "pagamento" ? x.tone : undefined}>{x.meta}</span>}
+            </button>
+          ))}
+        </div>
+        <div className={s.osPanel} id="os-panel" role="tabpanel" aria-labelledby={`os-tab-${sec}`} key={sec}>
+          <div className={s.osPanelInner}>{panel}</div>
+        </div>
+      </div>
+    </div>
+  );
 }
+
+const QUOTE_META: Record<string, string> = { sent: "enviado", approved: "aprovado", rejected: "recusado", superseded: "substituído" };
 
 /** Na etapa "Orçamento em avaliação": aprovou → etapa "aprovado"; reprovou → "cancelado" (Papeloteca). */
 function QuoteDecision({ o, columns, onMove }: { o: OrderDetail; columns: Column[]; onMove: (id: string) => void }) {
